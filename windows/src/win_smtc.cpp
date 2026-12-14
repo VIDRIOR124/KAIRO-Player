@@ -337,7 +337,7 @@ void SmtcController::update_state(bool is_playing, bool is_paused, const std::st
                     fn(mp, hs);
                 }
             };
-            set_prop(mp->lpVtbl->put_Title, title.empty() ? "KODA" : title);
+            set_prop(mp->lpVtbl->put_Title, title.empty() ? "KAIRO" : title);
             set_prop(mp->lpVtbl->put_Artist, artist);
             set_prop(mp->lpVtbl->put_AlbumArtist, album);
             mp->lpVtbl->Release(mp);

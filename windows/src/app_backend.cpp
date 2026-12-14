@@ -339,7 +339,7 @@ bool AppBackend::open_external_file(const std::string& utf8_path) {
 std::string AppBackend::get_tray_tooltip() const {
     auto st = engine_.get_status();
     std::lock_guard<std::mutex> lk(state_mutex_);
-    if (!has_current_track_) return "KODA Player — Bit-Perfect Ready";
+    if (!has_current_track_) return "KAIRO Player — Bit-Perfect Ready";
     std::string prefix = (st.state == hifi::win::PlaybackState::PLAYING) ? "Reproduciendo: " : "En pausa: ";
     std::string s = prefix + current_track_.title + " — " + current_track_.artist;
     if (s.size() > 120) s.resize(120);
@@ -624,7 +624,7 @@ bool AppBackend::winhttp_request(
     uc.dwUrlPathLength  = 2048;
     if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &uc)) return false;
 
-    HINTERNET hSession = WinHttpOpen(L"KODAPlayer/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    HINTERNET hSession = WinHttpOpen(L"KAIROPlayer/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSession) return false;
     WinHttpSetTimeouts(hSession, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
@@ -1480,7 +1480,7 @@ json AppBackend::fetch_subsonic_repo(const std::string& base_url, const std::str
     std::string base = base_url;
     while (!base.empty() && base.back() == '/') base.pop_back();
     if (base.empty()) return json::array();
-    std::string auth = "u=" + url_encode(user) + "&p=" + url_encode(pass) + "&v=1.16.1&c=KODAPlayer&f=json";
+    std::string auth = "u=" + url_encode(user) + "&p=" + url_encode(pass) + "&v=1.16.1&c=KAIROPlayer&f=json";
     std::string endpoint = query.empty()
         ? (base + "/rest/getRandomSongs?" + auth + "&size=40")
         : (base + "/rest/search3?" + auth + "&query=" + url_encode(query) + "&songCount=50&albumCount=0&artistCount=0");

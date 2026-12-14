@@ -1,4 +1,4 @@
-# KODA Player (Android)
+# KAIRO Player (Android)
 
 Native **Bit-Perfect USB DAC** & audiophile music player for Android built with **Kotlin**, **Jetpack Compose**, and a custom **C++20 / JNI** audio engine.
 

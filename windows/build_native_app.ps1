@@ -107,13 +107,13 @@ if ((Test-Path $rcFile) -and (Test-Path $windres)) {
 # 3. Enlazar ejecutable nativo Windows GUI (-mwindows, 100% autocontenido, cero MinGW DLLs, cero JVM)
 $oldExe = Join-Path $distDir "HiFiDACPlayer.exe"
 if (Test-Path $oldExe) { Remove-Item $oldExe -Force -ErrorAction SilentlyContinue }
-$outExe = Join-Path $distDir "KODAPlayer.exe"
-Write-Host "LD  KODAPlayer.exe"
+$outExe = Join-Path $distDir "KAIROPlayer.exe"
+Write-Host "LD  KAIROPlayer.exe"
 & $gppExe -mwindows -municode -o $outExe $objs `
     -static -static-libgcc -static-libstdc++ `
     -lole32 -loleaut32 -luuid -lmfplat -lmfreadwrite -lmfuuid -lpropsys `
     -ladvapi32 -luser32 -lgdi32 -ldwmapi -lshell32 -lws2_32 -liphlpapi -lwinhttp
-if ($LASTEXITCODE -ne 0) { throw "Failed linking KODAPlayer.exe" }
+if ($LASTEXITCODE -ne 0) { throw "Failed linking KAIROPlayer.exe" }
 
 Copy-Item "$nativeRoot\third_party\webview2\build\native\x64\WebView2Loader.dll" "$distDir\WebView2Loader.dll" -Force
 if (Test-Path "$nativeRoot\ui") {

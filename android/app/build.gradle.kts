@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0-alpha"
-        base.archivesName.set("KODAPlayer")
+        base.archivesName.set("KAIROPlayer")
 
         ndk {
             // arm64 para dispositivos reales, x86_64 para emulador

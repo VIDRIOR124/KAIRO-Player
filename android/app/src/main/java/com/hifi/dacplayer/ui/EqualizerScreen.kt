@@ -309,7 +309,7 @@ fun EqualizerScreen(
                     .background(HiFiColors.SurfaceElevated)
                     .clickable {
                         val safe = eq.presetName.replace(Regex("[^a-zA-Z0-9_-]+"), "_")
-                        exportApoLauncher.launch("KODA_EQ_${safe}.txt")
+                        exportApoLauncher.launch("KAIRO_EQ_${safe}.txt")
                     }
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center

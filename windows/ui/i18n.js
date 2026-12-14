@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════════
-// KODA i18n — Sistema ligero y extensible de idiomas
+// KAIRO i18n — Sistema ligero y extensible de idiomas
 // Para agregar un nuevo idioma: añade 1 entrada a I18N_LANGS y 1 bloque
 // en I18N_STRINGS con las mismas claves. Sin librerías ni compilación.
 // ═══════════════════════════════════════════════════════════════════════
@@ -53,7 +53,7 @@
       peq_bypass: 'BYPASS TOTAL — RUTA BIT-PERFECT PURA',
       peq_band_on: 'BANDA: ON',
       peq_band_off: 'BANDA: OFF',
-      connect_title: 'Dispositivos (KODA Connect)',
+      connect_title: 'Dispositivos (KAIRO Connect)',
       connect_sub: 'Control bidireccional Android ↔ PC en tu Wi-Fi.',
       lang_changed: 'Idioma actualizado',
     },
@@ -98,7 +98,7 @@
       peq_bypass: 'FULL BYPASS — PURE BIT-PERFECT PATH',
       peq_band_on: 'BAND: ON',
       peq_band_off: 'BAND: OFF',
-      connect_title: 'Devices (KODA Connect)',
+      connect_title: 'Devices (KAIRO Connect)',
       connect_sub: 'Bidirectional Android ↔ PC control over your Wi-Fi.',
       lang_changed: 'Language updated',
     },
@@ -143,7 +143,7 @@
       peq_bypass: 'BYPASS TOTAL — ROTA BIT-PERFECT PURA',
       peq_band_on: 'BANDA: ON',
       peq_band_off: 'BANDA: OFF',
-      connect_title: 'Dispositivos (KODA Connect)',
+      connect_title: 'Dispositivos (KAIRO Connect)',
       connect_sub: 'Controle bidirecional Android ↔ PC no seu Wi-Fi.',
       lang_changed: 'Idioma atualizado',
     },
@@ -188,14 +188,14 @@
       peq_bypass: 'BYPASS TOTAL — CHEMIN BIT-PERFECT PUR',
       peq_band_on: 'BANDE : ON',
       peq_band_off: 'BANDE : OFF',
-      connect_title: 'Appareils (KODA Connect)',
+      connect_title: 'Appareils (KAIRO Connect)',
       connect_sub: 'Contrôle bidirectionnel Android ↔ PC sur votre Wi-Fi.',
       lang_changed: 'Langue mise à jour',
     },
   };
 
   function detectLang() {
-    const saved = localStorage.getItem('koda_lang');
+    const saved = localStorage.getItem('kairo_lang');
     if (saved && I18N_STRINGS[saved]) return saved;
     return 'en';
   }
@@ -208,7 +208,7 @@
   window.setLang = (code) => {
     if (!I18N_STRINGS[code]) return;
     currentLang = code;
-    localStorage.setItem('koda_lang', code);
+    localStorage.setItem('kairo_lang', code);
     window.applyStaticI18n();
   };
   window.t = (key, fallback) => {

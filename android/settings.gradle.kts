@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "KODAPlayer"
+rootProject.name = "KAIROPlayer"
 include(":app")

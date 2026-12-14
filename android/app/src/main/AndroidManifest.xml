@@ -109,7 +109,7 @@
         <receiver
             android:name=".widget.HiFiWidgetProvider"
             android:exported="true"
-            android:label="KODA Player">
+            android:label="KAIRO Player">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.hifi.dacplayer.widget.TOGGLE" />

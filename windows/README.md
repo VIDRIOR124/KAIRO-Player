@@ -1,4 +1,4 @@
-# KODA Player (Windows)
+# KAIRO Player (Windows)
 
 Native **Bit-Perfect** audiophile desktop music player for Windows built with **C++20**, **Win32 + WebView2**, and a custom **WASAPI Exclusive / ASIO** audio engine.
 

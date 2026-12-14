@@ -189,7 +189,7 @@ void show_tray_menu(HWND hwnd) {
     return;
   bool vis = IsWindowVisible(hwnd) != FALSE;
   AppendMenuW(menu, MF_STRING, kTrayCmdToggleShow,
-              vis ? L"Ocultar en bandeja" : L"Mostrar KODA Player");
+              vis ? L"Ocultar en bandeja" : L"Mostrar KAIRO Player");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kTrayCmdPlayPause, L"Reproducir / Pausar");
   AppendMenuW(menu, MF_STRING, kTrayCmdNext, L"Siguiente pista");
@@ -402,8 +402,8 @@ void init_webview2(HWND hwnd) {
     mod = LoadLibraryW(L"WebView2Loader.dll");
   if (!mod) {
     MessageBoxW(hwnd,
-                L"No se encontró WebView2Loader.dll junto a KODAPlayer.exe",
-                L"KODA", MB_ICONERROR);
+                L"No se encontró WebView2Loader.dll junto a KAIROPlayer.exe",
+                L"KAIRO", MB_ICONERROR);
     return;
   }
   auto create_fn = reinterpret_cast<CreateWv2EnvFn>(
@@ -728,7 +728,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
     HKEY hkey = nullptr;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\AppUserModelId\\HiFiDACPlayer.Native",
                         0, nullptr, 0, KEY_WRITE, nullptr, &hkey, nullptr) == ERROR_SUCCESS) {
-      const wchar_t* disp = L"KODA Player";
+      const wchar_t* disp = L"KAIRO Player";
       RegSetValueExW(hkey, L"DisplayName", 0, REG_SZ, reinterpret_cast<const BYTE*>(disp), static_cast<DWORD>((wcslen(disp) + 1) * sizeof(wchar_t)));
       RegSetValueExW(hkey, L"IconUri", 0, REG_SZ, reinterpret_cast<const BYTE*>(exe_path), static_cast<DWORD>((wcslen(exe_path) + 1) * sizeof(wchar_t)));
       RegCloseKey(hkey);
@@ -793,7 +793,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
   int x = (sw - w) / 2;
   int y = (sh - h) / 2;
 
-  g_hwnd = CreateWindowExW(0, wc.lpszClassName, L"KODA Player",
+  g_hwnd = CreateWindowExW(0, wc.lpszClassName, L"KAIRO Player",
                            WS_OVERLAPPEDWINDOW, x, y, w, h, nullptr, nullptr,
                            hInst, nullptr);
   if (!g_hwnd)
@@ -854,7 +854,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
     MessageBoxW(g_hwnd,
                 L"No se pudo iniciar el servidor local en el puerto 47821 (¿ya "
                 L"está abierta la app?).",
-                L"KODA", MB_ICONWARNING);
+                L"KAIRO", MB_ICONWARNING);
   }
 
   g_smtc.init(g_hwnd, [](const std::string &act) {
@@ -869,7 +869,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
   g_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
   g_nid.uCallbackMessage = WM_APP_TRAY;
   g_nid.hIcon = app_icon ? app_icon : LoadIconW(nullptr, IDI_APPLICATION);
-  wcsncpy(g_nid.szTip, L"KODA Player — Reference Bit-Perfect Audio", 127);
+  wcsncpy(g_nid.szTip, L"KAIRO Player — Reference Bit-Perfect Audio", 127);
   g_tray_added = (Shell_NotifyIconW(NIM_ADD, &g_nid) != FALSE);
   SetTimer(g_hwnd, kTrayTimerId, 3000, nullptr);
 

@@ -175,7 +175,7 @@ void DiscordRpcClient::worker_loop() {
                     return s;
                 };
                 std::string details = truncate_utf8(d.title, 120);
-                std::string st_line = d.artist.empty() ? "KODA Player" : d.artist;
+                std::string st_line = d.artist.empty() ? "KAIRO Player" : d.artist;
                 if (!d.qualityBadge.empty()) st_line += " · " + d.qualityBadge;
                 st_line = truncate_utf8(st_line, 120);
 
@@ -184,7 +184,7 @@ void DiscordRpcClient::worker_loop() {
                     {"details", details},
                     {"state", st_line},
                     {"assets", {
-                        {"large_text", d.album.empty() ? "KODA Player Bit-Perfect" : d.album},
+                        {"large_text", d.album.empty() ? "KAIRO Player Bit-Perfect" : d.album},
                         {"small_text", d.isPlaying ? "Reproduciendo" : "En pausa"}
                     }}
                 };

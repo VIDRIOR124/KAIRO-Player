@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════════
-// KODA Player Native UI — OLED + Liquid Glass + 100% SVG + Up Next
+// KAIRO Player Native UI — OLED + Liquid Glass + 100% SVG + Up Next
 // ═══════════════════════════════════════════════════════════════════════
 
 const $ = (id) => document.getElementById(id);
@@ -705,7 +705,7 @@ async function pollStatus() {
     const st = await api('/api/status');
     const prevTrack = state.status?.trackId;
     state.status = st;
-    window.__kodaStageData = { status: st };
+    window.__kairoStageData = { status: st };
 
     // Auto-recarga instantánea en cuanto una carpeta nueva termina de escanear
     if (typeof st.libraryVersion === 'number' && st.libraryVersion !== state.lastLibraryVersion) {
@@ -767,7 +767,7 @@ async function pollStatus() {
 
     $('icon-play').classList.toggle('hidden', eff.isPlaying);
     $('icon-pause').classList.toggle('hidden', !eff.isPlaying);
-    const pt = eff.title || 'KODA Player';
+    const pt = eff.title || 'KAIRO Player';
     if (pt !== state.lastPillTitle) {
       state.lastPillTitle = pt;
       $('pill-title').textContent = pt;
@@ -2852,7 +2852,7 @@ function renderDacEq(root) {
   $('btn-eq-export-apo').onclick = () => {
     const typeNames = ['PK', 'LSC', 'HSC', 'LPQ', 'HPQ'];
     const lines = [
-      `# KODA 64-bit Parametric EQ — ${eq.presetName || 'Custom'}`,
+      `# KAIRO 64-bit Parametric EQ — ${eq.presetName || 'Custom'}`,
       `# Compatible with Equalizer APO, Peace GUI, AutoEQ, squig.link, REW`,
       `Preamp: ${Number(eq.preampDb).toFixed(1)} dB`
     ];
@@ -2868,7 +2868,7 @@ function renderDacEq(root) {
     const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/plain;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `KODA_EQ_${(eq.presetName || 'Custom').replace(/[^a-z0-9_-]+/gi, '_')}.txt`;
+    a.download = `KAIRO_EQ_${(eq.presetName || 'Custom').replace(/[^a-z0-9_-]+/gi, '_')}.txt`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
     toast('Perfil Equalizer APO (.txt) exportado');
@@ -3015,7 +3015,7 @@ function renderConnect(root) {
             <span class="q-badge ${ctrl ? 'green' : ''}">${ctrl ? 'CONTROLANDO' : 'CONECTAR'}</span>
           </div>
         </div>`;
-  }).join('') : '<div class="panel-card" style="color:var(--text-2);font-size:12.5px;">Abre KODA Player en tu celular Android en el mismo Wi-Fi o conéctalo manualmente por IP abajo.</div>'}
+  }).join('') : '<div class="panel-card" style="color:var(--text-2);font-size:12.5px;">Abre KAIRO Player en tu celular Android en el mismo Wi-Fi o conéctalo manualmente por IP abajo.</div>'}
 
     ${(st.savedPeers || []).length ? `
       <div class="section-hdr" style="margin-top:16px;">Dispositivos guardados (${st.savedPeers.length})</div>

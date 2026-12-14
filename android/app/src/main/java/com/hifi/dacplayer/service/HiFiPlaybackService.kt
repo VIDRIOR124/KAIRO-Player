@@ -90,7 +90,7 @@ class HiFiPlaybackService : MediaBrowserServiceCompat() {
             context: Context,
             title: String,
             subtitle: String,
-            artist: String = "KODA",
+            artist: String = "KAIRO",
             album: String = "",
             isPlaying: Boolean = true,
             positionMs: Long = 0L,
@@ -164,8 +164,8 @@ class HiFiPlaybackService : MediaBrowserServiceCompat() {
                 return START_STICKY
             }
             else -> {
-                val title = intent?.getStringExtra(EXTRA_TITLE) ?: "KODA"
-                val artist = intent?.getStringExtra(EXTRA_ARTIST)?.ifBlank { "KODA" } ?: "KODA"
+                val title = intent?.getStringExtra(EXTRA_TITLE) ?: "KAIRO"
+                val artist = intent?.getStringExtra(EXTRA_ARTIST)?.ifBlank { "KAIRO" } ?: "KAIRO"
                 val album = intent?.getStringExtra(EXTRA_ALBUM).orEmpty()
                 val subtitle = intent?.getStringExtra(EXTRA_SUBTITLE) ?: "USB Exclusive Bit-Perfect"
                 val isPlaying = intent?.getBooleanExtra(EXTRA_IS_PLAYING, true) ?: true

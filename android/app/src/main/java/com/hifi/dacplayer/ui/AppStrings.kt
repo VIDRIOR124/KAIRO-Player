@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * KODA i18n — Sistema ligero y extensible de idiomas para Jetpack Compose.
+ * KAIRO i18n — Sistema ligero y extensible de idiomas para Jetpack Compose.
  * Idioma por defecto: English (EN).
  * El cambio se refleja al instante en toda la UI sin reiniciar la app.
  */
@@ -23,7 +23,7 @@ enum class AppLanguage(val code: String, val label: String) {
 }
 
 object AppI18n {
-    private const val PREFS = "koda_i18n"
+    private const val PREFS = "kairo_i18n"
     private const val KEY_LANG = "lang"
     private var initialized = false
 

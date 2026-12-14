@@ -377,7 +377,7 @@ fun NowPlayingScreen(
         isRemote -> snap?.artist?.ifBlank { uiState.activeRemotePeer?.deviceName } ?: "PC"
         activeIsoTrack != null && activeIsoTrack.performer.isNotBlank() -> activeIsoTrack.performer
         uiState.sacdAlbum != null && uiState.sacdAlbum.albumArtist.isNotBlank() -> uiState.sacdAlbum.albumArtist
-        else -> track?.artist ?: "KODA Player"
+        else -> track?.artist ?: "KAIRO Player"
     }
 
     val isPlayingNow = if (isRemote) snap?.isPlaying == true else dsd.isPlaying
@@ -428,7 +428,7 @@ fun NowPlayingScreen(
     if (showLyricsSearchDialog) {
         val cleanDefaultArtist = displayArtist.replace(Regex("""^[\s:;\-–—]+|[\s:;\-–—]+$"""), "").trim()
         val defaultQuery = listOf(cleanDefaultArtist, displayTitle)
-            .filter { it.isNotBlank() && it != "Local File" && it != "KODA Player" }
+            .filter { it.isNotBlank() && it != "Local File" && it != "KAIRO Player" }
             .joinToString(" ")
         LyricsSearchDialog(
             initialQuery = defaultQuery,
