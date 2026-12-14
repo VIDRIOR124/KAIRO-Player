@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        ═══════════════════════════════════════════════════════════════════
+        USB HOST MODE — HARDWARE REQUIREMENT
+        El dispositivo DEBE tener un controlador USB OTG/Host.
+        required="true" excluye de Google Play a dispositivos sin USB Host.
+        ═══════════════════════════════════════════════════════════════════
+    -->
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="false" />
+
+    <!--
+        ═══════════════════════════════════════════════════════════════════
+        PERMISOS
+        ═══════════════════════════════════════════════════════════════════
+    -->
+    <!-- Foreground Service para mantener la reproducción activa con pantalla apagada -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Visualizer de audio del sistema para waveform en tiempo real (Bluetooth / Bocinas) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Acceso a almacenamiento para leer archivos DSD/FLAC/WAV -->
+    <!-- API 30+: Se usará SAF (Storage Access Framework) / MediaStore -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
+    <!-- API 33+: Permiso granular de audio -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+
+    <application
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.HiFiDACPlayer">
+
+        <!-- Android Auto Media App descriptor -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
+        <!--
+            ═══════════════════════════════════════════════════════════════
+            ACTIVITY PRINCIPAL
+            
+            El intent-filter USB_DEVICE_ATTACHED permite que el sistema
+            lance la Activity automáticamente cuando se conecta un DAC USB
+            que coincida con los criterios de device_filter.xml.
+            
+            NOTA CRÍTICA: USB_DEVICE_ATTACHED está exento de la restricción
+            de broadcasts implícitos de Android 8+ cuando se declara en
+            una Activity (no en un BroadcastReceiver estático).
+            ═══════════════════════════════════════════════════════════════
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden">
+
+            <!-- Launcher estándar -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!--
+                USB DAC Auto-Launch:
+                Cuando el sistema detecta un dispositivo USB que coincide
+                con res/xml/device_filter.xml, lanza esta Activity.
+            -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/device_filter" />
+        </activity>
+
+        <!--
+            ═══════════════════════════════════════════════════════════════
+            FOREGROUND SERVICE (Fase 5)
+            Declaración anticipada para reproducción con pantalla apagada.
+            ═══════════════════════════════════════════════════════════════
+        -->
+        <service
+            android:name=".service.HiFiPlaybackService"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".widget.HiFiWidgetProvider"
+            android:exported="true"
+            android:label="KODA Player">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.hifi.dacplayer.widget.TOGGLE" />
+                <action android:name="com.hifi.dacplayer.widget.PREV" />
+                <action android:name="com.hifi.dacplayer.widget.NEXT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hifi_widget_info" />
+        </receiver>
+
+    </application>
+
+</manifest>

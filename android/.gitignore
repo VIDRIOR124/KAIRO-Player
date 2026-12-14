@@ -1,0 +1,25 @@
+# Gradle / Android
+.gradle/
+.kotlin/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Build outputs
+build/
+app/build/
+app/.cxx/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Backups / local scratch
+ui_backup_liquid_glass/

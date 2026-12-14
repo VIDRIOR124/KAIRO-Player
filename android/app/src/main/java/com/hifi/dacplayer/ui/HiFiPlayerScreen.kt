@@ -1,0 +1,3404 @@
+package com.hifi.dacplayer.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FolderSpecial
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import com.hifi.dacplayer.library.RepeatMode
+import com.hifi.dacplayer.library.ShuffleMode
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material.icons.rounded.Whatshot
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hifi.dacplayer.library.AudioQualityBadge
+import com.hifi.dacplayer.library.LibraryTrack
+import com.hifi.dacplayer.nativeaudio.Uac2Capabilities
+import com.hifi.dacplayer.ui.theme.HiFiColors
+import com.hifi.dacplayer.usb.DacConnectionState
+import com.hifi.dacplayer.util.DiagnosticLog
+import kotlinx.coroutines.delay
+
+private enum class LibraryTab(private val titleKey: String, private val shortKey: String, val icon: ImageVector) {
+    SONGS("tab_library", "tab_songs", Icons.Rounded.MusicNote),
+    BROWSE("tab_browse", "tab_browse", Icons.Rounded.LibraryMusic),
+    FOLDERS("tab_folders", "tab_folders", Icons.Outlined.Folder),
+    REPOS("tab_repos_title", "tab_repos", Icons.Outlined.CloudDownload),
+    EQ("tab_eq_title", "tab_eq", Icons.Rounded.Tune),
+    QUEUE("tab_queue", "tab_queue", Icons.AutoMirrored.Rounded.QueueMusic),
+    DAC("tab_dac_title", "tab_dac", Icons.Rounded.Usb);
+
+    val title: String get() = AppI18n.tr(titleKey)
+    val shortLabel: String get() = AppI18n.tr(shortKey)
+}
+
+private enum class BrowseCategory(private val labelKey: String) {
+    ALBUMS("cat_albums"),
+    GENRES("cat_genres"),
+    COMPOSERS("cat_composers"),
+    QUALITY("cat_quality"),
+    PLAYLISTS("cat_playlists"),
+    FAVORITES("cat_favorites"),
+    TOP_PLAYED("cat_top");
+
+    val label: String get() = AppI18n.tr(labelKey)
+}
+
+private sealed interface CollectionView {
+    val title: String
+    data class Album(val name: String) : CollectionView { override val title: String = name }
+    data class Genre(val name: String) : CollectionView { override val title: String = name }
+    data class Composer(val name: String) : CollectionView { override val title: String = name }
+    data class Quality(val badge: AudioQualityBadge, override val title: String) : CollectionView
+    data class Playlist(val playlistId: String, override val title: String) : CollectionView
+    data object Favorites : CollectionView { override val title: String get() = AppI18n.tr("cat_favorites") }
+    data object MostPlayed : CollectionView { override val title: String get() = AppI18n.tr("cat_top") }
+}
+
+@Composable
+fun HiFiPlayerScreen(
+    controller: PlayerController,
+    onPickSingleFile: () -> Unit,
+    onPickMusicFolder: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val uiState by controller.uiState.collectAsState()
+    val appCtx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { AppI18n.init(appCtx) }
+    var activeTab by remember { mutableStateOf(LibraryTab.SONGS) }
+    var browseCategory by remember { mutableStateOf(BrowseCategory.ALBUMS) }
+    var isNowPlayingExpanded by remember { mutableStateOf(false) }
+    var isGridMode by remember { mutableStateOf(false) }
+    var searchVisible by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var showConnectDialog by remember { mutableStateOf(false) }
+    var selectedCollection by remember { mutableStateOf<CollectionView?>(null) }
+    var playlistTargetTrack by remember { mutableStateOf<LibraryTrack?>(null) }
+    var hasCrashLog by remember { mutableStateOf(DiagnosticLog.hasSavedCrashLog()) }
+    val parallaxState = rememberDeviceParallax(enabled = isNowPlayingExpanded || uiState.showVolumeHud)
+
+    // Extraer acento dinámico de la carátula actual (1:1 con PC)
+    LaunchedEffect(uiState.currentTrack?.id, uiState.isControllingRemote, uiState.remoteArtwork) {
+        val bmp = if (uiState.isControllingRemote && uiState.remoteArtwork != null) {
+            uiState.remoteArtwork
+        } else {
+            uiState.currentTrack?.let { controller.loadArtwork(it, 64) }
+        }
+        HiFiColors.updateDynamicAccentFromBitmap(bmp)
+    }
+
+    // Botón / Gesto Atrás estilo Android & Apple Music
+    BackHandler(
+        enabled = isNowPlayingExpanded || searchVisible || selectedCollection != null || activeTab != LibraryTab.SONGS
+    ) {
+        when {
+            isNowPlayingExpanded -> isNowPlayingExpanded = false
+            searchVisible -> {
+                searchVisible = false
+                searchQuery = ""
+            }
+            selectedCollection != null -> selectedCollection = null
+            activeTab != LibraryTab.SONGS -> activeTab = LibraryTab.SONGS
+        }
+    }
+
+    val filteredTracks = remember(
+        uiState.libraryTracks,
+        searchQuery,
+        selectedCollection,
+        uiState.playlists,
+        uiState.favoriteTrackIds,
+        uiState.playStats
+    ) {
+        val base = when (val col = selectedCollection) {
+            null -> uiState.libraryTracks
+            is CollectionView.Album -> uiState.libraryTracks.filter {
+                it.album.ifBlank { it.folderName } == col.name
+            }
+            is CollectionView.Genre -> uiState.libraryTracks.filter {
+                it.genre.ifBlank { "Uncategorized" } == col.name
+            }
+            is CollectionView.Composer -> uiState.libraryTracks.filter {
+                it.composer.ifBlank { "Sin compositor" } == col.name
+            }
+            is CollectionView.Quality -> uiState.libraryTracks.filter { it.badge == col.badge }
+            is CollectionView.Playlist -> {
+                val ids = uiState.playlists.firstOrNull { it.id == col.playlistId }?.trackIds.orEmpty()
+                val byId = uiState.libraryTracks.associateBy { it.id }
+                ids.mapNotNull { byId[it] }
+            }
+            CollectionView.Favorites -> uiState.libraryTracks.filter { it.id in uiState.favoriteTrackIds }
+            CollectionView.MostPlayed -> uiState.libraryTracks
+                .filter { (uiState.playStats[it.id]?.playCount ?: 0) > 0 }
+                .sortedByDescending { uiState.playStats[it.id]?.playCount ?: 0 }
+        }
+        if (searchQuery.isBlank()) base
+        else base.filter { trk ->
+            trk.title.contains(searchQuery, ignoreCase = true) ||
+                trk.artist.contains(searchQuery, ignoreCase = true) ||
+                trk.album.contains(searchQuery, ignoreCase = true) ||
+                trk.genre.contains(searchQuery, ignoreCase = true) ||
+                trk.composer.contains(searchQuery, ignoreCase = true)
+        }
+    }
+
+    if (uiState.showOnboarding) {
+        OnboardingTutorialDialog(
+            onFinish = { controller.completeOnboarding() }
+        )
+    }
+
+    if (showConnectDialog) {
+        HiFiConnectDialog(
+            uiState = uiState,
+            controller = controller,
+            onDismiss = { showConnectDialog = false }
+        )
+    }
+
+    if (playlistTargetTrack != null) {
+        AddToPlaylistDialog(
+            track = playlistTargetTrack!!,
+            playlists = uiState.playlists,
+            onDismiss = { playlistTargetTrack = null },
+            onSelectPlaylist = { plId ->
+                controller.addTrackToPlaylist(plId, playlistTargetTrack!!.id)
+                playlistTargetTrack = null
+            },
+            onCreatePlaylist = { name ->
+                controller.createPlaylist(name, initialTrackId = playlistTargetTrack!!.id)
+                playlistTargetTrack = null
+            }
+        )
+    }
+
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = HiFiColors.Background
+    ) {
+        val isTablet = LocalConfiguration.current.screenWidthDp >= 600
+        Box(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (isTablet) {
+                    TabletSideNavRail(
+                        activeTab = activeTab,
+                        isDacConnected = uiState.isDacConnected,
+                        isEqEnabled = uiState.eqState.enabled,
+                        onSelectTab = { tab ->
+                            selectedCollection = null
+                            activeTab = tab
+                        }
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                ) {
+                // 1. Header
+                TopLibraryBar(
+                    title = selectedCollection?.title ?: activeTab.title,
+                    isSubFilter = selectedCollection != null,
+                    connectActive = uiState.isControllingRemote,
+                    connectPeersCount = uiState.connectPeers.size,
+                    onOpenConnect = { showConnectDialog = true },
+                    onClearSubFilter = { selectedCollection = null },
+                    onToggleSearch = {
+                        searchVisible = !searchVisible
+                        if (!searchVisible) searchQuery = ""
+                    },
+                    onAddFolder = onPickMusicFolder,
+                    onPickSingleFile = onPickSingleFile
+                )
+
+                // Buscador mecanizado
+                if (searchVisible) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text(AppI18n.tr("search_placeholder"), color = HiFiColors.TextMuted, fontSize = 14.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(4.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = HiFiColors.AccentNowPlaying,
+                            unfocusedBorderColor = HiFiColors.BorderSubtle,
+                            focusedContainerColor = HiFiColors.SurfaceElevated,
+                            unfocusedContainerColor = HiFiColors.SurfaceElevated,
+                            focusedTextColor = HiFiColors.TextPrimary,
+                            unfocusedTextColor = HiFiColors.TextPrimary
+                        ),
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Clear", tint = HiFiColors.TextSecondary)
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                }
+
+                // Banner si quedó un log de crash de la sesión anterior
+                if (hasCrashLog) {
+                    CrashLogBanner(
+                        onCleared = { hasCrashLog = false }
+                    )
+                }
+
+                // Banner de error si existe
+                if (uiState.lastError != null) {
+                    ErrorStrip(
+                        message = uiState.lastError!!,
+                        onDismiss = { controller.dismissError() }
+                    )
+                }
+
+                // 2. Contenido principal a pantalla completa
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    Crossfade(
+                        targetState = activeTab,
+                        animationSpec = tween(220),
+                        label = "tabCrossfade"
+                    ) { tab ->
+                        when (tab) {
+                            LibraryTab.SONGS -> {
+                                val playlistId = (selectedCollection as? CollectionView.Playlist)?.playlistId
+                                SongsTabContent(
+                                    uiState = uiState,
+                                    tracks = filteredTracks,
+                                    isGridMode = isGridMode,
+                                    onToggleGrid = { isGridMode = !isGridMode },
+                                    onAddFolder = onPickMusicFolder,
+                                    onPickSingleFile = onPickSingleFile,
+                                    onOpenDacTab = { activeTab = LibraryTab.DAC },
+                                    onRequestAddToPlaylist = { playlistTargetTrack = it },
+                                    activePlaylistId = playlistId,
+                                    controller = controller
+                                )
+                            }
+                            LibraryTab.BROWSE -> {
+                                BrowseTabContent(
+                                    uiState = uiState,
+                                    category = browseCategory,
+                                    onSelectCategory = { browseCategory = it },
+                                    controller = controller,
+                                    onOpenCollection = { col ->
+                                        selectedCollection = col
+                                        activeTab = LibraryTab.SONGS
+                                    },
+                                    onRequestAddToPlaylist = { playlistTargetTrack = it },
+                                    onAddFolder = onPickMusicFolder
+                                )
+                            }
+                            LibraryTab.FOLDERS -> {
+                                FoldersTabContent(
+                                    uiState = uiState,
+                                    controller = controller,
+                                    onAddFolder = onPickMusicFolder,
+                                    onRemoveFolder = { controller.removeMusicFolder(it) },
+                                    onRescan = { controller.rescanLibrary() }
+                                )
+                            }
+                            LibraryTab.REPOS -> {
+                                RepositoriesScreen(
+                                    uiState = uiState,
+                                    controller = controller,
+                                    onPickMusicFolder = onPickMusicFolder
+                                )
+                            }
+                            LibraryTab.EQ -> {
+                                EqualizerScreen(
+                                    uiState = uiState,
+                                    controller = controller,
+                                    modifier = Modifier.padding(bottom = 148.dp)
+                                )
+                            }
+                            LibraryTab.QUEUE -> {
+                                QueueTabContent(
+                                    uiState = uiState,
+                                    controller = controller
+                                )
+                            }
+                            LibraryTab.DAC -> {
+                                DacHardwareTabContent(
+                                    uiState = uiState,
+                                    controller = controller
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Dock inferior Edge-to-Edge: Toast discreto + Cápsula Mini-Player flotante + Tab Bar estilo Apple Music
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+            ) {
+                AnimatedVisibility(
+                    visible = uiState.toastMessage != null,
+                    enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+                    exit = fadeOut(tween(180)) + slideOutVertically { it / 2 },
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xEB1D1D24),
+                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.2f)),
+                        shadowElevation = 8.dp,
+                        modifier = Modifier.padding(bottom = 6.dp, start = 20.dp, end = 20.dp)
+                    ) {
+                        Text(
+                            text = uiState.toastMessage.orEmpty(),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (isTablet) Modifier.navigationBarsPadding().padding(bottom = 8.dp) else Modifier),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(modifier = Modifier.widthIn(max = if (isTablet) 680.dp else 10000.dp).fillMaxWidth()) {
+                        FloatingAppleMusicMiniPlayer(
+                            uiState = uiState,
+                            controller = controller,
+                            onExpand = { isNowPlayingExpanded = true }
+                        )
+                    }
+                }
+
+                if (!isTablet) {
+                    BottomAppleTabBar(
+                        activeTab = activeTab,
+                        isDacConnected = uiState.isDacConnected,
+                        isEqEnabled = uiState.eqState.enabled,
+                        onSelectTab = { tab ->
+                            selectedCollection = null
+                            activeTab = tab
+                        }
+                    )
+                }
+            }
+            }
+            }
+
+            // 4. Pantalla completa Now Playing con transición spring estilo Apple Music
+            AnimatedVisibility(
+                visible = isNowPlayingExpanded,
+                enter = slideInVertically(
+                    initialOffsetY = { it },
+                    animationSpec = spring(
+                        dampingRatio = 0.88f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(animationSpec = tween(220)),
+                exit = slideOutVertically(
+                    targetOffsetY = { it },
+                    animationSpec = spring(
+                        dampingRatio = 0.92f,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                ) + fadeOut(animationSpec = tween(180))
+            ) {
+                NowPlayingScreen(
+                    uiState = uiState,
+                    controller = controller,
+                    parallaxState = parallaxState,
+                    onCollapse = { isNowPlayingExpanded = false },
+                    onOpenConnect = { showConnectDialog = true },
+                    onOpenQueue = {
+                        isNowPlayingExpanded = false
+                        activeTab = LibraryTab.QUEUE
+                    },
+                    onOpenEq = {
+                        isNowPlayingExpanded = false
+                        activeTab = LibraryTab.EQ
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // 5. Barra vertical flotante estilo Apple Liquid Glass (lateral derecho)
+            AnimatedVisibility(
+                visible = uiState.showVolumeHud,
+                enter = slideInHorizontally(
+                    initialOffsetX = { it },
+                    animationSpec = spring(
+                        dampingRatio = 0.80f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(tween(150)) + scaleIn(initialScale = 0.90f),
+                exit = slideOutHorizontally(
+                    targetOffsetX = { it },
+                    animationSpec = tween(200)
+                ) + fadeOut(tween(180)),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 14.dp)
+            ) {
+                LiquidGlassVerticalVolumeHud(
+                    volumePercent = uiState.volumePercent,
+                    volumeDb = uiState.volumeDb,
+                    muted = uiState.volumeMuted,
+                    modeLabel = uiState.volumeModeLabel,
+                    parallaxState = parallaxState,
+                    onSetPercent = { controller.setVolumePercent(it, showHud = true) },
+                    onToggleMute = { controller.toggleMute(showHud = true) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiquidGlassVerticalVolumeHud(
+    volumePercent: Int,
+    volumeDb: Double,
+    muted: Boolean,
+    modeLabel: String,
+    parallaxState: State<Offset>,
+    onSetPercent: (Int) -> Unit,
+    onToggleMute: () -> Unit
+) {
+    var isDragging by remember { mutableStateOf(false) }
+
+    val capsuleWidth by animateDpAsState(
+        targetValue = if (isDragging) 64.dp else 56.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "glassWidth"
+    )
+    val targetFraction = if (muted || volumePercent <= 0) 0f else (volumePercent / 100f).coerceIn(0f, 1f)
+    val animatedFill by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium),
+        label = "liquidFill"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.12f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+        label = "volIconScale"
+    )
+
+    val isHwDac = modeLabel.startsWith("HW")
+    val isSw64 = modeLabel.startsWith("SW")
+    val shortBadge = when {
+        isHwDac -> "HW"
+        isSw64 -> "64B"
+        else -> "SYS"
+    }
+    val badgeColor = when {
+        isHwDac -> HiFiColors.AccentBitPerfect
+        isSw64 -> HiFiColors.AccentPcm
+        else -> Color.White.copy(alpha = 0.85f)
+    }
+    val dbText = when {
+        muted || volumePercent <= 0 -> "MUTE"
+        volumeDb > -0.15 -> "0.0dB"
+        else -> String.format("%.1fdB", volumeDb)
+    }
+
+    val shape = RoundedCornerShape(32.dp)
+
+    val liquidTopColor = if (isHwDac) {
+        HiFiColors.AccentBitPerfect.copy(alpha = 0.56f)
+    } else {
+        Color.White.copy(alpha = 0.56f)
+    }
+    val liquidBottomColor = if (isHwDac) {
+        Color.White.copy(alpha = 0.30f)
+    } else {
+        Color.White.copy(alpha = 0.24f)
+    }
+
+    Box(
+        modifier = Modifier
+            .graphicsLayer {
+                val p = parallaxState.value
+                translationX = p.x * 4.dp.toPx()
+                translationY = p.y * 4.dp.toPx()
+            }
+            .width(capsuleWidth)
+            .height(232.dp)
+            .shadow(22.dp, shape, clip = false)
+            .clip(shape)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val h = size.height.toFloat().coerceAtLeast(1f)
+                    val pct = ((1f - (offset.y / h)) * 100f).toInt().coerceIn(0, 100)
+                    onSetPercent(pct)
+                }
+            }
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = { isDragging = true },
+                    onDragEnd = { isDragging = false },
+                    onDragCancel = { isDragging = false },
+                    onVerticalDrag = { change, _ ->
+                        change.consume()
+                        val h = size.height.toFloat().coerceAtLeast(1f)
+                        val pct = ((1f - (change.position.y / h)) * 100f).toInt().coerceIn(0, 100)
+                        onSetPercent(pct)
+                    }
+                )
+            }
+    ) {
+        // Capa 1: Fondo Tactile Neo-Hardware
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .liquidGlassBackdrop(cornerRadius = 32.dp)
+        )
+
+        // Capa 2: Relleno líquido vertical desde la base
+        if (animatedFill > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .fillMaxHeight(animatedFill)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(liquidTopColor, liquidBottomColor)
+                        )
+                    )
+            )
+        }
+
+        // Capa 3: Borde especular mecanizado
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .liquidGlassSpecularRim(cornerRadius = 32.dp)
+        )
+
+        // Lectura superior minimalista (Modo + % + dB)
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 12.dp, start = 4.dp, end = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = shortBadge,
+                color = badgeColor,
+                fontSize = 8.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = if (muted || volumePercent <= 0) "0%" else "$volumePercent%",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Text(
+                text = dbText,
+                color = Color.White.copy(alpha = 0.68f),
+                fontSize = 8.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1
+            )
+        }
+
+        // Botón inferior de Mute / Speaker
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 12.dp)
+                .size(34.dp)
+                .clip(CircleShape)
+                .clickable { onToggleMute() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (muted || volumePercent == 0) {
+                    Icons.AutoMirrored.Rounded.VolumeOff
+                } else {
+                    Icons.AutoMirrored.Rounded.VolumeUp
+                },
+                contentDescription = "Mute",
+                tint = if (muted) HiFiColors.AccentError else Color.White,
+                modifier = Modifier
+                    .size(20.dp)
+                    .scale(iconScale)
+            )
+        }
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Barra superior y Tabs OLED
+// ════════════════════════════════════════════════════════════════════════════
+
+@Composable
+private fun TopLibraryBar(
+    title: String,
+    isSubFilter: Boolean,
+    connectActive: Boolean,
+    connectPeersCount: Int,
+    onOpenConnect: () -> Unit,
+    onClearSubFilter: () -> Unit,
+    onToggleSearch: () -> Unit,
+    onAddFolder: () -> Unit,
+    onPickSingleFile: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (isSubFilter) {
+            IconButton(onClick = onClearSubFilter) {
+                Icon(Icons.Outlined.Close, contentDescription = "Back", tint = HiFiColors.TextPrimary)
+            }
+        }
+        Text(
+            text = title,
+            fontSize = 30.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.5).sp,
+            color = HiFiColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = onOpenConnect) {
+            Icon(
+                imageVector = Icons.Rounded.Devices,
+                contentDescription = "HiFi Connect Devices",
+                tint = when {
+                    connectActive -> HiFiColors.AccentBitPerfect
+                    connectPeersCount > 0 -> HiFiColors.AccentPcm
+                    else -> HiFiColors.TextSecondary
+                }
+            )
+        }
+        IconButton(onClick = onAddFolder) {
+            Icon(
+                imageVector = Icons.Outlined.CreateNewFolder,
+                contentDescription = "Add Music Folder",
+                tint = HiFiColors.TextPrimary
+            )
+        }
+        IconButton(onClick = onPickSingleFile) {
+            Icon(
+                imageVector = Icons.Outlined.AudioFile,
+                contentDescription = "Open Single File",
+                tint = HiFiColors.TextSecondary
+            )
+        }
+        IconButton(onClick = onToggleSearch) {
+            Icon(
+                imageVector = Icons.Outlined.Search,
+                contentDescription = "Search",
+                tint = HiFiColors.TextPrimary
+            )
+        }
+    }
+}
+
+@Composable
+private fun IconTabStrip(
+    activeTab: LibraryTab,
+    isDacConnected: Boolean,
+    onSelectTab: (LibraryTab) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceAround
+        ) {
+            LibraryTab.entries.forEach { tab ->
+                val selected = tab == activeTab
+                val iconTint = when {
+                    tab == LibraryTab.DAC && isDacConnected -> HiFiColors.AccentBitPerfect
+                    selected -> HiFiColors.TextPrimary
+                    else -> HiFiColors.TextMuted
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onSelectTab(tab) }
+                        .padding(top = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = tab.title,
+                        tint = iconTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.55f)
+                            .height(2.5.dp)
+                            .background(
+                                if (selected) HiFiColors.AccentNowPlaying else Color.Transparent,
+                                RoundedCornerShape(2.dp)
+                            )
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = HiFiColors.BorderSubtle, thickness = 0.5.dp)
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Tab 1: All Songs (Lista compacta estilo captura + opción Cuadrícula)
+// ════════════════════════════════════════════════════════════════════════════
+
+@Composable
+private fun SongsTabContent(
+    uiState: PlayerUiState,
+    tracks: List<LibraryTrack>,
+    isGridMode: Boolean,
+    onToggleGrid: () -> Unit,
+    onAddFolder: () -> Unit,
+    onPickSingleFile: () -> Unit,
+    onOpenDacTab: () -> Unit,
+    onRequestAddToPlaylist: (LibraryTrack) -> Unit,
+    activePlaylistId: String?,
+    controller: PlayerController
+) {
+    var sortMode by remember { mutableStateOf("DEFAULT") }
+    val displayTracks = remember(tracks, sortMode) {
+        when (sortMode) {
+            "TITLE" -> tracks.sortedBy { it.title.lowercase() }
+            "ARTIST" -> tracks.sortedBy { it.artist.lowercase() }
+            "DURATION" -> tracks.sortedByDescending { it.durationMs }
+            "QUALITY" -> tracks.sortedWith(compareBy<LibraryTrack> { it.badge.ordinal }.thenByDescending { it.sampleRate })
+            else -> tracks
+        }
+    }
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Sub-barra "▶ Play all · N songs in total" + DAC pill + Grid toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = displayTracks.isNotEmpty()) { controller.playAll(displayTracks) }
+                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.PlayCircleOutline,
+                    contentDescription = "Play all",
+                    tint = HiFiColors.TextPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = AppI18n.tr("play_all"),
+                    color = HiFiColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = AppI18n.trf("songs_count", tracks.size),
+                    color = HiFiColors.TextMuted,
+                    fontSize = 12.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            // Pill compacto del estado del DAC / Bluetooth
+            OutputMiniPill(
+                uiState = uiState,
+                onClick = onOpenDacTab
+            )
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            IconButton(
+                onClick = onToggleGrid,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = if (isGridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                    contentDescription = "Cambiar vista lista o cuadrícula",
+                    tint = HiFiColors.TextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        if (tracks.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    "DEFAULT" to AppI18n.tr("sort_default"),
+                    "TITLE" to AppI18n.tr("sort_title"),
+                    "ARTIST" to AppI18n.tr("sort_artist"),
+                    "DURATION" to AppI18n.tr("sort_duration"),
+                    "QUALITY" to AppI18n.tr("sort_quality")
+                ).forEach { (key, lbl) ->
+                    val sel = sortMode == key
+                    Surface(
+                        onClick = { sortMode = key },
+                        color = if (sel) HiFiColors.AccentNowPlaying else HiFiColors.Surface,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, if (sel) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle)
+                    ) {
+                        Text(
+                            text = lbl,
+                            color = if (sel) Color.Black else HiFiColors.TextSecondary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (uiState.isScanningLibrary) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = HiFiColors.AccentNowPlaying)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(AppI18n.tr("scanning_folders"), color = HiFiColors.TextSecondary, fontSize = 13.sp)
+                }
+            }
+        } else if (tracks.isEmpty()) {
+            EmptyLibraryPlaceholder(
+                onAddFolder = onAddFolder,
+                onPickSingleFile = onPickSingleFile
+            )
+        } else if (isGridMode) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 156.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 156.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(displayTracks, key = { it.id }, contentType = { "song_grid" }) { track ->
+                    val isPlaying = uiState.currentTrack?.id == track.id
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { controller.playTrackFromList(track, displayTracks) }
+                            .padding(4.dp)
+                    ) {
+                        TrackArtwork(
+                            track = track,
+                            controller = controller,
+                            size = 160.dp,
+                            cornerRadius = 10.dp,
+                            decodePx = 256,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = track.title,
+                            color = if (isPlaying) HiFiColors.AccentNowPlaying else HiFiColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = track.artist,
+                                color = HiFiColors.TextSecondary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            QualityBadge(track.badge)
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 156.dp)
+            ) {
+                items(displayTracks, key = { it.id }, contentType = { "song_row" }) { track ->
+                    SongRowItem(
+                        track = track,
+                        isCurrent = uiState.currentTrack?.id == track.id,
+                        isFavorite = track.id in uiState.favoriteTrackIds,
+                        controller = controller,
+                        onPlay = { controller.playTrackFromList(track, displayTracks) },
+                        onPlayNext = { controller.playNextInQueue(track) },
+                        onAddToQueue = { controller.addToQueue(track) },
+                        onToggleFavorite = { controller.toggleFavorite(track.id) },
+                        onAddToPlaylist = { onRequestAddToPlaylist(track) },
+                        onRemoveFromPlaylist = activePlaylistId?.let { plId ->
+                            { controller.removeTrackFromPlaylist(plId, track.id) }
+                        }
+                    )
+                    HorizontalDivider(
+                        color = HiFiColors.BorderSubtle.copy(alpha = 0.55f),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 72.dp, end = 14.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SongRowItem(
+    track: LibraryTrack,
+    isCurrent: Boolean,
+    isFavorite: Boolean,
+    controller: PlayerController,
+    onPlay: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onRemoveFromPlaylist: (() -> Unit)? = null
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(HiFiColors.Background)
+            .clickable(onClick = onPlay)
+            .padding(start = 14.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TrackArtwork(
+            track = track,
+            controller = controller,
+            size = 46.dp,
+            cornerRadius = 6.dp,
+            decodePx = 128,
+            showObi = false
+        )
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    color = if (isCurrent) HiFiColors.AccentNowPlaying else HiFiColors.TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = track.artist,
+                        color = if (isCurrent) HiFiColors.AccentNowPlaying.copy(alpha = 0.8f) else HiFiColors.TextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    QualityBadge(track.badge)
+                    if (isFavorite) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Favorite,
+                            contentDescription = "Favorite",
+                            tint = HiFiColors.AccentNowPlaying,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
+            }
+
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(
+                        imageVector = Icons.Outlined.MoreVert,
+                        contentDescription = "Track options",
+                        tint = HiFiColors.TextMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                if (menuExpanded) {
+                DropdownMenu(
+                    expanded = true,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = HiFiColors.SurfaceElevated
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(AppI18n.tr("menu_play_next"), color = HiFiColors.TextPrimary) },
+                        leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, tint = HiFiColors.TextSecondary) },
+                        onClick = {
+                            menuExpanded = false
+                            onPlayNext()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(AppI18n.tr("menu_add_queue"), color = HiFiColors.TextPrimary) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, tint = HiFiColors.TextSecondary) },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToQueue()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (isFavorite) AppI18n.tr("menu_remove_fav") else AppI18n.tr("menu_add_fav"),
+                                color = HiFiColors.TextPrimary
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                null,
+                                tint = if (isFavorite) HiFiColors.AccentNowPlaying else HiFiColors.TextSecondary
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onToggleFavorite()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(AppI18n.tr("menu_add_playlist"), color = HiFiColors.TextPrimary) },
+                        leadingIcon = { Icon(Icons.Rounded.LibraryMusic, null, tint = HiFiColors.TextSecondary) },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToPlaylist()
+                        }
+                    )
+                    if (onRemoveFromPlaylist != null) {
+                        DropdownMenuItem(
+                            text = { Text(AppI18n.tr("menu_remove_playlist"), color = HiFiColors.AccentError) },
+                            leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = HiFiColors.AccentError) },
+                            onClick = {
+                                menuExpanded = false
+                                onRemoveFromPlaylist()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Tab 2: Browse (Albums · Genres · Quality · Playlists · Favorites · Top Played)
+// ════════════════════════════════════════════════════════════════════════════
+
+@Composable
+private fun BrowseTabContent(
+    uiState: PlayerUiState,
+    category: BrowseCategory,
+    onSelectCategory: (BrowseCategory) -> Unit,
+    controller: PlayerController,
+    onOpenCollection: (CollectionView) -> Unit,
+    onRequestAddToPlaylist: (LibraryTrack) -> Unit,
+    onAddFolder: () -> Unit
+) {
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var newPlaylistName by remember { mutableStateOf("") }
+
+    if (showCreatePlaylistDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreatePlaylistDialog = false },
+            containerColor = HiFiColors.SurfaceElevated,
+            title = { Text(AppI18n.tr("new_playlist"), color = HiFiColors.TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = newPlaylistName,
+                    onValueChange = { newPlaylistName = it },
+                    placeholder = { Text(AppI18n.tr("playlist_name_hint"), color = HiFiColors.TextMuted) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = HiFiColors.AccentNowPlaying,
+                        unfocusedBorderColor = HiFiColors.BorderSubtle,
+                        focusedTextColor = HiFiColors.TextPrimary,
+                        unfocusedTextColor = HiFiColors.TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        controller.createPlaylist(newPlaylistName)
+                        newPlaylistName = ""
+                        showCreatePlaylistDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying)
+                ) {
+                    Text(AppI18n.tr("common_create"), fontFamily = FontFamily.Monospace)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreatePlaylistDialog = false }) {
+                    Text(AppI18n.tr("common_cancel"), color = HiFiColors.TextSecondary)
+                }
+            }
+        )
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BrowseCategory.entries.forEach { cat ->
+                val selected = cat == category
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelectCategory(cat) },
+                    label = {
+                        Text(
+                            text = cat.label,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = HiFiColors.AccentNowPlaying,
+                        selectedLabelColor = Color.White,
+                        containerColor = HiFiColors.SurfaceElevated,
+                        labelColor = HiFiColors.TextSecondary
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = HiFiColors.BorderSubtle
+                    )
+                )
+            }
+        }
+
+        when (category) {
+            BrowseCategory.ALBUMS -> {
+                AlbumsTabContent(
+                    tracks = uiState.libraryTracks,
+                    controller = controller,
+                    onOpenAlbum = { albumName -> onOpenCollection(CollectionView.Album(albumName)) },
+                    onAddFolder = onAddFolder
+                )
+            }
+
+            BrowseCategory.COMPOSERS -> {
+                val composers = remember(uiState.libraryTracks) {
+                    uiState.libraryTracks
+                        .groupBy { it.composer.ifBlank { "Sin compositor" } }
+                        .entries
+                        .sortedByDescending { it.value.size }
+                }
+                if (composers.isEmpty()) {
+                    EmptyLibraryPlaceholder(onAddFolder = onAddFolder, onPickSingleFile = onAddFolder)
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 156.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(composers, key = { it.key }) { (compName, compTracks) ->
+                            val rep = compTracks.first()
+                            Surface(
+                                onClick = { onOpenCollection(CollectionView.Composer(compName)) },
+                                color = HiFiColors.Surface,
+                                border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    TrackArtwork(track = rep, controller = controller, size = 46.dp, cornerRadius = 4.dp)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(compName, color = HiFiColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(AppI18n.trf("tracks_count", compTracks.size), color = HiFiColors.TextSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            BrowseCategory.GENRES -> {
+                val genres = remember(uiState.libraryTracks) {
+                    uiState.libraryTracks
+                        .groupBy { it.genre.ifBlank { "Uncategorized" } }
+                        .entries
+                        .sortedByDescending { it.value.size }
+                }
+                if (genres.isEmpty()) {
+                    EmptyLibraryPlaceholder(onAddFolder = onAddFolder, onPickSingleFile = onAddFolder)
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 156.dp),
+                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 156.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(genres, key = { it.key }) { (genreName, genreTracks) ->
+                            val rep = genreTracks.first()
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFF17191E))
+                                    .border(1.dp, Color(0xFF24272F), RoundedCornerShape(4.dp))
+                                    .clickable { onOpenCollection(CollectionView.Genre(genreName)) }
+                                    .padding(8.dp)
+                            ) {
+                                TrackArtwork(
+                                    track = rep,
+                                    controller = controller,
+                                    size = 160.dp,
+                                    cornerRadius = 2.dp,
+                                    decodePx = 320,
+                                    showObi = false,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = genreName,
+                                    color = HiFiColors.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = AppI18n.trf("tracks_count", genreTracks.size),
+                                    color = HiFiColors.TextSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            BrowseCategory.QUALITY -> {
+                val tiers = remember(uiState.libraryTracks) {
+                    listOf(
+                        Triple(AudioQualityBadge.DSD, "DSD & SACD ISO", HiFiColors.AccentDsd),
+                        Triple(AudioQualityBadge.HR, "Hi-Res Lossless (≥88.2 kHz)", HiFiColors.AccentBitPerfect),
+                        Triple(AudioQualityBadge.SQ, "CD Lossless (FLAC / WAV)", HiFiColors.AccentPcm),
+                        Triple(AudioQualityBadge.STD, "Standard Audio (MP3 / AAC)", HiFiColors.TextSecondary)
+                    )
+                }
+                LazyColumn(
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 156.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(tiers, key = { it.first.name }) { (badge, title, accent) ->
+                        val tierTracks = uiState.libraryTracks.filter { it.badge == badge }
+                        SmartFolderCard(
+                            title = title,
+                            subtitle = AppI18n.trf("tracks_count", tierTracks.size),
+                            icon = Icons.Rounded.HighQuality,
+                            accent = accent,
+                            onClick = {
+                                if (tierTracks.isNotEmpty()) {
+                                    onOpenCollection(CollectionView.Quality(badge, title))
+                                }
+                            },
+                            onPlayAll = if (tierTracks.isNotEmpty()) {
+                                { controller.playAll(tierTracks) }
+                            } else null
+                        )
+                    }
+                }
+            }
+
+            BrowseCategory.PLAYLISTS -> {
+                LazyColumn(
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 156.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    item {
+                        Button(
+                            onClick = { showCreatePlaylistDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(AppI18n.tr("new_playlist_btn"), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                        }
+                    }
+
+                    if (uiState.playlists.isEmpty()) {
+                        item {
+                            Text(
+                                text = AppI18n.tr("no_playlists"),
+                                color = HiFiColors.TextMuted,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 12.dp, start = 4.dp)
+                            )
+                        }
+                    } else {
+                        items(uiState.playlists, key = { it.id }) { pl ->
+                            val plTracks = remember(pl.trackIds, uiState.libraryTracks) {
+                                val byId = uiState.libraryTracks.associateBy { it.id }
+                                pl.trackIds.mapNotNull { byId[it] }
+                            }
+                            SmartFolderCard(
+                                title = pl.name,
+                                subtitle = AppI18n.trf("tracks_count", plTracks.size),
+                                icon = Icons.Rounded.LibraryMusic,
+                                accent = HiFiColors.AccentNowPlaying,
+                                onClick = { onOpenCollection(CollectionView.Playlist(pl.id, pl.name)) },
+                                onPlayAll = if (plTracks.isNotEmpty()) {
+                                    { controller.playAll(plTracks) }
+                                } else null,
+                                onDelete = { controller.deletePlaylist(pl.id) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            BrowseCategory.FAVORITES -> {
+                val favTracks = remember(uiState.libraryTracks, uiState.favoriteTrackIds) {
+                    uiState.libraryTracks.filter { it.id in uiState.favoriteTrackIds }
+                }
+                LazyColumn(
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 156.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    item {
+                        SmartFolderCard(
+                            title = AppI18n.tr("favorites_title"),
+                            subtitle = AppI18n.trf("favorites_sub", favTracks.size),
+                            icon = Icons.Rounded.Favorite,
+                            accent = HiFiColors.AccentNowPlaying,
+                            onClick = { onOpenCollection(CollectionView.Favorites) },
+                            onPlayAll = if (favTracks.isNotEmpty()) {
+                                { controller.playAll(favTracks) }
+                            } else null
+                        )
+                    }
+                    items(favTracks, key = { "fav_${it.id}" }) { track ->
+                        SongRowItem(
+                            track = track,
+                            isCurrent = uiState.currentTrack?.id == track.id,
+                            isFavorite = true,
+                            controller = controller,
+                            onPlay = { controller.playTrackFromList(track, favTracks) },
+                            onPlayNext = { controller.playNextInQueue(track) },
+                            onAddToQueue = { controller.addToQueue(track) },
+                            onToggleFavorite = { controller.toggleFavorite(track.id) },
+                            onAddToPlaylist = { onRequestAddToPlaylist(track) }
+                        )
+                    }
+                }
+            }
+
+            BrowseCategory.TOP_PLAYED -> {
+                val topTracks = remember(uiState.libraryTracks, uiState.playStats) {
+                    uiState.libraryTracks
+                        .filter { (uiState.playStats[it.id]?.playCount ?: 0) > 0 }
+                        .sortedByDescending { uiState.playStats[it.id]?.playCount ?: 0 }
+                }
+                LazyColumn(
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 156.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    item {
+                        SmartFolderCard(
+                            title = AppI18n.tr("top_played_title"),
+                            subtitle = AppI18n.trf("top_played_sub", topTracks.size),
+                            icon = Icons.Rounded.Whatshot,
+                            accent = HiFiColors.AccentDsd,
+                            onClick = { onOpenCollection(CollectionView.MostPlayed) },
+                            onPlayAll = if (topTracks.isNotEmpty()) {
+                                { controller.playAll(topTracks) }
+                            } else null
+                        )
+                    }
+                    items(topTracks, key = { "top_${it.id}" }) { track ->
+                        val count = uiState.playStats[track.id]?.playCount ?: 0
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { controller.playTrackFromList(track, topTracks) }
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TrackArtwork(track = track, controller = controller, size = 44.dp, cornerRadius = 6.dp, decodePx = 128)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(track.title, color = HiFiColors.TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.artist, color = HiFiColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(
+                                text = "${count}x",
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = HiFiColors.AccentBitPerfect
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartFolderCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    onPlayAll: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onClick() },
+        colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
+        border = BorderStroke(0.5.dp, HiFiColors.BorderSubtle),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, null, tint = accent, modifier = Modifier.size(22.dp))
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = HiFiColors.TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    color = HiFiColors.TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+            if (onPlayAll != null) {
+                IconButton(onClick = onPlayAll) {
+                    Icon(
+                        Icons.Outlined.PlayCircleOutline,
+                        contentDescription = "Play All",
+                        tint = HiFiColors.TextPrimary
+                    )
+                }
+            }
+            if (onDelete != null) {
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        Icons.Outlined.DeleteOutline,
+                        contentDescription = "Delete Playlist",
+                        tint = HiFiColors.TextMuted
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddToPlaylistDialog(
+    track: LibraryTrack,
+    playlists: List<com.hifi.dacplayer.library.UserPlaylist>,
+    onDismiss: () -> Unit,
+    onSelectPlaylist: (String) -> Unit,
+    onCreatePlaylist: (String) -> Unit
+) {
+    var newName by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = HiFiColors.SurfaceElevated,
+        title = {
+            Text(
+                text = AppI18n.trf("add_track_to_playlist", track.title),
+                color = HiFiColors.TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (playlists.isEmpty()) {
+                    Text(AppI18n.tr("no_playlists_dialog"), color = HiFiColors.TextSecondary, fontSize = 12.sp)
+                } else {
+                    playlists.forEach { pl ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(HiFiColors.Surface)
+                                .clickable { onSelectPlaylist(pl.id) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.LibraryMusic, null, tint = HiFiColors.AccentNowPlaying, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(pl.name, color = HiFiColors.TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            Text("${pl.trackIds.size}", color = HiFiColors.TextMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                        }
+                    }
+                }
+                HorizontalDivider(color = HiFiColors.BorderSubtle, thickness = 0.5.dp)
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    placeholder = { Text(AppI18n.tr("new_playlist_name_hint"), color = HiFiColors.TextMuted, fontSize = 13.sp) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = HiFiColors.AccentNowPlaying,
+                        unfocusedBorderColor = HiFiColors.BorderSubtle,
+                        focusedTextColor = HiFiColors.TextPrimary,
+                        unfocusedTextColor = HiFiColors.TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            if (newName.isNotBlank()) {
+                Button(
+                    onClick = { onCreatePlaylist(newName) },
+                    colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying)
+                ) {
+                    Text(AppI18n.tr("create_and_add"), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(AppI18n.tr("common_close"), color = HiFiColors.TextSecondary)
+            }
+        }
+    )
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Tab 2: Albums
+// ════════════════════════════════════════════════════════════════════════════
+
+@Composable
+private fun AlbumsTabContent(
+    tracks: List<LibraryTrack>,
+    controller: PlayerController,
+    onOpenAlbum: (String) -> Unit,
+    onAddFolder: () -> Unit
+) {
+    val albums = remember(tracks) {
+        tracks.groupBy { it.album.ifBlank { it.folderName } }.entries.sortedBy { it.key.lowercase() }
+    }
+
+    if (albums.isEmpty()) {
+        EmptyLibraryPlaceholder(onAddFolder = onAddFolder, onPickSingleFile = onAddFolder)
+        return
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 156.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 156.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(albums, key = { it.key }, contentType = { "album_card" }) { (albumName, albumTracks) ->
+            val rep = albumTracks.first()
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF17191E))
+                    .border(1.dp, Color(0xFF24272F), RoundedCornerShape(4.dp))
+                    .clickable { onOpenAlbum(albumName) }
+                    .padding(8.dp)
+            ) {
+                TrackArtwork(
+                    track = rep,
+                    controller = controller,
+                    size = 160.dp,
+                    cornerRadius = 2.dp,
+                    decodePx = 320,
+                    showObi = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = albumName,
+                    color = HiFiColors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = rep.artist,
+                        color = HiFiColors.TextSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    QualityBadge(rep.badge)
+                }
+            }
+        }
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Tab 3: Saved Music Folders
+// ════════════════════════════════════════════════════════════════════════════
+
+@Composable
+private fun FoldersTabContent(
+    uiState: PlayerUiState,
+    controller: PlayerController,
+    onAddFolder: () -> Unit,
+    onRemoveFolder: (android.net.Uri) -> Unit,
+    onRescan: () -> Unit
+) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var pickingForKey by remember { mutableStateOf<String?>(null) }
+    var coverVersion by remember { mutableStateOf(0) }
+    val coversDir = remember(ctx) { java.io.File(ctx.filesDir, "folder_covers").apply { mkdirs() } }
+
+    val imagePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        val key = pickingForKey
+        pickingForKey = null
+        if (uri != null && key != null) {
+            runCatching {
+                val outFile = java.io.File(coversDir, "${key.hashCode().toUInt().toString(16)}.jpg")
+                ctx.contentResolver.openInputStream(uri)?.use { inp ->
+                    outFile.outputStream().use { out -> inp.copyTo(out) }
+                }
+                coverVersion++
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onAddFolder,
+                colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying),
+                shape = RoundedCornerShape(4.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Outlined.CreateNewFolder, null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(AppI18n.tr("add_folder_btn"), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            }
+            OutlinedButton(
+                onClick = onRescan,
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(1.dp, HiFiColors.BorderSubtle)
+            ) {
+                Icon(Icons.Outlined.Refresh, null, tint = HiFiColors.TextPrimary, modifier = Modifier.size(18.dp))
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        if (uiState.savedFolders.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = AppI18n.tr("no_folders_msg"),
+                    color = HiFiColors.TextMuted,
+                    fontSize = 13.sp
+                )
+            }
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 156.dp)
+            ) {
+                items(uiState.savedFolders, key = { it.treeUri.toString() }) { folder ->
+                    val fKey = folder.treeUri.toString()
+                    val customBmp = remember(fKey, coverVersion) {
+                        val f = java.io.File(coversDir, "${fKey.hashCode().toUInt().toString(16)}.jpg")
+                        if (f.exists()) runCatching { android.graphics.BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() else null
+                    }
+                    val repTrack = remember(uiState.libraryTracks, folder.displayName) {
+                        uiState.libraryTracks.firstOrNull { it.folderName == folder.displayName }
+                    }
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF17191E)),
+                        border = BorderStroke(1.dp, Color(0xFF24272F)),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(HiFiColors.SurfaceElevated)
+                                    .border(1.dp, HiFiColors.BorderSubtle, RoundedCornerShape(3.dp))
+                                    .clickable {
+                                        pickingForKey = fKey
+                                        imagePicker.launch("image/*")
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (customBmp != null) {
+                                    Image(
+                                        bitmap = customBmp.asImageBitmap(),
+                                        contentDescription = folder.displayName,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else if (repTrack != null) {
+                                    TrackArtwork(track = repTrack, controller = controller, size = 48.dp, cornerRadius = 3.dp, decodePx = 128, showObi = false)
+                                } else {
+                                    Icon(Icons.Outlined.Folder, null, tint = HiFiColors.AccentDsd)
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = folder.displayName,
+                                    color = HiFiColors.TextPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = AppI18n.tr("folder_tap_img"),
+                                    color = HiFiColors.TextMuted,
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(Color(0xFF22252C))
+                                    .border(1.dp, Color(0xFF333742), RoundedCornerShape(3.dp))
+                                    .clickable {
+                                        pickingForKey = fKey
+                                        imagePicker.launch("image/*")
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                Text("IMG", color = HiFiColors.TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                            IconButton(onClick = { onRemoveFolder(folder.treeUri) }) {
+                                Icon(Icons.Outlined.DeleteOutline, "Remove", tint = HiFiColors.TextMuted)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Tab 4: Playback Queue
+// ════════════════════════════════════════════════════════════════════════════
+
+@Composable
+private fun QueueTabContent(
+    uiState: PlayerUiState,
+    controller: PlayerController
+) {
+    if (uiState.isControllingRemote) {
+        var remoteQueueQuery by remember { mutableStateOf("") }
+        val rQueue = uiState.remoteSnapshot?.queue.orEmpty()
+        val curIdx = rQueue.indexOfFirst { it.isCurrent }.coerceAtLeast(0)
+        val ordered = if (rQueue.isNotEmpty()) rQueue.drop(curIdx) + rQueue.take(curIdx) else emptyList()
+        val qNorm = remoteQueueQuery.trim().lowercase()
+        val filtered = if (qNorm.isEmpty()) ordered else ordered.filter {
+            it.title.lowercase().contains(qNorm) ||
+                it.artist.lowercase().contains(qNorm) ||
+                it.album.lowercase().contains(qNorm)
+        }
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = AppI18n.trf("queue_remote_header", uiState.activeRemotePeer?.deviceName?.uppercase() ?: "PC", filtered.size, rQueue.size),
+                    color = HiFiColors.AccentBitPerfect,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            OutlinedTextField(
+                value = remoteQueueQuery,
+                onValueChange = { remoteQueueQuery = it },
+                placeholder = { Text(AppI18n.tr("queue_remote_search"), color = HiFiColors.TextMuted, fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = HiFiColors.TextSecondary, modifier = Modifier.size(18.dp)) },
+                trailingIcon = {
+                    if (remoteQueueQuery.isNotEmpty()) {
+                        IconButton(onClick = { remoteQueueQuery = "" }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Limpiar", tint = HiFiColors.TextSecondary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = HiFiColors.AccentBitPerfect,
+                    unfocusedBorderColor = HiFiColors.BorderSubtle,
+                    focusedContainerColor = HiFiColors.Surface,
+                    unfocusedContainerColor = HiFiColors.Surface,
+                    focusedTextColor = HiFiColors.TextPrimary,
+                    unfocusedTextColor = HiFiColors.TextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 10.dp)
+            )
+            if (filtered.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (qNorm.isNotEmpty()) "Sin coincidencias para \"$remoteQueueQuery\"" else "Remote queue is empty.",
+                        color = HiFiColors.TextMuted,
+                        fontSize = 13.sp
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 156.dp)
+                ) {
+                    itemsIndexed(filtered, key = { i, item -> "rq_${i}_${item.index}_${item.trackId}" }) { _, item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (item.isCurrent) HiFiColors.AccentBitPerfect.copy(alpha = 0.12f) else Color.Transparent)
+                                .clickable { controller.jumpRemoteQueueIndex(item.index) }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RemoteQueueArtwork(trackId = item.trackId, controller = controller, size = 44.dp)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    color = if (item.isCurrent) HiFiColors.AccentBitPerfect else HiFiColors.TextPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (item.isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = item.artist,
+                                    color = HiFiColors.TextSecondary,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (item.quality.isNotBlank()) {
+                                Text(
+                                    text = item.quality,
+                                    color = HiFiColors.TextMuted,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = AppI18n.trf("queue_title_count", uiState.queue.size),
+                color = HiFiColors.TextSecondary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp
+            )
+            if (uiState.queue.isNotEmpty()) {
+                Text(
+                    text = AppI18n.tr("common_clear"),
+                    color = HiFiColors.AccentNowPlaying,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .clickable { controller.clearQueue() }
+                        .padding(6.dp)
+                )
+            }
+        }
+
+        if (uiState.cueAlbum != null) {
+            val cue = uiState.cueAlbum
+            Column(modifier = Modifier.fillMaxSize()) {
+                Text(
+                    text = "CUE SHEET · ${cue.albumTitle.uppercase()} (${cue.tracks.size})",
+                    color = HiFiColors.AccentBitPerfect,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 156.dp)
+                ) {
+                    itemsIndexed(cue.tracks, key = { i, tr -> "cue_${i}_${tr.trackNumber}" }) { idx, tr ->
+                        val isCur = idx == cue.activeTrackIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (isCur) HiFiColors.AccentBitPerfect.copy(alpha = 0.12f) else Color.Transparent)
+                                .clickable { controller.selectCueTrack(idx) }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = String.format("%02d", tr.trackNumber),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = if (isCur) HiFiColors.AccentBitPerfect else HiFiColors.TextMuted
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(tr.title, color = if (isCur) HiFiColors.AccentBitPerfect else HiFiColors.TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(tr.performer, color = HiFiColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        if (uiState.queue.isEmpty() && uiState.upNextQueue.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(AppI18n.tr("queue_empty"), color = HiFiColors.TextMuted, fontSize = 13.sp)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 156.dp)
+            ) {
+                val q = uiState.queue
+                val upNext = uiState.upNextQueue
+                val curIdx = uiState.queueIndex
+                val curTrack = q.getOrNull(curIdx)
+                val upcoming = if (curIdx in q.indices) q.mapIndexed { i, t -> i to t }.drop(curIdx + 1) else q.mapIndexed { i, t -> i to t }
+
+                if (curTrack != null) {
+                    item(key = "qt_hdr_cur") {
+                        Text(AppI18n.tr("queue_now_playing"), color = HiFiColors.AccentNowPlaying, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                    }
+                    item(key = "qt_cur_${curTrack.id}") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().background(HiFiColors.AccentNowPlaying.copy(alpha = 0.10f)).padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TrackArtwork(track = curTrack, controller = controller, size = 40.dp, decodePx = 128)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(curTrack.title, color = HiFiColors.AccentNowPlaying, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(curTrack.artist, color = HiFiColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+                if (upNext.isNotEmpty()) {
+                    item(key = "qt_hdr_upnext") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(AppI18n.trf("queue_in_queue", upNext.size), color = HiFiColors.AccentBitPerfect, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(AppI18n.tr("common_clear"), color = HiFiColors.AccentNowPlaying, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { controller.clearUpNext() }.padding(4.dp))
+                        }
+                    }
+                    itemsIndexed(upNext, key = { idx, trk -> "un_${trk.id}_$idx" }) { idx, track ->
+                        var dragging by remember { mutableStateOf(false) }
+                        var dragAcc by remember { mutableStateOf(0f) }
+                        var curDragIdx by remember(idx) { mutableStateOf(idx) }
+                        val latestLast = androidx.compose.runtime.rememberUpdatedState(upNext.lastIndex)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    translationY = if (dragging) dragAcc.coerceIn(-48f, 48f) else 0f
+                                    scaleX = if (dragging) 1.02f else 1f
+                                    scaleY = if (dragging) 1.02f else 1f
+                                }
+                                .background(if (dragging) HiFiColors.AccentNowPlaying.copy(alpha = 0.20f) else HiFiColors.AccentBitPerfect.copy(alpha = 0.08f))
+                                .clickable { controller.playUpNextIndex(idx) }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "≡",
+                                color = if (dragging) HiFiColors.AccentNowPlaying else HiFiColors.TextMuted,
+                                fontSize = 20.sp,
+                                modifier = Modifier
+                                    .pointerInput(track.id) {
+                                        val stepPx = 56.dp.toPx()
+                                        detectVerticalDragGestures(
+                                            onDragStart = { dragging = true; dragAcc = 0f },
+                                            onDragEnd = { dragging = false; dragAcc = 0f },
+                                            onDragCancel = { dragging = false; dragAcc = 0f },
+                                            onVerticalDrag = { change, amount ->
+                                                change.consume()
+                                                dragAcc += amount
+                                                if (dragAcc >= stepPx && curDragIdx < latestLast.value) {
+                                                    controller.moveUpNext(curDragIdx, curDragIdx + 1)
+                                                    curDragIdx += 1
+                                                    dragAcc -= stepPx
+                                                } else if (dragAcc <= -stepPx && curDragIdx > 0) {
+                                                    controller.moveUpNext(curDragIdx, curDragIdx - 1)
+                                                    curDragIdx -= 1
+                                                    dragAcc += stepPx
+                                                }
+                                            }
+                                        )
+                                    }
+                                    .padding(end = 10.dp, top = 4.dp, bottom = 4.dp)
+                            )
+                            TrackArtwork(track = track, controller = controller, size = 40.dp, decodePx = 128, showObi = false)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(track.title, color = HiFiColors.TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.artist, color = HiFiColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton(onClick = { controller.removeFromUpNext(idx) }) {
+                                Icon(Icons.Outlined.Close, "Remove", tint = HiFiColors.TextMuted, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+                if (upcoming.isNotEmpty()) {
+                    item(key = "qt_hdr_ctx") {
+                        Text("${AppI18n.tr("queue_up_next")} (${upcoming.size}) · ≡", color = HiFiColors.TextSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
+                    itemsIndexed(upcoming, key = { i, (origIdx, trk) -> "ctx_${trk.id}_${origIdx}_$i" }) { _, (origIdx, track) ->
+                        var dragging by remember { mutableStateOf(false) }
+                        var dragAcc by remember { mutableStateOf(0f) }
+                        var curDragIdx by remember(origIdx) { mutableStateOf(origIdx) }
+                        val minIdx = androidx.compose.runtime.rememberUpdatedState((curIdx + 1).coerceAtLeast(0))
+                        val maxIdx = androidx.compose.runtime.rememberUpdatedState(q.lastIndex)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    translationY = if (dragging) dragAcc.coerceIn(-48f, 48f) else 0f
+                                    scaleX = if (dragging) 1.02f else 1f
+                                    scaleY = if (dragging) 1.02f else 1f
+                                }
+                                .background(if (dragging) HiFiColors.AccentNowPlaying.copy(alpha = 0.18f) else Color.Transparent)
+                                .clickable { controller.playQueueIndex(origIdx) }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "≡",
+                                color = if (dragging) HiFiColors.AccentNowPlaying else HiFiColors.TextMuted,
+                                fontSize = 20.sp,
+                                modifier = Modifier
+                                    .pointerInput(track.id) {
+                                        val stepPx = 56.dp.toPx()
+                                        detectVerticalDragGestures(
+                                            onDragStart = { dragging = true; dragAcc = 0f },
+                                            onDragEnd = { dragging = false; dragAcc = 0f },
+                                            onDragCancel = { dragging = false; dragAcc = 0f },
+                                            onVerticalDrag = { change, amount ->
+                                                change.consume()
+                                                dragAcc += amount
+                                                if (dragAcc >= stepPx && curDragIdx < maxIdx.value) {
+                                                    controller.moveInQueue(curDragIdx, curDragIdx + 1)
+                                                    curDragIdx += 1
+                                                    dragAcc -= stepPx
+                                                } else if (dragAcc <= -stepPx && curDragIdx > minIdx.value) {
+                                                    controller.moveInQueue(curDragIdx, curDragIdx - 1)
+                                                    curDragIdx -= 1
+                                                    dragAcc += stepPx
+                                                }
+                                            }
+                                        )
+                                    }
+                                    .padding(end = 10.dp, top = 4.dp, bottom = 4.dp)
+                            )
+                            TrackArtwork(track = track, controller = controller, size = 40.dp, decodePx = 128, showObi = false)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(track.title, color = HiFiColors.TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.artist, color = HiFiColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton(onClick = { controller.removeFromQueue(origIdx) }) {
+                                Icon(Icons.Outlined.Close, "Remove", tint = HiFiColors.TextMuted, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Tab 5: DAC Hardware, DSP Telemetry & Diagnostic Log
+// ════════════════════════════════════════════════════════════════════════════
+
+@Composable
+private fun DacHardwareTabContent(
+    uiState: PlayerUiState,
+    controller: PlayerController
+) {
+    val conn = uiState.connectionState
+    val stats by controller.liveEngineStats.collectAsState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Estado de salida actual
+        Card(
+            colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
+            border = BorderStroke(
+                1.dp,
+                if (uiState.isDacConnected) HiFiColors.AccentBitPerfect.copy(alpha = 0.4f)
+                else HiFiColors.AccentPcm.copy(alpha = 0.4f)
+            ),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                when (conn) {
+                    is DacConnectionState.Connected -> {
+                        val info = conn.info
+                        val caps = info.uac2Capabilities
+                        Text(AppI18n.tr("dac_usb_exclusive"), color = HiFiColors.AccentBitPerfect, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(info.productName, color = HiFiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text("${info.manufacturerName} · ${info.formattedVidPid} · ${info.uacVersionString}", color = HiFiColors.TextSecondary, fontSize = 12.sp)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        if (caps != null) {
+                            TelemetryRow("Max Rate", caps.formattedMaxSampleRate)
+                            TelemetryRow("Max Depth", "${caps.maxBitDepth}-bit / ${caps.maxChannels}ch")
+                            TelemetryRow("DSD Native Raw", if (caps.supportsDsd) "SUPPORTED (DSD_U32_BE)" else "DoP v1.1")
+                            TelemetryRow("Rates (kHz)", caps.allSampleRates.joinToString(" · ") { Uac2Capabilities.formatSampleRate(it).replace(" kHz", "") })
+                        }
+                    }
+                    else -> {
+                        Text(uiState.systemOutput.badge, color = HiFiColors.AccentPcm, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(uiState.systemOutput.deviceName, color = HiFiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text(AppI18n.tr("dac_connect_hint"), color = HiFiColors.TextSecondary, fontSize = 12.sp)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = { controller.rescanUsb() },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, HiFiColors.BorderSubtle)
+                    ) {
+                        Icon(Icons.Outlined.Refresh, null, tint = HiFiColors.TextPrimary, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(AppI18n.tr("dac_scan_usb"), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = HiFiColors.TextPrimary)
+                    }
+                    if (uiState.isDacConnected) {
+                        OutlinedButton(
+                            onClick = {
+                                if (stats.testToneActive) controller.stopPlayback() else controller.startTestTone()
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, HiFiColors.AccentPcm.copy(alpha = 0.5f))
+                        ) {
+                            Icon(Icons.Outlined.GraphicEq, null, tint = HiFiColors.AccentPcm, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                if (stats.testToneActive) "STOP 440 Hz" else "TEST 440 Hz",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = HiFiColors.AccentPcm
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Telemetría viva del motor USB isócrono
+        if (stats.running) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
+                border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(AppI18n.tr("dac_live_engine"), color = HiFiColors.TextSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LinearProgressIndicator(
+                        progress = { stats.bufferFillRatio.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                        color = HiFiColors.AccentBitPerfect,
+                        trackColor = HiFiColors.SurfaceElevated
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    TelemetryRow("RingBuffer", "${(stats.bufferFillRatio * 100f).toInt()}%")
+                    TelemetryRow("USB Endpoint", "IF#${stats.activeInterface} alt=${stats.activeAltSetting} EP 0x${String.format("%02X", stats.endpointAddress)}")
+                    TelemetryRow("DAC Clock (FB)", "${stats.feedbackRateHz} Hz")
+                    TelemetryRow("URBs / XRuns", "${stats.urbsCompleted} / ${stats.underrunEvents}")
+                }
+            }
+        }
+
+        // Sleep Timer + Smart Rewind / Auto-Resume Card
+        LongListeningControlsCard(uiState = uiState, controller = controller)
+
+        // Last.fm Scrobbling Card
+        LastFmScrobblerCard(uiState = uiState, controller = controller)
+
+        CopyDiagnosticLogButton()
+        Spacer(modifier = Modifier.height(148.dp))
+    }
+}
+
+@Composable
+private fun LongListeningControlsCard(uiState: PlayerUiState, controller: PlayerController) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = HiFiColors.Surface,
+        border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(AppI18n.tr("sleep_hdr"), color = HiFiColors.AccentNowPlaying, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    val subtitle = when {
+                        uiState.sleepTimerEndOfTrack -> AppI18n.tr("sleep_end_track_status")
+                        uiState.sleepTimerRemainingSec > 0 -> AppI18n.trf("sleep_in_min", (uiState.sleepTimerRemainingSec + 59) / 60)
+                        else -> AppI18n.tr("sleep_idle")
+                    }
+                    Text(subtitle, color = HiFiColors.TextSecondary, fontSize = 11.sp)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(0 to AppI18n.tr("common_off"), 15 to "15m", 30 to "30m", 45 to "45m", 60 to "60m", -1 to AppI18n.tr("sleep_end_track_chip")).forEach { (mins, label) ->
+                    val active = (mins == -1 && uiState.sleepTimerEndOfTrack) ||
+                        (mins == 0 && !uiState.sleepTimerEndOfTrack && uiState.sleepTimerRemainingSec <= 0)
+                    Surface(
+                        onClick = { controller.setSleepTimer(mins) },
+                        color = if (active) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, if (active) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle)
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (active) Color.Black else HiFiColors.TextPrimary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(AppI18n.tr("smart_rewind_title"), color = HiFiColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(AppI18n.tr("smart_rewind_sub"), color = HiFiColors.TextSecondary, fontSize = 10.sp)
+                }
+                Switch(
+                    checked = uiState.smartRewindEnabled,
+                    onCheckedChange = { controller.setSmartRewindEnabled(it) }
+                )
+            }
+            HorizontalDivider(color = HiFiColors.BorderSubtle)
+            Text(AppI18n.tr("visual_hdr"), color = HiFiColors.AccentNowPlaying, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(AppI18n.tr("lyrics_style_title"), color = HiFiColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(AppI18n.tr("lyrics_style_sub"), color = HiFiColors.TextSecondary, fontSize = 10.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("dynamic" to AppI18n.tr("lyrics_style_dynamic"), "basic" to AppI18n.tr("lyrics_style_basic")).forEach { (key, lbl) ->
+                        val active = uiState.lyricsStyle == key
+                        Surface(
+                            onClick = { controller.setLyricsStyle(key) },
+                            color = if (active) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, if (active) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle)
+                        ) {
+                            Text(
+                                text = lbl,
+                                color = if (active) Color.Black else HiFiColors.TextPrimary,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(AppI18n.tr("obi_title"), color = HiFiColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(AppI18n.tr("obi_sub"), color = HiFiColors.TextSecondary, fontSize = 10.sp)
+                }
+                Switch(
+                    checked = uiState.showObiStrips,
+                    onCheckedChange = { controller.setShowObiStrips(it) }
+                )
+            }
+            OutlinedButton(
+                onClick = { controller.reopenOnboarding() },
+                border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(AppI18n.tr("view_onboarding"), fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = HiFiColors.TextSecondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnboardingTutorialDialog(onFinish: () -> Unit) {
+    val steps = listOf(
+        Triple(AppI18n.tr("ob_step1_tag"), AppI18n.tr("ob_step1_title"), AppI18n.tr("ob_step1_desc")),
+        Triple(AppI18n.tr("ob_step2_tag"), AppI18n.tr("ob_step2_title"), AppI18n.tr("ob_step2_desc")),
+        Triple(AppI18n.tr("ob_step3_tag"), AppI18n.tr("ob_step3_title"), AppI18n.tr("ob_step3_desc")),
+        Triple(AppI18n.tr("ob_step4_tag"), AppI18n.tr("ob_step4_title"), AppI18n.tr("ob_step4_desc"))
+    )
+    var stepIndex by remember { mutableStateOf(0) }
+    val (tag, title, desc) = steps[stepIndex]
+
+    AlertDialog(
+        onDismissRequest = onFinish,
+        containerColor = HiFiColors.SurfaceElevated,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(tag, color = HiFiColors.AccentNowPlaying, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        AppI18n.tr("common_skip"),
+                        color = HiFiColors.TextSecondary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { onFinish() }.padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                }
+                Text(title, color = HiFiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(desc, color = HiFiColors.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    steps.indices.forEach { i ->
+                        Box(
+                            modifier = Modifier
+                                .width(if (i == stepIndex) 18.dp else 6.dp)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(if (i == stepIndex) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (stepIndex < steps.lastIndex) stepIndex++ else onFinish()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    if (stepIndex == steps.lastIndex) AppI18n.tr("common_start") else AppI18n.tr("common_next"),
+                    color = Color.Black,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            if (stepIndex > 0) {
+                TextButton(onClick = { stepIndex-- }) {
+                    Text(AppI18n.tr("common_back"), color = HiFiColors.TextSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun LastFmScrobblerCard(uiState: PlayerUiState, controller: PlayerController) {
+    val lfm = uiState.lastFmStatus
+    var apiKey by remember(lfm.apiKey) { mutableStateOf(lfm.apiKey) }
+    var apiSecret by remember { mutableStateOf("") }
+    var username by remember(lfm.username) { mutableStateOf(lfm.username) }
+    var password by remember { mutableStateOf("") }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
+        border = BorderStroke(1.dp, if (lfm.authenticated && lfm.enabled) HiFiColors.AccentBitPerfect.copy(alpha = 0.4f) else HiFiColors.BorderSubtle),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(AppI18n.tr("lastfm_hdr"), color = HiFiColors.AccentNowPlaying, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (lfm.authenticated) AppI18n.trf("lastfm_connected_as", lfm.username, lfm.scrobbledCount) else AppI18n.tr("lastfm_connect_sub"),
+                        color = HiFiColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                if (lfm.authenticated) {
+                    TextButton(onClick = { controller.setLastFmEnabled(!lfm.enabled) }) {
+                        Text(if (lfm.enabled) "ON" else "OFF", color = if (lfm.enabled) HiFiColors.AccentBitPerfect else HiFiColors.TextMuted, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, placeholder = { Text("Last.fm API Key", fontSize = 12.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = apiSecret, onValueChange = { apiSecret = it }, placeholder = { Text("Last.fm API Secret", fontSize = 12.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = username, onValueChange = { username = it }, placeholder = { Text(AppI18n.tr("lastfm_user_hint"), fontSize = 12.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = password, onValueChange = { password = it }, placeholder = { Text(AppI18n.tr("lastfm_pass_hint"), fontSize = 12.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Button(
+                onClick = { controller.authenticateLastFm(apiKey.trim(), apiSecret.trim(), username.trim(), password) },
+                colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(AppI18n.tr("lastfm_connect"), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Mini-Reproductor flotante "Glass" + Tab Bar inferior estilo Apple Music
+// ════════════════════════════════════════════════════════════════════════════
+
+@Composable
+private fun FloatingAppleMusicMiniPlayer(
+    uiState: PlayerUiState,
+    controller: PlayerController,
+    onExpand: () -> Unit
+) {
+    val isRemote = uiState.isControllingRemote
+    val snap = uiState.remoteSnapshot
+    val track = uiState.currentTrack
+    val dsd = uiState.dsdStatus
+    val activeIsoTrack = uiState.sacdAlbum?.tracks?.getOrNull(uiState.sacdAlbum.activeTrackIndex)
+
+    val title = when {
+        isRemote -> snap?.title?.ifBlank { uiState.activeRemotePeer?.deviceName } ?: "HiFi Connect"
+        else -> activeIsoTrack?.title ?: track?.title ?: "Not Playing"
+    }
+    val subtitle = when {
+        isRemote -> "CONNECT · ${uiState.activeRemotePeer?.deviceName ?: "PC"} · ${snap?.artist.orEmpty()}"
+        activeIsoTrack != null -> uiState.sacdAlbum?.albumArtist?.ifBlank { "SACD ISO" } ?: "SACD ISO"
+        track != null -> track.artist
+        uiState.isDacConnected -> "USB DAC Ready"
+        else -> uiState.systemOutput.deviceName
+    }
+
+    val isPlayingNow = if (isRemote) snap?.isPlaying == true else dsd.isPlaying
+
+    val pillShape = RoundedCornerShape(14.dp)
+    val dynAccent = HiFiColors.AccentNowPlaying
+    val shuffleActive = uiState.shuffleMode != ShuffleMode.OFF
+    val repeatActive = uiState.repeatMode != RepeatMode.OFF
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .shadow(18.dp, pillShape, clip = false)
+            .clip(pillShape)
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        dynAccent.copy(alpha = 0.22f),
+                        Color(0xFF171A22),
+                        Color(0xFF12141A)
+                    )
+                )
+            )
+            .border(
+                1.dp,
+                if (uiState.isDacConnected) HiFiColors.AccentBitPerfect.copy(alpha = 0.50f) else dynAccent.copy(alpha = 0.38f),
+                pillShape
+            )
+            .clickable { onExpand() }
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isRemote && uiState.remoteArtwork != null) {
+                    val remoteImg = remember(uiState.remoteArtwork) { uiState.remoteArtwork.asImageBitmap() }
+                    Image(
+                        bitmap = remoteImg,
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                    )
+                } else {
+                    TrackArtwork(
+                        track = track,
+                        controller = controller,
+                        size = 42.dp,
+                        cornerRadius = 8.dp,
+                        decodePx = 128,
+                        showObi = false
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    val glassShadow = remember {
+                        Shadow(
+                            color = Color.Black.copy(alpha = 0.78f),
+                            offset = Offset(0f, 1.5f),
+                            blurRadius = 6f
+                        )
+                    }
+                    Text(
+                        text = title,
+                        color = HiFiColors.TextPrimary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = TextStyle(shadow = glassShadow),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        color = if (isRemote) HiFiColors.AccentBitPerfect else HiFiColors.TextPrimary.copy(alpha = 0.76f),
+                        fontSize = 11.sp,
+                        style = TextStyle(shadow = glassShadow),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(
+                    onClick = { controller.skipPrevious() },
+                    enabled = isRemote || uiState.hasPrevInQueue || uiState.sacdAlbum != null,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipPrevious,
+                        contentDescription = "Pista anterior",
+                        tint = if (isRemote || uiState.hasPrevInQueue || uiState.sacdAlbum != null) HiFiColors.TextPrimary else HiFiColors.TextMuted,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(dynAccent)
+                        .clickable(enabled = isRemote || dsd.isActive || track != null) { controller.togglePlayPause() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isPlayingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = "Reproducir o pausar",
+                        tint = Color.Black,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = { controller.skipNext() },
+                    enabled = isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "Siguiente pista",
+                        tint = if (isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null) HiFiColors.TextPrimary else HiFiColors.TextMuted,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+
+            // Fila inferior dinámica: [Shuffle (OFF/ON/SMART)] + [Progreso] + [Loop (OFF/ALL/ONE)]
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (shuffleActive) dynAccent.copy(alpha = 0.18f) else Color.Transparent)
+                        .clickable { controller.cycleShuffleMode() }
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shuffle,
+                        contentDescription = when (uiState.shuffleMode) {
+                            ShuffleMode.OFF -> "Aleatorio desactivado"
+                            ShuffleMode.NORMAL -> "Aleatorio activado"
+                            ShuffleMode.SMART -> "Aleatorio inteligente"
+                        },
+                        tint = if (shuffleActive) dynAccent else HiFiColors.TextMuted,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    if (uiState.shuffleMode == ShuffleMode.SMART) {
+                        Text(
+                            text = "SMART",
+                            color = dynAccent,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+
+                MiniPlayerProgressBar(
+                    controller = controller,
+                    isRemote = isRemote,
+                    remotePosMs = snap?.positionMs ?: 0L,
+                    remoteDurMs = snap?.durationMs ?: 0L,
+                    localDurationSec = dsd.durationSeconds,
+                    accentColor = dynAccent,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (repeatActive) dynAccent.copy(alpha = 0.18f) else Color.Transparent)
+                        .clickable { controller.cycleRepeatMode() }
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = if (uiState.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        contentDescription = when (uiState.repeatMode) {
+                            RepeatMode.OFF -> "Repetir desactivado"
+                            RepeatMode.ALL -> "Repetir cola"
+                            RepeatMode.ONE -> "Repetir canción actual"
+                        },
+                        tint = if (repeatActive) dynAccent else HiFiColors.TextMuted,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    if (uiState.repeatMode == RepeatMode.ALL) {
+                        Text(
+                            text = "ALL",
+                            color = dynAccent,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerProgressBar(
+    controller: PlayerController,
+    isRemote: Boolean,
+    remotePosMs: Long,
+    remoteDurMs: Long,
+    localDurationSec: Double,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val localPosSec by controller.playbackPositionSec.collectAsState()
+    val totalDurSec = if (isRemote) (remoteDurMs / 1000.0).coerceAtLeast(0.0) else localDurationSec.coerceAtLeast(0.0)
+    val liveProgress = if (isRemote) {
+        if (remoteDurMs > 0L) (remotePosMs.toFloat() / remoteDurMs.toFloat()).coerceIn(0f, 1f) else 0f
+    } else if (localDurationSec > 0.0) {
+        (localPosSec / localDurationSec).toFloat().coerceIn(0f, 1f)
+    } else 0f
+
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubFrac by remember { mutableFloatStateOf(0f) }
+    val displayProgress = if (isScrubbing) scrubFrac else liveProgress
+    val canSeek = totalDurSec > 0.0
+
+    Box(
+        modifier = modifier
+            .height(22.dp)
+            .pointerInput(canSeek, totalDurSec) {
+                if (!canSeek) return@pointerInput
+                detectTapGestures { offset ->
+                    val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    controller.seekTo(frac * totalDurSec)
+                }
+            }
+            .pointerInput(canSeek, totalDurSec) {
+                if (!canSeek) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        isScrubbing = true
+                        scrubFrac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        scrubFrac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    },
+                    onDragEnd = {
+                        isScrubbing = false
+                        controller.seekTo(scrubFrac * totalDurSec)
+                    },
+                    onDragCancel = { isScrubbing = false }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        LinearProgressIndicator(
+            progress = { displayProgress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (isScrubbing) 5.dp else 3.5.dp)
+                .clip(CircleShape),
+            color = accentColor,
+            trackColor = Color.White.copy(alpha = 0.14f)
+        )
+    }
+}
+
+@Composable
+private fun BottomAppleTabBar(
+    activeTab: LibraryTab,
+    isDacConnected: Boolean,
+    isEqEnabled: Boolean,
+    onSelectTab: (LibraryTab) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF0F1013))
+            .navigationBarsPadding()
+    ) {
+        HorizontalDivider(color = Color(0xFF23262D), thickness = 1.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 0.dp, bottom = 6.dp, start = 4.dp, end = 4.dp),
+            horizontalArrangement = Arrangement.SpaceAround
+        ) {
+            LibraryTab.entries.forEach { tab ->
+                val selected = tab == activeTab
+                val tint = when {
+                    selected -> HiFiColors.AccentNowPlaying
+                    tab == LibraryTab.DAC && isDacConnected -> HiFiColors.AccentBitPerfect
+                    tab == LibraryTab.EQ && isEqEnabled -> HiFiColors.AccentNowPlaying.copy(alpha = 0.7f)
+                    else -> HiFiColors.TextMuted
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onSelectTab(tab) }
+                        .padding(bottom = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    // Indicador mecanizado 2dp superior (1:1 con barra lateral de PC)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.55f)
+                            .height(2.dp)
+                            .background(if (selected) HiFiColors.AccentNowPlaying else Color.Transparent)
+                    )
+                    Spacer(modifier = Modifier.height(5.dp))
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = tab.shortLabel,
+                        tint = tint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = tab.shortLabel,
+                        color = tint,
+                        fontSize = 9.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletSideNavRail(
+    activeTab: LibraryTab,
+    isDacConnected: Boolean,
+    isEqEnabled: Boolean,
+    onSelectTab: (LibraryTab) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(84.dp)
+            .background(Color(0xFF0F1013))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            LibraryTab.entries.forEach { tab ->
+                val selected = tab == activeTab
+                val tint = when {
+                    selected -> HiFiColors.AccentNowPlaying
+                    tab == LibraryTab.DAC && isDacConnected -> HiFiColors.AccentBitPerfect
+                    tab == LibraryTab.EQ && isEqEnabled -> HiFiColors.AccentNowPlaying.copy(alpha = 0.75f)
+                    else -> HiFiColors.TextMuted
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .clickable { onSelectTab(tab) },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .fillMaxHeight(0.62f)
+                            .background(if (selected) HiFiColors.AccentNowPlaying else Color.Transparent)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.shortLabel,
+                            tint = tint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = tab.shortLabel,
+                            color = tint,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(Color(0xFF23262D))
+        )
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Componentes auxiliares
+// ════════════════════════════════════════════════════════════════════════════
+
+@Composable
+private fun OutputMiniPill(uiState: PlayerUiState, onClick: () -> Unit) {
+    val (label, color, icon) = when (val conn = uiState.connectionState) {
+        is DacConnectionState.Connected -> Triple(conn.info.productName.take(12), HiFiColors.AccentBitPerfect, Icons.Rounded.Usb)
+        else -> Triple(
+            if (uiState.systemOutput.isBluetooth) "BT" else "SYS",
+            HiFiColors.AccentPcm,
+            if (uiState.systemOutput.isBluetooth) Icons.Rounded.BluetoothAudio else Icons.Rounded.Headphones
+        )
+    }
+
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(Color(0xFF16181D))
+            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(13.dp))
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(label, color = color, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun EmptyLibraryPlaceholder(
+    onAddFolder: () -> Unit,
+    onPickSingleFile: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(Icons.Outlined.Folder, null, tint = HiFiColors.TextMuted, modifier = Modifier.size(48.dp))
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(AppI18n.tr("empty_lib_title"), color = HiFiColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            AppI18n.tr("empty_lib_sub"),
+            color = HiFiColors.TextSecondary,
+            fontSize = 12.sp
+        )
+        Spacer(modifier = Modifier.height(20.dp))
+        Button(
+            onClick = onAddFolder,
+            colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying),
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Icon(Icons.Outlined.CreateNewFolder, null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(AppI18n.tr("empty_lib_add_folder"), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onPickSingleFile,
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, HiFiColors.BorderSubtle)
+        ) {
+            Text(AppI18n.tr("empty_lib_open_file"), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = HiFiColors.TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun CrashLogBanner(onCleared: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0x33FF453A))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Outlined.ErrorOutline, null, tint = HiFiColors.AccentError, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = if (copied) "Crash log copied!" else "Previous crash log saved",
+            color = HiFiColors.TextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = AppI18n.tr("common_copy"),
+            color = HiFiColors.AccentNowPlaying,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            modifier = Modifier
+                .clickable {
+                    val report = DiagnosticLog.readSavedCrashLog() ?: DiagnosticLog.buildFullReport()
+                    clipboard.setText(AnnotatedString(report))
+                    copied = true
+                }
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+        Text(
+            text = AppI18n.tr("common_clear"),
+            color = HiFiColors.TextSecondary,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            modifier = Modifier
+                .clickable {
+                    DiagnosticLog.clearSavedCrashLog()
+                    onCleared()
+                }
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun ErrorStrip(message: String, onDismiss: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(HiFiColors.AccentError.copy(alpha = 0.16f))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Outlined.ErrorOutline, null, tint = HiFiColors.AccentError, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(message, color = HiFiColors.TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Text(
+            "OK",
+            color = HiFiColors.AccentError,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            modifier = Modifier.clickable { onDismiss() }.padding(6.dp)
+        )
+    }
+}
+
+@Composable
+private fun TelemetryRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = HiFiColors.TextMuted)
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(value, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = HiFiColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun CopyDiagnosticLogButton() {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2500L)
+            copied = false
+        }
+    }
+
+    OutlinedButton(
+        onClick = {
+            clipboard.setText(AnnotatedString(DiagnosticLog.buildFullReport()))
+            copied = true
+        },
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, if (copied) HiFiColors.AccentBitPerfect else HiFiColors.BorderSubtle)
+    ) {
+        Icon(
+            Icons.Outlined.ContentCopy,
+            null,
+            modifier = Modifier.size(16.dp),
+            tint = if (copied) HiFiColors.AccentBitPerfect else HiFiColors.TextSecondary
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = if (copied) "DIAGNOSTIC LOG COPIED!" else "COPY DIAGNOSTIC LOG (USB + C++)",
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            color = if (copied) HiFiColors.AccentBitPerfect else HiFiColors.TextSecondary
+        )
+    }
+}

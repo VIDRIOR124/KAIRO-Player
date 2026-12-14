@@ -1,0 +1,30 @@
+# Build outputs & binaries
+build/
+app/build/
+app/.cxx/
+.gradle/
+.kotlin/
+build_obj/
+dist/
+*.apk
+*.aab
+*.exe
+*.dll
+*.o
+*.obj
+*.pdb
+*.log
+
+# Local config & caches
+local.properties
+integrations.json
+library_cache.json
+
+# IDE / OS
+.idea/
+.vscode/
+.vs/
+*.iml
+.DS_Store
+Thumbs.db
+ui_backup_liquid_glass/

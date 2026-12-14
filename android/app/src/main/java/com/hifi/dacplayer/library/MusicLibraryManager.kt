@@ -1,0 +1,671 @@
+package com.hifi.dacplayer.library
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.util.LruCache
+import com.hifi.dacplayer.nativeaudio.NativeUsbBridge
+import com.hifi.dacplayer.util.DiagnosticLog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.Collections
+
+/**
+ * ════════════════════════════════════════════════════════════════════════════
+ * MusicLibraryManager — Carpetas persistentes SAF, escáner rápido y portadas
+ * ════════════════════════════════════════════════════════════════════════════
+ *
+ * - Guarda los Tree URIs en SharedPreferences (sobreviven reinicios de la app).
+ * - Escanea recursivamente usando DocumentsContract.buildChildDocumentsUriUsingTree
+ *   (una sola consulta por subcarpeta, ~10x más rápido que DocumentFile).
+ * - Extrae portadas reales (embebidas en FLAC/MP3/M4A o cover.jpg/folder.jpg
+ *   en la misma carpeta para DSD/ISO/WAV) con caché LRU en memoria.
+ */
+class MusicLibraryManager(private val context: Context) {
+
+    companion object {
+        private const val TAG = "MusicLibraryManager"
+        private const val PREFS_NAME = "hifi_music_library"
+        private const val KEY_FOLDERS = "saved_folder_uris"
+        private const val KEY_HAS_SCANNED_ONCE = "has_scanned_once"
+        private const val CACHE_FILE_NAME = "library_tracks_cache.json"
+
+        private val AUDIO_EXTENSIONS = setOf(
+            "flac", "wav", "dsf", "dff", "iso", "cue", "mp3", "m4a", "aac", "ogg", "opus"
+        )
+        private val COVER_NAMES = setOf(
+            "cover.jpg", "cover.jpeg", "cover.png",
+            "folder.jpg", "folder.jpeg", "folder.png",
+            "front.jpg", "front.jpeg", "front.png",
+            "album.jpg", "album.png"
+        )
+    }
+
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val cacheFile = File(context.applicationContext.filesDir, CACHE_FILE_NAME)
+    private val thumbCacheDir = File(context.applicationContext.cacheDir, "art_thumbs").apply { mkdirs() }
+
+    // Semáforo para no saturar I/O al decodificar portadas mientras se hace scroll rápido
+    private val artworkSemaphore = Semaphore(4)
+    private val missingArtworkIds = Collections.synchronizedSet(HashSet<String>())
+
+    // Caché en memoria adaptativo (~24–48 MB) de thumbnails de portadas decodificadas
+    private val artworkCache = object : LruCache<String, Bitmap>(
+        ((Runtime.getRuntime().maxMemory() / 1024L) / 8L).toInt().coerceIn(24 * 1024, 48 * 1024)
+    ) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
+
+    /** Clave compartida por álbum para no decodificar ni duplicar en RAM 15 veces la misma portada. */
+    fun artworkKeyFor(track: LibraryTrack): String {
+        if (track.coverFileUri != null) return "cov:${track.coverFileUri}"
+        val alb = track.album.trim().lowercase()
+        if (alb.isNotEmpty() && alb != "unknown album" && alb != track.folderName.lowercase()) {
+            val art = track.artist.trim().lowercase()
+            return "alb:$alb|$art"
+        }
+        return track.id
+    }
+
+    private fun diskThumbFile(artKey: String): File {
+        val h = artKey.hashCode().toUInt().toString(16)
+        return File(thumbCacheDir, "t_${h}_${artKey.length}.jpg")
+    }
+
+    /** Consulta instantánea (sin I/O) en caché LRU; reutiliza un tamaño mayor si ya está en RAM. */
+    fun getCachedArtwork(trackId: String, maxSizePx: Int = 256): Bitmap? {
+        artworkCache.get("$trackId@$maxSizePx")?.let { return it }
+        for (sz in intArrayOf(96, 128, 160, 256, 320, 512, 900)) {
+            if (sz >= maxSizePx) {
+                artworkCache.get("$trackId@$sz")?.let { return it }
+            }
+        }
+        return null
+    }
+
+    fun getCachedArtwork(track: LibraryTrack, maxSizePx: Int = 256): Bitmap? {
+        val key = artworkKeyFor(track)
+        return getCachedArtwork(key, maxSizePx) ?: getCachedArtwork(track.id, maxSizePx)
+    }
+
+    /**
+     * Carga instantánea (<20 ms) de la biblioteca previamente escaneada desde caché JSON en disco.
+     */
+    suspend fun loadCachedTracks(): List<LibraryTrack> = withContext(Dispatchers.IO) {
+        if (!cacheFile.exists()) return@withContext emptyList()
+        try {
+            val arr = JSONArray(cacheFile.readText())
+            val list = ArrayList<LibraryTrack>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val uriStr = o.optString("uri").takeIf { it.isNotBlank() } ?: continue
+                val trackId = o.optString("id").takeIf { it.isNotBlank() } ?: uriStr
+                val coverStr = o.optString("coverFileUri").takeIf { it.isNotBlank() }
+                val badgeName = o.optString("badge", "STD")
+                val badge = runCatching { AudioQualityBadge.valueOf(badgeName) }.getOrDefault(AudioQualityBadge.STD)
+                list.add(
+                    LibraryTrack(
+                        id = trackId,
+                        uri = Uri.parse(uriStr),
+                        folderName = o.optString("folderName"),
+                        displayName = o.optString("displayName"),
+                        title = o.optString("title"),
+                        artist = o.optString("artist"),
+                        album = o.optString("album"),
+                        genre = o.optString("genre", ""),
+                        composer = o.optString("composer", ""),
+                        extension = o.optString("extension"),
+                        sampleRate = o.optInt("sampleRate", 0),
+                        durationMs = o.optLong("durationMs", 0L),
+                        badge = badge,
+                        coverFileUri = coverStr?.let { Uri.parse(it) },
+                        sacdTrackIndex = o.optInt("sacdTrackIndex", -1),
+                        trackNumber = o.optInt("trackNumber", 0)
+                    )
+                )
+            }
+            DiagnosticLog.i(TAG, "Loaded ${list.size} track(s) instantaneously from disk cache")
+            list
+        } catch (e: Exception) {
+            DiagnosticLog.w(TAG, "Failed to read library cache: ${e.message}")
+            emptyList()
+        }
+    }
+
+    private fun saveCachedTracks(tracks: List<LibraryTrack>) {
+        try {
+            val arr = JSONArray()
+            for (t in tracks) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", t.id)
+                        put("uri", t.uri.toString())
+                        put("folderName", t.folderName)
+                        put("displayName", t.displayName)
+                        put("title", t.title)
+                        put("artist", t.artist)
+                        put("album", t.album)
+                        put("genre", t.genre)
+                        put("composer", t.composer)
+                        put("extension", t.extension)
+                        put("sampleRate", t.sampleRate)
+                        put("durationMs", t.durationMs)
+                        put("badge", t.badge.name)
+                        if (t.coverFileUri != null) put("coverFileUri", t.coverFileUri.toString())
+                        if (t.sacdTrackIndex >= 0) put("sacdTrackIndex", t.sacdTrackIndex)
+                        if (t.trackNumber > 0) put("trackNumber", t.trackNumber)
+                    }
+                )
+            }
+            cacheFile.writeText(arr.toString())
+        } catch (e: Exception) {
+            DiagnosticLog.w(TAG, "Failed to save library cache: ${e.message}")
+        }
+    }
+
+    fun getSavedFolders(): List<SavedFolder> {
+        val raw = prefs.getStringSet(KEY_FOLDERS, emptySet()) ?: emptySet()
+        return raw.mapNotNull { str ->
+            try {
+                val uri = Uri.parse(str)
+                SavedFolder(treeUri = uri, displayName = folderLabelFromTreeUri(uri))
+            } catch (_: Exception) {
+                null
+            }
+        }.sortedBy { it.displayName.lowercase() }
+    }
+
+    fun saveFolder(treeUri: Uri): List<SavedFolder> {
+        val current = (prefs.getStringSet(KEY_FOLDERS, emptySet()) ?: emptySet()).toMutableSet()
+        current.add(treeUri.toString())
+        prefs.edit().putStringSet(KEY_FOLDERS, current).apply()
+        DiagnosticLog.i(TAG, "Saved music folder: ${folderLabelFromTreeUri(treeUri)}")
+        return getSavedFolders()
+    }
+
+    fun removeFolder(treeUri: Uri): List<SavedFolder> {
+        val current = (prefs.getStringSet(KEY_FOLDERS, emptySet()) ?: emptySet()).toMutableSet()
+        current.remove(treeUri.toString())
+        prefs.edit().putStringSet(KEY_FOLDERS, current).apply()
+        DiagnosticLog.i(TAG, "Removed music folder: ${folderLabelFromTreeUri(treeUri)}")
+        return getSavedFolders()
+    }
+
+    fun hasCompletedScanOrCache(): Boolean =
+        cacheFile.exists() || prefs.getBoolean(KEY_HAS_SCANNED_ONCE, false)
+
+    fun clearCache() {
+        try {
+            if (cacheFile.exists()) cacheFile.delete()
+        } catch (_: Exception) {
+        }
+        prefs.edit().putBoolean(KEY_HAS_SCANNED_ONCE, false).apply()
+    }
+
+    /**
+     * Escanea todas las carpetas guardadas recursivamente en Dispatchers.IO.
+     * Reutiliza metadatos ya guardados en caché y guarda checkpoints cada 20 pistas.
+     */
+    suspend fun scanAllFolders(
+        onPartialProgress: ((List<LibraryTrack>) -> Unit)? = null
+    ): List<LibraryTrack> = withContext(Dispatchers.IO) {
+        val folders = getSavedFolders()
+        val existingByUri = loadCachedTracks().groupBy { it.uri.toString() }
+        val result = mutableListOf<LibraryTrack>()
+        val seenIds = HashSet<String>()
+        var tracksSinceCheckpoint = 0
+
+        val onTrackAdded: () -> Unit = {
+            tracksSinceCheckpoint++
+            if (tracksSinceCheckpoint >= 20) {
+                tracksSinceCheckpoint = 0
+                val snapshot = result.toList()
+                saveCachedTracks(snapshot)
+                onPartialProgress?.invoke(snapshot)
+            }
+        }
+
+        for (folder in folders) {
+            try {
+                val rootDocId = DocumentsContract.getTreeDocumentId(folder.treeUri)
+                scanDirectoryRecursive(
+                    treeUri = folder.treeUri,
+                    parentDocId = rootDocId,
+                    folderName = folder.displayName,
+                    out = result,
+                    seenIds = seenIds,
+                    existingByUri = existingByUri,
+                    onTrackAdded = onTrackAdded,
+                    depth = 0
+                )
+            } catch (e: Exception) {
+                DiagnosticLog.e(TAG, "Failed to scan folder ${folder.displayName}", e)
+            }
+        }
+
+        DiagnosticLog.i(TAG, "Library scan complete: ${result.size} audio file(s) across ${folders.size} folder(s)")
+        val sorted = result.sortedWith(
+            compareBy<LibraryTrack> { it.artist.lowercase() }
+                .thenBy { it.album.lowercase() }
+                .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
+                .thenBy { it.title.lowercase() }
+        )
+        saveCachedTracks(sorted)
+        prefs.edit().putBoolean(KEY_HAS_SCANNED_ONCE, true).apply()
+        missingArtworkIds.clear()
+        sorted
+    }
+
+    private fun scanDirectoryRecursive(
+        treeUri: Uri,
+        parentDocId: String,
+        folderName: String,
+        out: MutableList<LibraryTrack>,
+        seenIds: MutableSet<String>,
+        existingByUri: Map<String, List<LibraryTrack>>,
+        onTrackAdded: () -> Unit,
+        depth: Int
+    ) {
+        if (depth > 8) return // Protección contra bucles de symlinks
+
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+
+        val subDirs = mutableListOf<Pair<String, String>>()
+        val audioEntries = mutableListOf<Pair<String, String>>() // docId -> displayName
+        var folderCoverUri: Uri? = null
+
+        try {
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+
+                while (cursor.moveToNext()) {
+                    val docId = if (idIdx >= 0) cursor.getString(idIdx) else continue
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) else continue
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else ""
+
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (!name.startsWith(".")) {
+                            subDirs.add(docId to name)
+                        }
+                    } else {
+                        val lower = name.lowercase()
+                        if (folderCoverUri == null && lower in COVER_NAMES) {
+                            folderCoverUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                        } else {
+                            val ext = lower.substringAfterLast('.', "")
+                            if (ext in AUDIO_EXTENSIONS) {
+                                audioEntries.add(docId to name)
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            DiagnosticLog.w(TAG, "Skipping unreadable dir $folderName: ${e.message}")
+            return
+        }
+
+        for ((docId, name) in audioEntries) {
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+            val uriKey = docUri.toString()
+            val ext = name.substringAfterLast('.', "").lowercase()
+            val cachedList = existingByUri[uriKey]
+
+            if (ext == "iso") {
+                val tracksForIso = if (!cachedList.isNullOrEmpty() && cachedList.first().sacdTrackIndex >= 0) {
+                    cachedList.map { c ->
+                        if (c.coverFileUri != folderCoverUri && folderCoverUri != null) {
+                            c.copy(coverFileUri = folderCoverUri)
+                        } else c
+                    }
+                } else {
+                    expandSacdIsoUri(
+                        uri = docUri,
+                        displayName = name,
+                        folderName = folderName,
+                        coverFileUri = folderCoverUri
+                    )
+                }
+                for (tr in tracksForIso) {
+                    if (seenIds.add(tr.id)) {
+                        out.add(tr)
+                        onTrackAdded()
+                    }
+                }
+                continue
+            }
+
+            if (!seenIds.add(uriKey)) continue
+
+            val cached = cachedList?.firstOrNull()
+            val track = if (cached != null) {
+                var updated = if (cached.coverFileUri != folderCoverUri && folderCoverUri != null) {
+                    cached.copy(coverFileUri = folderCoverUri)
+                } else {
+                    cached
+                }
+                if (updated.genre.isBlank() && !updated.isDsdOrIso) {
+                    val quickGenre = extractQuickGenre(docUri)
+                    if (quickGenre.isNotBlank()) {
+                        updated = updated.copy(genre = quickGenre)
+                    }
+                }
+                updated
+            } else {
+                buildTrackWithQuickMetadata(
+                    uri = docUri,
+                    displayName = name,
+                    folderName = folderName,
+                    ext = ext,
+                    coverFileUri = folderCoverUri
+                )
+            }
+            out.add(track)
+            onTrackAdded()
+        }
+
+        for ((subId, subName) in subDirs) {
+            scanDirectoryRecursive(treeUri, subId, subName, out, seenIds, existingByUri, onTrackAdded, depth + 1)
+        }
+    }
+
+    /**
+     * Expande una imagen SACD (.iso) en sus pistas individuales leyendo el TOC en C++.
+     * Si no es un SACD válido o falla la apertura, devuelve una sola pista fallback.
+     */
+    fun expandSacdIsoUri(
+        uri: Uri,
+        displayName: String,
+        folderName: String,
+        coverFileUri: Uri?
+    ): List<LibraryTrack> {
+        val baseName = displayName.substringBeforeLast('.')
+        try {
+            val json = context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                NativeUsbBridge.probeSacdIso(pfd.fd)
+            }
+            if (!json.isNullOrBlank()) {
+                val root = JSONObject(json)
+                val albumTitle = root.optString("albumTitle").trim().ifBlank { baseName }
+                val albumArtist = root.optString("albumArtist").trim().ifBlank { folderName }
+                val arr = root.optJSONArray("tracks")
+                if (arr != null && arr.length() > 0) {
+                    val expanded = ArrayList<LibraryTrack>(arr.length())
+                    for (i in 0 until arr.length()) {
+                        val t = arr.optJSONObject(i) ?: continue
+                        val trIdx = t.optInt("index", i)
+                        val trNum = t.optInt("number", i + 1)
+                        val trTitle = t.optString("title").trim().ifBlank { "Track ${trNum.toString().padStart(2, '0')}" }
+                        val trPerf = t.optString("performer").trim().ifBlank { albumArtist }
+                        val durMs = (t.optDouble("durationSeconds", 0.0) * 1000.0).toLong().coerceAtLeast(0L)
+                        expanded.add(
+                            LibraryTrack(
+                                id = "${uri}#sacd_$trIdx",
+                                uri = uri,
+                                folderName = folderName,
+                                displayName = displayName,
+                                title = trTitle,
+                                artist = trPerf,
+                                album = albumTitle,
+                                genre = "DSD / SACD",
+                                extension = "iso",
+                                sampleRate = 2_822_400,
+                                durationMs = durMs,
+                                badge = AudioQualityBadge.DSD,
+                                coverFileUri = coverFileUri,
+                                sacdTrackIndex = trIdx,
+                                trackNumber = trNum
+                            )
+                        )
+                    }
+                    if (expanded.isNotEmpty()) {
+                        DiagnosticLog.i(TAG, "Expanded SACD ISO '$displayName' into ${expanded.size} track(s)")
+                        return expanded
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            DiagnosticLog.w(TAG, "Failed to expand SACD ISO '$displayName': ${e.message}")
+        }
+        return listOf(
+            buildTrackWithQuickMetadata(
+                uri = uri,
+                displayName = displayName,
+                folderName = folderName,
+                ext = "iso",
+                coverFileUri = coverFileUri
+            )
+        )
+    }
+
+    private fun buildTrackWithQuickMetadata(
+        uri: Uri,
+        displayName: String,
+        folderName: String,
+        ext: String,
+        coverFileUri: Uri?
+    ): LibraryTrack {
+        val baseName = displayName.substringBeforeLast('.')
+        var title = baseName
+        var artist = folderName
+        var album = folderName
+        var genre = ""
+        var composer = ""
+        var durationMs = 0L
+        var sampleRate = 0
+
+        val isDsdOrIso = (ext == "dsf" || ext == "dff" || ext == "iso")
+
+        if (!isDsdOrIso) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                    ?.takeIf { it.isNotBlank() }?.let { title = it }
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                    ?.takeIf { it.isNotBlank() }?.let { artist = it }
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                    ?.takeIf { it.isNotBlank() }?.let { album = it }
+                genre = cleanGenreTag(
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+                )
+                composer = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPOSER)
+                    ?.trim().orEmpty()
+                durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull() ?: 0L
+                sampleRate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
+                    ?.toIntOrNull() ?: 0
+            } catch (_: Exception) {
+                // Fallback limpio al nombre del archivo
+            } finally {
+                try {
+                    retriever.release()
+                } catch (_: Exception) {
+                }
+            }
+        } else {
+            genre = "DSD / SACD"
+        }
+
+        val badge = when {
+            isDsdOrIso -> AudioQualityBadge.DSD
+            sampleRate >= 88200 -> AudioQualityBadge.HR
+            ext == "flac" || ext == "wav" -> AudioQualityBadge.SQ
+            else -> AudioQualityBadge.STD
+        }
+
+        return LibraryTrack(
+            id = uri.toString(),
+            uri = uri,
+            folderName = folderName,
+            displayName = displayName,
+            title = title,
+            artist = artist,
+            album = album,
+            genre = genre,
+            composer = composer,
+            extension = ext,
+            sampleRate = sampleRate,
+            durationMs = durationMs,
+            badge = badge,
+            coverFileUri = coverFileUri
+        )
+    }
+
+    private fun extractQuickGenre(uri: Uri): String {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            cleanGenreTag(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE))
+        } catch (_: Exception) {
+            ""
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun cleanGenreTag(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        val trimmed = raw.trim()
+        // Limpiar códigos ID3v1 numéricos tipo "(17)" o "17"
+        val stripped = trimmed.replace(Regex("""^\(\d+\)\s*"""), "").trim()
+        if (stripped.all { it.isDigit() }) return ""
+        return stripped.split(';', '/', ',').firstOrNull()?.trim().orEmpty()
+    }
+
+    /**
+     * Carga (o devuelve de caché LRU / caché en disco) la portada de una pista escalada a `maxSizePx`.
+     */
+    suspend fun loadArtwork(track: LibraryTrack, maxSizePx: Int = 512): Bitmap? {
+        val artKey = artworkKeyFor(track)
+        val cacheKey = "$artKey@$maxSizePx"
+        getCachedArtwork(artKey, maxSizePx)?.let { return it }
+        if (missingArtworkIds.contains(artKey)) return null
+
+        return artworkSemaphore.withPermit {
+            getCachedArtwork(artKey, maxSizePx)?.let { return@withPermit it }
+            withContext(Dispatchers.IO) {
+                var bmp: Bitmap? = null
+
+                // 0. Caché rápida de thumbnails en disco (<= 256px) para evitar MediaMetadataRetriever en SAF
+                if (maxSizePx <= 256) {
+                    val f = diskThumbFile(artKey)
+                    if (f.exists() && f.length() > 0L) {
+                        bmp = runCatching {
+                            BitmapFactory.decodeFile(
+                                f.absolutePath,
+                                BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+                            )
+                        }.getOrNull()
+                    }
+                }
+
+                // 1. Portada embebida (FLAC / MP3 / M4A / WAV)
+                if (bmp == null && !track.isDsdOrIso) {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(context, track.uri)
+                        val artBytes = retriever.embeddedPicture
+                        if (artBytes != null && artBytes.isNotEmpty()) {
+                            bmp = decodeSampledBitmap(artBytes, maxSizePx)
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        try {
+                            retriever.release()
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+
+                // 2. Fallback: archivo cover.jpg / folder.jpg en la misma carpeta
+                if (bmp == null && track.coverFileUri != null) {
+                    bmp = decodeSampledUri(track.coverFileUri, maxSizePx)
+                }
+
+                if (bmp != null) {
+                    artworkCache.put(cacheKey, bmp)
+                    if (maxSizePx <= 256) {
+                        val f = diskThumbFile(artKey)
+                        if (!f.exists()) {
+                            runCatching {
+                                f.outputStream().use { out ->
+                                    bmp.compress(Bitmap.CompressFormat.JPEG, 80, out)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    missingArtworkIds.add(artKey)
+                }
+                bmp
+            }
+        }
+    }
+
+    private fun decodeSampledUri(uri: Uri, reqSize: Int): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var inSample = 1
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            while (maxDim / (inSample * 2) >= reqSize) {
+                inSample *= 2
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = inSample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, opts)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun decodeSampledBitmap(bytes: ByteArray, reqSize: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var inSample = 1
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        while (maxDim / (inSample * 2) >= reqSize) {
+            inSample *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = inSample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
+    private fun folderLabelFromTreeUri(treeUri: Uri): String {
+        return try {
+            val docId = DocumentsContract.getTreeDocumentId(treeUri)
+            docId.substringAfterLast(':').ifBlank { docId }
+        } catch (_: Exception) {
+            treeUri.lastPathSegment ?: "Music Folder"
+        }
+    }
+}

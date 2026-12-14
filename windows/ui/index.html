@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KODA Player</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- Barra de título oscura integrada (Win32 WS_OVERLAPPEDWINDOW) -->
+  <header id="titlebar">
+    <div class="tb-left" id="tb-drag">
+      <svg class="tb-logo" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      <span class="tb-title">KODA Player</span>
+      <span id="tb-status-pill" class="tb-pill hidden"></span>
+    </div>
+    <div class="tb-controls">
+      <button class="tb-btn" id="btn-compact" title="Modo Mini-Player (Ctrl+M)">
+        <svg viewBox="0 0 12 12"><rect x="1.5" y="2" width="9" height="8" rx="1.2"/><rect x="5.5" y="5.5" width="4" height="3.2" rx="0.6" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button class="tb-btn" id="btn-min" title="Minimizar">
+        <svg viewBox="0 0 12 12"><line x1="2" y1="6" x2="10" y2="6"/></svg>
+      </button>
+      <button class="tb-btn" id="btn-max" title="Maximizar">
+        <svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1"/></svg>
+      </button>
+      <button class="tb-btn tb-close" id="btn-close" title="Cerrar">
+        <svg viewBox="0 0 12 12"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Mini-Player compacto (Always on Top) -->
+  <div id="mini-player" class="hidden">
+    <div id="mini-ambient"></div>
+    <div class="mini-art-wrap" id="mini-expand" title="Volver a vista completa">
+      <img id="mini-art" class="hidden" alt="" />
+      <svg id="mini-art-fallback" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+    </div>
+    <div class="mini-center">
+      <div class="mini-header-row">
+        <div class="mini-text">
+          <div id="mini-title" class="mini-title">KODA Player</div>
+          <div id="mini-artist" class="mini-artist">Bit-Perfect Ready</div>
+        </div>
+        <div class="mini-meta-right">
+          <span id="mini-badge" class="mini-badge hidden"></span>
+          <button class="icon-btn mini-fav-btn" id="mini-fav" title="Favorito">
+            <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="mini-seek-row">
+        <div class="mini-seek-bar" id="mini-seek" title="Clic o arrastra para saltar">
+          <div class="mini-seek-track">
+            <div class="mini-seek-fill" id="mini-seek-fill"></div>
+          </div>
+          <div class="mini-seek-thumb" id="mini-seek-thumb"></div>
+        </div>
+        <span id="mini-time" class="mini-time">0:00 / 0:00</span>
+      </div>
+      <div class="mini-controls">
+        <button class="icon-btn mini-aux-btn" id="mini-shuffle" title="Aleatorio">
+          <svg viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+        </button>
+        <button class="icon-btn filled mini-skip-btn" id="mini-prev" title="Anterior">
+          <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+        </button>
+        <button class="icon-btn filled mini-play-btn" id="mini-play" title="Reproducir / Pausar">
+          <svg id="mini-icon-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="mini-icon-pause" class="hidden" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1.2"/><rect x="14" y="4" width="4" height="16" rx="1.2"/></svg>
+        </button>
+        <button class="icon-btn filled mini-skip-btn" id="mini-next" title="Siguiente">
+          <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+        </button>
+        <button class="icon-btn mini-aux-btn" id="mini-repeat" title="Repetir">
+          <svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          <span id="mini-rep1-tag" class="mini-rep1-tag hidden">1</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Layout principal de 3 columnas con aura ambiental dinámica -->
+  <div id="app-shell">
+    <div id="ambient-glow-bg"></div>
+
+    <!-- Columna 1: Sidebar izquierda con estética Liquid Glass -->
+    <aside id="sidebar" class="glass-panel">
+      <div class="nav-scroll">
+        <button class="nav-item" data-view="search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span class="nav-label" data-i18n="nav_search">Buscar</span>
+        </button>
+        <button class="nav-item active" data-view="home">
+          <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+          <span class="nav-label" data-i18n="nav_home">Inicio</span>
+        </button>
+
+        <div class="nav-section" data-i18n="nav_library">Biblioteca</div>
+        <button class="nav-item" data-view="recent">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+          <span class="nav-label" data-i18n="nav_recent">Agregados rec.</span>
+        </button>
+        <button class="nav-item" data-view="artists">
+          <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span class="nav-label" data-i18n="nav_artists">Artistas</span>
+        </button>
+        <button class="nav-item" data-view="albums">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
+          <span class="nav-label" data-i18n="nav_albums">Álbumes</span>
+        </button>
+        <button class="nav-item" data-view="songs">
+          <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <span class="nav-label" data-i18n="nav_songs">Canciones</span>
+        </button>
+        <button class="nav-item" data-view="genres">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span class="nav-label" data-i18n="nav_genres">Géneros</span>
+        </button>
+        <button class="nav-item" data-view="composers">
+          <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><path d="M12 10h9"/><circle cx="6" cy="18" r="3"/></svg>
+          <span class="nav-label" data-i18n="nav_composers">Compositores</span>
+        </button>
+        <button class="nav-item" data-view="folders">
+          <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span class="nav-label" data-i18n="nav_folders">Carpetas</span>
+        </button>
+        <button class="nav-item" data-view="quality">
+          <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          <span class="nav-label" data-i18n="nav_quality">DSD / Hi-Res</span>
+        </button>
+
+        <div class="nav-section" data-i18n="nav_collections">Colecciones</div>
+        <button class="nav-item" data-view="favorites">
+          <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+          <span class="nav-label" data-i18n="nav_favorites">Favoritos</span>
+        </button>
+        <button class="nav-item" data-view="playlists">
+          <svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          <span class="nav-label" data-i18n="nav_playlists">Playlists</span>
+        </button>
+      </div>
+
+      <div class="nav-footer">
+        <button class="nav-item" data-view="repos">
+          <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span class="nav-label" data-i18n="nav_repos">Repositorios</span>
+        </button>
+        <button class="nav-item" data-view="connect">
+          <svg viewBox="0 0 24 24"><rect x="2" y="4" width="13" height="9" rx="1.8"/><line x1="5" y1="16" x2="12" y2="16"/><rect x="16.5" y="8" width="5.5" height="11" rx="1.4"/></svg>
+          <span class="nav-label" data-i18n="nav_devices">Dispositivos</span>
+          <i id="nav-dot-connect" class="status-dot hidden"></i>
+        </button>
+        <button class="nav-item" data-view="dac">
+          <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          <span class="nav-label" data-i18n="nav_dac_eq">DAC &amp; EQ</span>
+          <i id="nav-dot-dac" class="status-dot hidden"></i>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Columna 2: Contenido central -->
+    <main id="stage">
+      <!-- Live Hardware Signal Path Strip (Neo-Hardware Telemetry) -->
+      <div id="signal-path-strip" title="Ruta de señal de audio (clic para abrir DAC &amp; EQ)">
+        <div class="sp-node" id="sp-src-node">
+          <span class="sp-led" id="sp-led-src"></span>
+          <span class="sp-k">SRC</span>
+          <span class="sp-v" id="sp-src">IDLE</span>
+        </div>
+        <span class="sp-arrow">›</span>
+        <div class="sp-node" id="sp-dsp-node">
+          <span class="sp-led" id="sp-led-dsp"></span>
+          <span class="sp-k">DSP</span>
+          <span class="sp-v" id="sp-dsp">BYPASS</span>
+        </div>
+        <span class="sp-arrow">›</span>
+        <div class="sp-node" id="sp-out-node">
+          <span class="sp-led" id="sp-led-out"></span>
+          <span class="sp-k">OUT</span>
+          <span class="sp-v" id="sp-out">WASAPI</span>
+        </div>
+        <span class="sp-arrow">›</span>
+        <div class="sp-node sp-node-dac" id="sp-dac-node">
+          <span class="sp-led" id="sp-led-dac"></span>
+          <span class="sp-k">DAC</span>
+          <span class="sp-v" id="sp-dac">READY</span>
+        </div>
+        <div class="sp-status-tag" id="sp-mode-tag">STANDBY</div>
+      </div>
+      <div id="content-scroll"></div>
+
+      <!-- Toast discreto Liquid Glass -->
+      <div id="toast" class="liquid-glass hidden" role="status" aria-live="polite"></div>
+
+      <!-- Popover vertical Liquid Glass de volumen -->
+      <div id="volume-popover" class="liquid-glass hidden" role="dialog" aria-label="Control de volumen">
+        <span id="vol-pct-label">100</span>
+        <div id="vol-track" role="slider" aria-label="Nivel de volumen" tabindex="0"><div id="vol-fill"></div></div>
+        <button id="vol-mute-btn" title="Silenciar" aria-label="Silenciar o reactivar volumen">
+          <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+        </button>
+      </div>
+
+      <!-- Píldora flotante Liquid Glass cristalina -->
+      <div id="floating-pill" class="liquid-glass" role="region" aria-label="Controles de reproducción">
+        <div class="pill-main-row">
+          <div class="pill-transport">
+            <button id="btn-prev" class="icon-btn" title="Anterior" aria-label="Pista anterior">
+              <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+            </button>
+            <button id="btn-play" class="icon-btn play-btn" title="Reproducir / Pausar" aria-label="Reproducir o pausar">
+              <svg id="icon-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              <svg id="icon-pause" class="hidden" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+            </button>
+            <button id="btn-next" class="icon-btn" title="Siguiente" aria-label="Siguiente pista">
+              <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+            </button>
+          </div>
+
+          <div id="pill-track-area" title="Abrir pantalla completa" role="button" tabindex="0" aria-label="Abrir reproductor a pantalla completa">
+            <div id="pill-art-wrap">
+              <img id="pill-art" class="hidden" alt="" />
+              <svg id="pill-art-fallback" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            </div>
+            <div class="pill-meta">
+              <div class="pill-title-row">
+                <span id="pill-title">KODA</span>
+                <span id="pill-badge" class="mini-badge hidden"></span>
+              </div>
+              <span id="pill-artist">Bit-Perfect Ready</span>
+            </div>
+          </div>
+
+          <div class="pill-actions">
+            <button id="btn-pill-connect" class="icon-btn" title="HiFi Connect (Dispositivos)" aria-label="HiFi Connect dispositivos">
+              <svg viewBox="0 0 24 24"><rect x="2" y="4" width="13" height="9" rx="1.8"/><line x1="5" y1="16" x2="12" y2="16"/><rect x="16.5" y="8" width="5.5" height="11" rx="1.4"/></svg>
+            </button>
+            <button id="btn-pill-lyrics" class="icon-btn active" title="Letras sincronizadas" aria-label="Mostrar u ocultar letras sincronizadas">
+              <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            </button>
+            <button id="btn-pill-queue" class="icon-btn" title="A continuación (Cola)" aria-label="Mostrar cola de reproducción">
+              <svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            </button>
+            <button id="btn-pill-vol" class="icon-btn" title="Volumen" aria-label="Abrir control de volumen">
+              <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            </button>
+          </div>
+        </div>
+        <div id="pill-seekbar" title="Buscar posición" role="slider" aria-label="Barra de progreso" tabindex="0"><div id="pill-seek-fill"></div></div>
+      </div>
+    </main>
+
+    <!-- Columna 3: Panel derecho Liquid Glass con aura dinámica del color de la carátula -->
+    <aside id="right-panel" class="glass-panel">
+      <div id="right-ambient"></div>
+      <button id="btn-lyrics-search" class="right-float-btn" title="Buscar letra en LRCLIB">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      </button>
+      <div id="lyrics-container"></div>
+      <div id="queue-container" class="hidden"></div>
+    </aside>
+  </div>
+
+  <!-- Now Playing expandido 1:1 con Android (con modo Solo Álbum, Letras y A continuación) -->
+  <div id="now-playing-overlay" class="np-closed">
+    <div id="np-backdrop"></div>
+    <div id="np-color-wash"></div>
+    <canvas id="np-waveform-canvas" class="np-waveform hidden"></canvas>
+
+    <!-- Barra superior: selector de modo Liquid Glass + botón cerrar -->
+    <div class="np-topbar">
+      <div class="np-mode-switcher liquid-glass">
+        <button class="np-mode-pill" id="np-mode-album" data-i18n="np_album">Álbum</button>
+        <button class="np-mode-pill active" id="np-mode-lyrics" data-i18n="np_lyrics">Letras</button>
+        <button class="np-mode-pill" id="np-mode-queue" data-i18n="np_queue">A continuación</button>
+      </div>
+      <div class="np-sync-bar" id="np-lyric-sync-bar" title="Ajustar sincronización de letra">
+        <button class="np-sync-btn" id="np-sync-minus">-0.5s</button>
+        <button class="np-sync-btn" id="np-sync-val">0.0s</button>
+        <button class="np-sync-btn" id="np-sync-plus">+0.5s</button>
+        <button class="np-sync-btn" id="np-sync-search" title="Elegir otra versión en LRCLIB">LRCLIB</button>
+      </div>
+      <button id="np-wave-toggle" class="np-icon-circle np-wave-btn liquid-glass" title="Waveform de fondo (ON/OFF)" aria-label="Activar o desactivar visualizador de onda">
+        <svg viewBox="0 0 24 24"><path d="M2 12h2.5l2-6 3 12 3-14 3 14 2-6H22"/></svg>
+      </button>
+      <button id="np-close" class="np-icon-circle liquid-glass" title="Cerrar (Esc)" aria-label="Cerrar reproductor a pantalla completa">
+        <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+    </div>
+
+    <div class="np-grid" id="np-grid">
+      <div class="np-left">
+        <div class="np-cover-box" id="np-cover-box">
+          <img id="np-art" class="hidden" alt="" />
+          <div id="np-art-fallback" class="np-art-fallback">
+            <div class="np-vinyl-disc">
+              <div class="np-vinyl-grooves"></div>
+              <div class="np-vinyl-label">
+                <span class="np-vinyl-fmt" id="np-vinyl-fmt">KODA</span>
+                <div class="np-vinyl-spindle"></div>
+              </div>
+            </div>
+            <div class="np-vinyl-caption">MASTER ARCHIVE EDITION</div>
+          </div>
+        </div>
+
+        <div class="np-info-row">
+          <div class="np-info-text">
+            <h2 id="np-title">—</h2>
+            <p id="np-artist">—</p>
+          </div>
+          <button id="np-fav-btn" class="icon-btn np-fav" title="Favorito">
+            <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+          </button>
+        </div>
+
+        <!-- Scrubber grueso estilo Apple Music / Android con barra vertical blanca -->
+        <div class="np-seek-wrap">
+          <div id="np-scrubber" class="np-scrubber" role="slider" aria-label="Progreso">
+            <div class="np-scrubber-track">
+              <div id="np-scrubber-fill" class="np-scrubber-fill"></div>
+            </div>
+            <div id="np-scrubber-thumb" class="np-scrubber-thumb"></div>
+          </div>
+          <div class="np-times-row">
+            <span id="np-pos">00:00</span>
+            <div id="np-quality-capsule" class="np-quality-capsule">
+              <svg viewBox="0 0 24 24"><line x1="4" y1="10" x2="4" y2="14"/><line x1="8" y1="6" x2="8" y2="18"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="16" y1="7" x2="16" y2="17"/><line x1="20" y1="10" x2="20" y2="14"/></svg>
+              <span id="np-transport-tag">WASAPI Exclusive • Bit-Perfect</span>
+            </div>
+            <span id="np-rem">-00:00</span>
+          </div>
+        </div>
+
+        <!-- Controles de transporte 1:1 Android (sin círculo sólido en Play/Pause) -->
+        <div class="np-controls">
+          <button id="np-shuffle" class="icon-btn np-btn" title="Aleatorio" aria-label="Alternar reproducción aleatoria">
+            <svg viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+            <span id="np-smart-tag" class="np-smart-tag hidden">SMART</span>
+          </button>
+          <button id="np-prev" class="icon-btn np-btn filled" title="Anterior" aria-label="Pista anterior">
+            <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+          </button>
+          <button id="np-play" class="np-play-clean" title="Reproducir / Pausar" aria-label="Reproducir o pausar">
+            <svg id="np-icon-play" viewBox="0 0 24 24"><path d="M7.5 4.8v14.4c0 .9.95 1.45 1.72.98l11.4-7.2a1.15 1.15 0 0 0 0-1.96l-11.4-7.2c-.77-.47-1.72.08-1.72.98z"/></svg>
+            <svg id="np-icon-pause" class="hidden" viewBox="0 0 24 24"><rect x="5.5" y="4" width="4.8" height="16" rx="2.4"/><rect x="13.7" y="4" width="4.8" height="16" rx="2.4"/></svg>
+          </button>
+          <button id="np-next" class="icon-btn np-btn filled" title="Siguiente" aria-label="Siguiente pista">
+            <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          </button>
+          <button id="np-repeat" class="icon-btn np-btn" title="Repetir" aria-label="Alternar modo de repetición">
+            <svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            <span id="np-rep1-tag" class="np-smart-tag hidden">1</span>
+          </button>
+        </div>
+
+        <!-- Fila inferior 1:1 con tu Android: [Letras] [Píldora DAC/Connect] [Vol] [EQ] [Cola] -->
+        <div class="np-bottom-bar">
+          <button id="np-btn-lyrics" class="icon-btn np-sub-btn active" title="Letras sincronizadas">
+            <svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none;"><path d="M14 9c0-2.04 1.24-3.79 3-4.57V4c0-1.1-.9-2-2-2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h9c1.1 0 2-.9 2-2v-2.42c-1.76-.78-3-2.53-3-4.58zm-4 5H6v-2h4v2zm3-3H6V9h7v2zm0-3H6V6h7v2z"/><path d="M20 6.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V3h2V1h-4v5.18z"/></svg>
+          </button>
+
+          <button id="np-output-pill" class="np-output-pill" title="Cambiar salida / HiFi Connect">
+            <svg viewBox="0 0 24 24"><rect x="2" y="4" width="13" height="9" rx="1.8"/><line x1="5" y1="16" x2="12" y2="16"/><rect x="16.5" y="8" width="5.5" height="11" rx="1.4"/></svg>
+            <span id="np-output-name">FiiO KA13</span>
+          </button>
+
+          <button id="np-btn-vol" class="icon-btn np-sub-btn" title="Volumen">
+            <svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none;"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+          </button>
+
+          <button id="np-btn-eq" class="icon-btn np-sub-btn" title="Ecualizador 64-bit">
+            <svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none;"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
+          </button>
+
+          <button id="np-btn-queue" class="icon-btn np-sub-btn" title="A continuación">
+            <svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none;"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="np-right-col" id="np-right-col">
+        <div id="np-lyrics" class="np-scroll-pane"></div>
+        <div id="np-queue" class="np-scroll-pane hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal buscador LRCLIB / Playlists -->
+  <div id="modal-backdrop" class="hidden">
+    <div id="modal-card" class="liquid-glass"></div>
+  </div>
+
+  <script src="/i18n.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+# Build outputs & binaries
+build_obj/
+dist/
+*.exe
+*.dll
+*.o
+*.obj
+*.pdb
+
+# User runtime config / caches
+integrations.json
+library_cache.json
+*.log
+
+# IDE / OS
+.vscode/
+.vs/
+.DS_Store
+Thumbs.db
+
+# Backups / local scratch
+ui_backup_liquid_glass/

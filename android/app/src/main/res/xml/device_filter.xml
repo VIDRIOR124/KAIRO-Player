@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    ═══════════════════════════════════════════════════════════════════════
+    USB DEVICE FILTER — HiFi DAC Player
+    ═══════════════════════════════════════════════════════════════════════
+    
+    Este filtro determina qué dispositivos USB provocan el auto-launch
+    de la Activity vía USB_DEVICE_ATTACHED.
+    
+    USB Audio Class (bDeviceClass / bInterfaceClass):
+      class    = 0x01 (Audio)
+      subclass = 0x01 (AudioControl)   → Interfaz de control
+      subclass = 0x02 (AudioStreaming)  → Interfaz de streaming (la que nos interesa)
+      subclass = 0x03 (MIDIStreaming)   → MIDI (ignorar)
+    
+    Protocolo:
+      0x00 → UAC1 (USB Audio Class 1.0)
+      0x20 → UAC2 (USB Audio Class 2.0) — nuestro objetivo principal
+    
+    ESTRATEGIA DE FILTRADO:
+    Usamos SOLO class=1 (Audio) sin restringir subclass ni protocol
+    para capturar TODOS los DACs USB (UAC1 y UAC2), ya que muchos DACs
+    populares (Topping, SMSL, iFi, Chord, RME) exponen múltiples 
+    interfaces con distintas subclasses.
+    
+    Para DACs específicos conocidos, se pueden añadir filtros por
+    vendor-id / product-id como respaldo.
+    ═══════════════════════════════════════════════════════════════════════
+-->
+<resources>
+
+    <!--
+        Filtro genérico: cualquier dispositivo USB con interfaz Audio Class.
+        El atributo 'class' aquí se refiere a bDeviceClass o bInterfaceClass.
+        class="1" = USB Audio Class (0x01).
+    -->
+    <usb-device class="1" />
+
+    <!-- Dispositivos UAC2 con Interface Association Descriptor (0xEF / 0x02 / 0x01) -->
+    <usb-device class="239" subclass="2" protocol="1" />
+
+    <!-- FiiO (VID=0x2972 / 10610) — KA13, KA17, BTR15, Q15, etc. -->
+    <usb-device vendor-id="10610" />
+
+    <!--
+        ═══════════════════════════════════════════════════════════════════
+        FILTROS ESPECÍFICOS POR VENDOR/PRODUCT (opcionales)
+        Descomenta y añade VID:PID de DACs conocidos para matching 
+        prioritario sin depender del class descriptor.
+        ═══════════════════════════════════════════════════════════════════
+    -->
+
+    <!-- Topping D10s (VID=0x152A, PID=0x8750) -->
+    <!-- <usb-device vendor-id="5418" product-id="34640" /> -->
+
+    <!-- iFi Audio (VID=0x2227) — todos los productos -->
+    <!-- <usb-device vendor-id="8743" /> -->
+
+    <!-- SMSL (VID=0x262A) — todos los productos -->
+    <!-- <usb-device vendor-id="9770" /> -->
+
+    <!-- FiiO (VID=0x2972) — todos los productos -->
+    <!-- <usb-device vendor-id="10610" /> -->
+
+    <!-- Chord Electronics (VID=0x04D8, PID varía) -->
+    <!-- <usb-device vendor-id="1240" /> -->
+
+</resources>
