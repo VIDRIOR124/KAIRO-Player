@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using KAIROPlayer.Xbox.Models;
 using Windows.Media;
 using Windows.Media.Core;
 using Windows.Media.Playback;
+using Windows.Storage;
 using Windows.Storage.Streams;
 
 namespace KAIROPlayer.Xbox.Services
@@ -18,6 +21,7 @@ namespace KAIROPlayer.Xbox.Services
         private readonly LocalLibraryService _libraryService;
         private readonly object _stateLock = new object();
         private readonly Random _rng = new Random();
+        private readonly HttpClient _streamHttp = new HttpClient();
 
         private List<TrackItem> _queue = new List<TrackItem>();
         private int _queueIndex = -1;
@@ -30,6 +34,9 @@ namespace KAIROPlayer.Xbox.Services
         private List<LyricLine> _currentLyrics = new List<LyricLine>();
         private bool _lyricsSynced;
         private int _lyricsGeneration;
+        private int _playGeneration;
+        private CancellationTokenSource _downloadCts;
+        private string _statusMessage = "";
 
         public event Action StateChanged;
 
@@ -37,6 +44,7 @@ namespace KAIROPlayer.Xbox.Services
         {
             _libraryService = libraryService;
             _lyricsService = lyricsService;
+            _streamHttp.Timeout = TimeSpan.FromSeconds(45);
 
             _player = new MediaPlayer();
             _player.AudioCategory = MediaPlayerAudioCategory.Media;
@@ -146,6 +154,10 @@ namespace KAIROPlayer.Xbox.Services
 
         private void OnMediaFailed(MediaPlayer sender, MediaPlayerFailedEventArgs args)
         {
+            lock (_stateLock)
+            {
+                _statusMessage = "Error audio: " + (args != null && !string.IsNullOrEmpty(args.ErrorMessage) ? args.ErrorMessage : "Formato no soportado");
+            }
             RaiseStateChanged();
         }
 
@@ -243,46 +255,160 @@ namespace KAIROPlayer.Xbox.Services
 
         private void StartTrackInternal(TrackItem track, long startPositionMs)
         {
+            int playGen = Interlocked.Increment(ref _playGeneration);
+            CancellationTokenSource newCts = new CancellationTokenSource();
+            CancellationTokenSource oldCts = Interlocked.Exchange(ref _downloadCts, newCts);
+            if (oldCts != null)
+            {
+                try { oldCts.Cancel(); oldCts.Dispose(); } catch { }
+            }
+
             lock (_stateLock)
             {
                 _currentTrack = track;
                 _currentLyrics = new List<LyricLine>();
                 _lyricsSynced = false;
+                _statusMessage = track.IsLocal ? "" : "Cargando pista por LAN...";
             }
 
             Interlocked.Exchange(ref _pendingSeekMs, startPositionMs);
 
-            try
+            if (track.IsLocal && track.LocalFile != null)
             {
-                MediaSource src = null;
-                if (track.IsLocal && track.LocalFile != null)
+                try
                 {
-                    src = MediaSource.CreateFromStorageFile(track.LocalFile);
-                }
-                else
-                {
-                    string streamUrl = track.BuildStreamUrl();
-                    if (!string.IsNullOrEmpty(streamUrl))
-                    {
-                        src = MediaSource.CreateFromUri(new Uri(streamUrl));
-                    }
-                }
-
-                if (src != null)
-                {
+                    MediaSource src = MediaSource.CreateFromStorageFile(track.LocalFile);
                     _player.Source = src;
                     _player.Play();
                 }
+                catch (Exception ex)
+                {
+                    lock (_stateLock) { _statusMessage = "Error archivo local: " + ex.Message; }
+                }
             }
-            catch
+            else
             {
-                // Ignore transient source errors
+                try { _player.Pause(); } catch { }
+                DownloadAndPlayRemoteAsync(track, startPositionMs, playGen, newCts.Token);
             }
 
             UpdateSmtcMetadata(track);
             int gen = Interlocked.Increment(ref _lyricsGeneration);
             LoadLyricsInBackground(track, gen);
             RaiseStateChanged();
+        }
+
+        private async void DownloadAndPlayRemoteAsync(TrackItem track, long startPositionMs, int playGen, CancellationToken ct)
+        {
+            try
+            {
+                string streamUrl = track.BuildStreamUrl();
+                if (string.IsNullOrEmpty(streamUrl))
+                {
+                    lock (_stateLock) { _statusMessage = "Error LAN: URL de stream vacía"; }
+                    RaiseStateChanged();
+                    return;
+                }
+
+                using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, streamUrl))
+                {
+                    if (!string.IsNullOrEmpty(track.RemoteToken))
+                    {
+                        req.Headers.TryAddWithoutValidation("X-HiFi-Token", track.RemoteToken);
+                    }
+
+                    using (HttpResponseMessage resp = await _streamHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct))
+                    {
+                        if (!resp.IsSuccessStatusCode)
+                        {
+                            int code = (int)resp.StatusCode;
+                            lock (_stateLock)
+                            {
+                                _statusMessage = (code == 401 || code == 403)
+                                    ? "Error 401: Empareja este equipo en Dispositivos"
+                                    : ("Error LAN HTTP " + code);
+                            }
+                            RaiseStateChanged();
+                            return;
+                        }
+
+                        string mime = resp.Content.Headers.ContentType != null ? resp.Content.Headers.ContentType.MediaType : "";
+                        string ext = ResolveAudioExtension(mime, track.Extension);
+                        StorageFolder tempFolder = ApplicationData.Current.TemporaryFolder;
+                        string fileName = "kairo_stream_" + playGen + ext;
+                        StorageFile tempFile = await tempFolder.CreateFileAsync(fileName, CreationCollisionOption.ReplaceExisting);
+
+                        using (Stream netStream = await resp.Content.ReadAsStreamAsync())
+                        using (Stream fileStream = await tempFile.OpenStreamForWriteAsync())
+                        {
+                            await netStream.CopyToAsync(fileStream, 65536, ct);
+                            await fileStream.FlushAsync(ct);
+                        }
+
+                        if (ct.IsCancellationRequested || playGen != Volatile.Read(ref _playGeneration))
+                        {
+                            try { await tempFile.DeleteAsync(); } catch { }
+                            return;
+                        }
+
+                        Interlocked.Exchange(ref _pendingSeekMs, startPositionMs);
+                        lock (_stateLock) { _statusMessage = ""; }
+
+                        MediaSource src = MediaSource.CreateFromStorageFile(tempFile);
+                        _player.Source = src;
+                        _player.Play();
+                        RaiseStateChanged();
+
+                        CleanupOldTempStreamsAsync(tempFolder, fileName);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Superseded by newer track
+            }
+            catch (Exception ex)
+            {
+                if (playGen == Volatile.Read(ref _playGeneration))
+                {
+                    lock (_stateLock) { _statusMessage = "Error stream LAN: " + ex.Message; }
+                    RaiseStateChanged();
+                }
+            }
+        }
+
+        private static string ResolveAudioExtension(string mime, string trackExt)
+        {
+            string m = (mime ?? "").ToLowerInvariant();
+            if (m.Contains("flac")) return ".flac";
+            if (m.Contains("mpeg") || m.Contains("mp3")) return ".mp3";
+            if (m.Contains("wav")) return ".wav";
+            if (m.Contains("mp4") || m.Contains("m4a") || m.Contains("alac")) return ".m4a";
+            if (m.Contains("ogg") || m.Contains("opus")) return ".ogg";
+            if (m.Contains("aac")) return ".aac";
+            if (m.Contains("wma")) return ".wma";
+
+            string e = (trackExt ?? "").Trim().TrimStart('.').ToLowerInvariant();
+            if (!string.IsNullOrEmpty(e)) return "." + e;
+            return ".flac";
+        }
+
+        private static async void CleanupOldTempStreamsAsync(StorageFolder folder, string keepFileName)
+        {
+            try
+            {
+                IReadOnlyList<StorageFile> files = await folder.GetFilesAsync();
+                for (int i = 0; i < files.Count; i++)
+                {
+                    StorageFile f = files[i];
+                    if (f.Name.StartsWith("kairo_stream_", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(f.Name, keepFileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { await f.DeleteAsync(); } catch { }
+                    }
+                }
+            }
+            catch { }
         }
 
         private async void UpdateSmtcMetadata(TrackItem track)
@@ -522,7 +648,9 @@ namespace KAIROPlayer.Xbox.Services
                     snap.Album = _currentTrack.Album;
                     snap.DurationMs = natDurMs > 0 ? natDurMs : _currentTrack.DurationMs;
                     snap.QualityLabel = _currentTrack.QualityBadge + (_currentTrack.SampleRateHz > 0 ? (" • " + (_currentTrack.SampleRateHz / 1000.0).ToString("0.#") + " kHz") : "");
-                    snap.TransportLabel = _currentTrack.IsLocal ? "Xbox USB / Local Audio" : "KAIRO LAN Stream -> Xbox";
+                    snap.TransportLabel = !string.IsNullOrEmpty(_statusMessage)
+                        ? _statusMessage
+                        : (_currentTrack.IsLocal ? "Xbox USB / Local Audio" : "KAIRO LAN Stream -> Xbox");
                     snap.ArtworkUrl = _currentTrack.ArtworkUrl;
                     snap.SourceBadge = _currentTrack.QualityBadge;
                     snap.DspBadge = _currentTrack.IsLocal ? "LOCAL" : "STREAM";

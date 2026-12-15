@@ -860,6 +860,27 @@ namespace KAIROPlayer.Xbox.Services
                 long posMs = GetLong(cmd, "positionMs", 0);
                 if (!string.IsNullOrEmpty(srcIp) && !string.IsNullOrEmpty(tid))
                 {
+                    string tok = GetStr(cmd, "token");
+                    if (string.IsNullOrEmpty(tok))
+                    {
+                        string srcDevId = GetStr(cmd, "sourceDeviceId");
+                        if (!string.IsNullOrEmpty(srcDevId)) tok = GetTokenForPeer(srcDevId);
+                    }
+                    if (string.IsNullOrEmpty(tok))
+                    {
+                        lock (_peersLock)
+                        {
+                            foreach (PeerDevice p in _peers.Values)
+                            {
+                                if (string.Equals(p.Ip, srcIp, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    tok = GetTokenForPeer(p.DeviceId);
+                                    if (!string.IsNullOrEmpty(tok)) break;
+                                }
+                            }
+                        }
+                    }
+
                     TrackItem handoffTrack = new TrackItem();
                     handoffTrack.Id = tid;
                     handoffTrack.Title = GetStr(cmd, "title", "LAN Handoff");
@@ -868,8 +889,11 @@ namespace KAIROPlayer.Xbox.Services
                     handoffTrack.IsLocal = false;
                     handoffTrack.RemotePeerIp = srcIp;
                     handoffTrack.RemotePeerPort = srcPort;
+                    handoffTrack.RemoteToken = tok;
                     handoffTrack.QualityBadge = "STREAM";
-                    handoffTrack.ArtworkUrl = "http://" + srcIp + ":" + srcPort + "/api/track-art?id=" + Uri.EscapeDataString(tid);
+                    string art = "http://" + srcIp + ":" + srcPort + "/api/track-art?id=" + Uri.EscapeDataString(tid);
+                    if (!string.IsNullOrEmpty(tok)) art += "&token=" + Uri.EscapeDataString(tok);
+                    handoffTrack.ArtworkUrl = art;
 
                     _engine.PlayTrack(handoffTrack, null, posMs);
                     Action<TrackItem> h = IncomingHandoffRequested;
