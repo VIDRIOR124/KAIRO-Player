@@ -78,29 +78,36 @@ namespace KAIROPlayer.Xbox
         {
             base.OnNavigatedTo(e);
 
-            Window.Current.CoreWindow.KeyDown += OnCoreWindowKeyDown;
-
-            _uiTimer = new DispatcherTimer();
-            _uiTimer.Interval = TimeSpan.FromMilliseconds(500);
-            _uiTimer.Tick += OnUiTimerTick;
-            _uiTimer.Start();
-
-            _gamepadTimer = new DispatcherTimer();
-            _gamepadTimer.Interval = TimeSpan.FromMilliseconds(70);
-            _gamepadTimer.Tick += OnGamepadTimerTick;
-            _gamepadTimer.Start();
-
-            UpdateXboxEndpointLabels();
-            await _connect.StartAsync();
-            await ScanUsbAndRefreshAsync();
-
-            string lastIp = _library.GetLastPeerIp();
-            if (!string.IsNullOrEmpty(lastIp))
+            try
             {
-                TxtManualIp.Text = lastIp;
-            }
+                Window.Current.CoreWindow.KeyDown += OnCoreWindowKeyDown;
 
-            NavHomeBtn.Focus(FocusState.Programmatic);
+                _uiTimer = new DispatcherTimer();
+                _uiTimer.Interval = TimeSpan.FromMilliseconds(500);
+                _uiTimer.Tick += OnUiTimerTick;
+                _uiTimer.Start();
+
+                _gamepadTimer = new DispatcherTimer();
+                _gamepadTimer.Interval = TimeSpan.FromMilliseconds(70);
+                _gamepadTimer.Tick += OnGamepadTimerTick;
+                _gamepadTimer.Start();
+
+                UpdateXboxEndpointLabels();
+                await _connect.StartAsync();
+                await ScanUsbAndRefreshAsync();
+
+                string lastIp = _library.GetLastPeerIp();
+                if (!string.IsNullOrEmpty(lastIp))
+                {
+                    TxtManualIp.Text = lastIp;
+                }
+
+                NavHomeBtn.Focus(FocusState.Programmatic);
+            }
+            catch (Exception ex)
+            {
+                TxtConnectStatus.Text = "Error de inicio: " + ex.Message;
+            }
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)

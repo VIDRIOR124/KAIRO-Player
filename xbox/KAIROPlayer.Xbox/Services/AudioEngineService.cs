@@ -42,15 +42,25 @@ namespace KAIROPlayer.Xbox.Services
             _player.AudioCategory = MediaPlayerAudioCategory.Media;
             _player.AutoPlay = true;
             _player.Volume = 1.0;
-            _player.CommandManager.IsEnabled = false;
 
-            _smtc = _player.SystemMediaTransportControls;
-            _smtc.IsEnabled = true;
-            _smtc.IsPlayEnabled = true;
-            _smtc.IsPauseEnabled = true;
-            _smtc.IsNextEnabled = true;
-            _smtc.IsPreviousEnabled = true;
-            _smtc.ButtonPressed += OnSmtcButtonPressed;
+            try
+            {
+                _player.CommandManager.IsEnabled = false;
+                _smtc = _player.SystemMediaTransportControls;
+                if (_smtc != null)
+                {
+                    _smtc.IsEnabled = true;
+                    _smtc.IsPlayEnabled = true;
+                    _smtc.IsPauseEnabled = true;
+                    _smtc.IsNextEnabled = true;
+                    _smtc.IsPreviousEnabled = true;
+                    _smtc.ButtonPressed += OnSmtcButtonPressed;
+                }
+            }
+            catch
+            {
+                _smtc = null;
+            }
 
             _player.MediaOpened += OnMediaOpened;
             _player.MediaEnded += OnMediaEnded;
@@ -142,21 +152,31 @@ namespace KAIROPlayer.Xbox.Services
         private void OnPlaybackStateChanged(MediaPlaybackSession sender, object args)
         {
             MediaPlaybackState st = sender.PlaybackState;
-            switch (st)
+            if (_smtc != null)
             {
-                case MediaPlaybackState.Playing:
-                    _smtc.PlaybackStatus = MediaPlaybackStatus.Playing;
-                    break;
-                case MediaPlaybackState.Paused:
-                    _smtc.PlaybackStatus = MediaPlaybackStatus.Paused;
-                    break;
-                case MediaPlaybackState.Buffering:
-                case MediaPlaybackState.Opening:
-                    _smtc.PlaybackStatus = MediaPlaybackStatus.Changing;
-                    break;
-                default:
-                    _smtc.PlaybackStatus = MediaPlaybackStatus.Stopped;
-                    break;
+                try
+                {
+                    switch (st)
+                    {
+                        case MediaPlaybackState.Playing:
+                            _smtc.PlaybackStatus = MediaPlaybackStatus.Playing;
+                            break;
+                        case MediaPlaybackState.Paused:
+                            _smtc.PlaybackStatus = MediaPlaybackStatus.Paused;
+                            break;
+                        case MediaPlaybackState.Buffering:
+                        case MediaPlaybackState.Opening:
+                            _smtc.PlaybackStatus = MediaPlaybackStatus.Changing;
+                            break;
+                        default:
+                            _smtc.PlaybackStatus = MediaPlaybackStatus.Stopped;
+                            break;
+                    }
+                }
+                catch
+                {
+                    // Ignore SMTC state update errors
+                }
             }
             RaiseStateChanged();
         }
@@ -267,6 +287,7 @@ namespace KAIROPlayer.Xbox.Services
 
         private async void UpdateSmtcMetadata(TrackItem track)
         {
+            if (_smtc == null) return;
             try
             {
                 SystemMediaTransportControlsDisplayUpdater updater = _smtc.DisplayUpdater;

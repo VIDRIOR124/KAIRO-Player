@@ -1,6 +1,8 @@
 using System;
+using System.IO;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
+using Windows.Storage;
 using Windows.System.Profile;
 using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
@@ -15,6 +17,7 @@ namespace KAIROPlayer.Xbox
         {
             this.InitializeComponent();
             this.Suspending += OnSuspending;
+            this.UnhandledException += OnUnhandledException;
 
             try
             {
@@ -68,6 +71,20 @@ namespace KAIROPlayer.Xbox
         {
             SuspendingDeferral deferral = e.SuspendingOperation.GetDeferral();
             deferral.Complete();
+        }
+
+        private void OnUnhandledException(object sender, Windows.UI.Xaml.UnhandledExceptionEventArgs e)
+        {
+            try
+            {
+                string logPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, "kairo_crash.txt");
+                string msg = DateTime.UtcNow.ToString("o") + " | " + (e.Message ?? "") + " | " + (e.Exception != null ? e.Exception.ToString() : "") + Environment.NewLine;
+                File.AppendAllText(logPath, msg);
+            }
+            catch
+            {
+                // Ignore crash logging errors
+            }
         }
     }
 }

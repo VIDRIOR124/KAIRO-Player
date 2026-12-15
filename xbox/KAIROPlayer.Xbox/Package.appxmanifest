@@ -9,7 +9,7 @@
   <Identity
     Name="VIDRIOR124.KAIROPlayerXbox"
     Publisher="CN=VIDRIOR124"
-    Version="1.0.0.0" />
+    Version="1.0.1.0" />
 
   <mp:PhoneIdentity PhoneProductId="b8e94a1c-4d7a-4f6e-9a3b-2c1d0e8f5a6b" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 

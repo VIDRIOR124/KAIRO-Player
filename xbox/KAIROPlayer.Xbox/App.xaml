@@ -9,6 +9,7 @@
             <SolidColorBrush x:Key="KairoBgChrome" Color="#FF0D0E11" />
             <SolidColorBrush x:Key="KairoBgSidebar" Color="#FF101114" />
             <SolidColorBrush x:Key="KairoBgStage" Color="#FF131417" />
+            <SolidColorBrush x:Key="KairoBgLyrics" Color="#FF111215" />
             <SolidColorBrush x:Key="KairoSurface" Color="#FF191B1F" />
             <SolidColorBrush x:Key="KairoSurfaceHover" Color="#FF22252B" />
             <SolidColorBrush x:Key="KairoBorder" Color="#FF262930" />
