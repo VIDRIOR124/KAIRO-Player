@@ -76,7 +76,8 @@ jobs:
       - name: Install llvm-mingw (Windows ARM64 cross-toolchain)
         run: |
           set -euo pipefail
-          URL=$(curl -sSf https://api.github.com/repos/mstorsjo/llvm-mingw/releases/latest \
+          URL=$(curl -sSf -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            https://api.github.com/repos/mstorsjo/llvm-mingw/releases/latest \
             | grep -oE 'https://[^"]+ucrt-ubuntu-[^"]+-x86_64\.tar\.xz' | head -n 1)
           echo "Downloading $URL"
           test -n "$URL"
