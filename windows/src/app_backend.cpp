@@ -2,6 +2,7 @@
 // app_backend.cpp — Servidor HTTP/UDP + HiFi Connect + LRCLIB + Repos
 // ═══════════════════════════════════════════════════════════════════════
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -13,9 +14,20 @@
 #include <iphlpapi.h>
 #include <winhttp.h>
 #include <windows.h>
+#else
+#include <arpa/inet.h>
+#include <curl/curl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
+#endif
 
 #include "app_backend.h"
 #include "logging.h"
+#include "win_posix_compat.h"
 
 #include <algorithm>
 #include <chrono>
@@ -35,14 +47,16 @@ namespace hifi::native {
 
 namespace {
 
-std::wstring utf8_to_wide(const std::string& s) {
-    if (s.empty()) return {};
-    int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
-    if (len <= 1) return {};
-    std::wstring out(static_cast<size_t>(len - 1), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, out.data(), len);
-    return out;
-}
+#ifndef _WIN32
+using SOCKET = int;
+constexpr SOCKET INVALID_SOCKET = -1;
+constexpr int SOCKET_ERROR = -1;
+using u_short = uint16_t;
+inline int closesocket(int fd) { return ::close(fd); }
+constexpr int kSendFlags = MSG_NOSIGNAL;
+#else
+constexpr int kSendFlags = 0;
+#endif
 
 int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -97,13 +111,20 @@ std::unordered_map<std::string, std::string> parse_query(const std::string& q) {
 }
 
 std::string get_hostname_utf8() {
+#ifdef _WIN32
     char buf[256]{};
     DWORD sz = sizeof(buf);
     if (GetComputerNameA(buf, &sz) && sz > 0) return std::string(buf);
     return "Windows-PC";
+#else
+    char buf[256]{};
+    if (::gethostname(buf, sizeof(buf) - 1) == 0 && buf[0]) return std::string(buf);
+    return "Linux-PC";
+#endif
 }
 
 std::string detect_lan_ip() {
+#ifdef _WIN32
     ULONG buflen = 16384;
     std::vector<uint8_t> buf(buflen);
     auto* addrs = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data());
@@ -128,6 +149,27 @@ std::string detect_lan_ip() {
             }
         }
     }
+#else
+    struct ifaddrs* ifa_list = nullptr;
+    if (::getifaddrs(&ifa_list) == 0 && ifa_list) {
+        std::string found;
+        for (auto* ifa = ifa_list; ifa; ifa = ifa->ifa_next) {
+            if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) continue;
+            if (!(ifa->ifa_flags & IFF_UP) || (ifa->ifa_flags & IFF_LOOPBACK)) continue;
+            char ip[64]{};
+            auto* sin = reinterpret_cast<sockaddr_in*>(ifa->ifa_addr);
+            if (::inet_ntop(AF_INET, &sin->sin_addr, ip, sizeof(ip))) {
+                std::string s(ip);
+                if (s.rfind("192.168.", 0) == 0 || s.rfind("10.", 0) == 0 || s.rfind("172.", 0) == 0) {
+                    found = s;
+                    break;
+                }
+            }
+        }
+        ::freeifaddrs(ifa_list);
+        if (!found.empty()) return found;
+    }
+#endif
     return "127.0.0.1";
 }
 
@@ -171,13 +213,13 @@ void send_http(SOCKET s, int code, const std::string& mime, const void* data, si
         << extra_hdr
         << "Connection: close\r\n\r\n";
     std::string h = hdr.str();
-    send(s, h.data(), static_cast<int>(h.size()), 0);
+    send(s, h.data(), static_cast<int>(h.size()), kSendFlags);
     if (len > 0 && data) {
         const char* p = static_cast<const char*>(data);
         size_t sent = 0;
         while (sent < len) {
             int chunk = static_cast<int>(std::min<size_t>(65536, len - sent));
-            int n = send(s, p + sent, chunk, 0);
+            int n = send(s, p + sent, chunk, kSendFlags);
             if (n <= 0) break;
             sent += static_cast<size_t>(n);
         }
@@ -220,8 +262,10 @@ AppBackend::~AppBackend() {
 }
 
 bool AppBackend::start() {
+#ifdef _WIN32
     WSADATA wsa{};
     WSAStartup(MAKEWORD(2, 2), &wsa);
+#endif
 
     local_ip_ = detect_lan_ip();
     library_.load_cache_and_collections();
@@ -310,7 +354,9 @@ void AppBackend::stop() {
     if (udp_rx_thread_.joinable()) udp_rx_thread_.join();
     if (udp_tx_thread_.joinable()) udp_tx_thread_.join();
     if (monitor_thread_.joinable()) monitor_thread_.join();
+#ifdef _WIN32
     WSACleanup();
+#endif
 }
 
 void AppBackend::handle_media_key(const std::string& action) {
@@ -347,7 +393,7 @@ std::string AppBackend::get_tray_tooltip() const {
 }
 
 void AppBackend::load_integrations_config() {
-    fs::path p = fs::path(utf8_to_wide(library_.data_dir())) / L"integrations.json";
+    fs::path p = hifi_fs_path(library_.data_dir()) / "integrations.json";
     std::ifstream f(p);
     bool disc_en = false;
     std::string disc_cid;
@@ -534,7 +580,7 @@ void AppBackend::save_integrations_config() {
             return gmap;
         }()}
     };
-    fs::path p = fs::path(utf8_to_wide(library_.data_dir())) / L"integrations.json";
+    fs::path p = hifi_fs_path(library_.data_dir()) / "integrations.json";
     std::ofstream of(p);
     if (of.is_open()) of << j.dump(2, ' ', false, json::error_handler_t::replace);
 }
@@ -585,11 +631,11 @@ void AppBackend::update_discord_presence_now() {
                 std::string mime;
                 if (library_.get_artwork_bytes(cur_id, bytes, mime) && !bytes.empty()) {
                     std::string ext = (mime.find("png") != std::string::npos) ? ".png" : ".jpg";
-                    std::string utf8_out = library_.data_dir() + "\\smtc_cover" + ext;
-                    std::ofstream of(fs::path(utf8_to_wide(utf8_out)), std::ios::binary);
+                    fs::path out_p = hifi_fs_path(library_.data_dir()) / ("smtc_cover" + ext);
+                    std::ofstream of(out_p, std::ios::binary);
                     if (of.is_open()) {
                         of.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-                        s_last_art_path = utf8_out;
+                        s_last_art_path = hifi_path_to_utf8(out_p);
                     }
                 }
             }
@@ -598,7 +644,7 @@ void AppBackend::update_discord_presence_now() {
     }
 }
 
-// ── WinHTTP Client (TLS nativo Windows para LRCLIB, Archive y HiFi Connect) ──
+// ── HTTP Client (WinHTTP en Windows / libcurl en Linux) ──
 
 bool AppBackend::winhttp_request(
     const std::string& method,
@@ -613,7 +659,8 @@ bool AppBackend::winhttp_request(
     out_resp.clear();
     out_status = 0;
 
-    std::wstring wurl = utf8_to_wide(full_url);
+#ifdef _WIN32
+    std::wstring wurl = hifi_utf8_to_wide(full_url);
     URL_COMPONENTS uc{};
     uc.dwStructSize = sizeof(uc);
     wchar_t host[256]{};
@@ -633,17 +680,17 @@ bool AppBackend::winhttp_request(
     if (!hConnect) { WinHttpCloseHandle(hSession); return false; }
 
     DWORD flags = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
-    std::wstring wmethod = utf8_to_wide(method);
+    std::wstring wmethod = hifi_utf8_to_wide(method);
     HINTERNET hRequest = WinHttpOpenRequest(hConnect, wmethod.c_str(), path, nullptr,
                                             WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
     if (!hRequest) { WinHttpCloseHandle(hConnect); WinHttpCloseHandle(hSession); return false; }
 
     if (!content_type.empty()) {
-        std::wstring hdr = L"Content-Type: " + utf8_to_wide(content_type);
+        std::wstring hdr = L"Content-Type: " + hifi_utf8_to_wide(content_type);
         WinHttpAddRequestHeaders(hRequest, hdr.c_str(), static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD);
     }
     if (!extra_headers.empty()) {
-        std::wstring ehdr = utf8_to_wide(extra_headers);
+        std::wstring ehdr = hifi_utf8_to_wide(extra_headers);
         WinHttpAddRequestHeaders(hRequest, ehdr.c_str(), static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD);
     }
 
@@ -674,6 +721,64 @@ bool AppBackend::winhttp_request(
     WinHttpCloseHandle(hConnect);
     WinHttpCloseHandle(hSession);
     return ok != FALSE;
+#else
+    CURL* curl = curl_easy_init();
+    if (!curl) return false;
+
+    auto write_cb = +[](char* ptr, size_t size, size_t nmemb, void* userdata) -> size_t {
+        auto* buf = static_cast<std::vector<uint8_t>*>(userdata);
+        size_t bytes = size * nmemb;
+        if (buf->size() + bytes > 256 * 1024 * 1024) return 0;
+        buf->insert(buf->end(), reinterpret_cast<const uint8_t*>(ptr), reinterpret_cast<const uint8_t*>(ptr) + bytes);
+        return bytes;
+    };
+
+    curl_easy_setopt(curl, CURLOPT_URL, full_url.c_str());
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "KAIROPlayer/1.0");
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, static_cast<long>(timeout_ms));
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(std::min(timeout_ms, 5000)));
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_cb);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out_resp);
+
+    if (method == "POST") {
+        curl_easy_setopt(curl, CURLOPT_POST, 1L);
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+    } else if (method != "GET") {
+        curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
+        if (!body.empty()) {
+            curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
+            curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+        }
+    }
+
+    struct curl_slist* hdrs = nullptr;
+    if (!content_type.empty()) {
+        std::string ct = "Content-Type: " + content_type;
+        hdrs = curl_slist_append(hdrs, ct.c_str());
+    }
+    if (!extra_headers.empty()) {
+        std::istringstream iss(extra_headers);
+        std::string ln;
+        while (std::getline(iss, ln)) {
+            if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+            if (!ln.empty()) hdrs = curl_slist_append(hdrs, ln.c_str());
+        }
+    }
+    if (hdrs) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, hdrs);
+
+    CURLcode res = curl_easy_perform(curl);
+    long code = 0;
+    if (res == CURLE_OK) {
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+        out_status = static_cast<int>(code);
+    }
+    if (hdrs) curl_slist_free_all(hdrs);
+    curl_easy_cleanup(curl);
+    return res == CURLE_OK;
+#endif
 }
 
 // ── Reproducción local + delegación HiFi Connect ──────────────────────
@@ -883,7 +988,7 @@ void AppBackend::skip_next() {
         std::lock_guard<std::mutex> ck(connect_mutex_);
         if (controlling_remote_) {
             auto peer = active_remote_;
-            std::thread([this, peer]() { send_remote_command(peer, "next"); Sleep(160); poll_remote_peer(); }).detach();
+            std::thread([this, peer]() { send_remote_command(peer, "next"); hifi_sleep_ms(160); poll_remote_peer(); }).detach();
             return;
         }
     }
@@ -948,7 +1053,7 @@ void AppBackend::skip_previous() {
         std::lock_guard<std::mutex> ck(connect_mutex_);
         if (controlling_remote_) {
             auto peer = active_remote_;
-            std::thread([this, peer]() { send_remote_command(peer, "prev"); Sleep(160); poll_remote_peer(); }).detach();
+            std::thread([this, peer]() { send_remote_command(peer, "prev"); hifi_sleep_ms(160); poll_remote_peer(); }).detach();
             return;
         }
     }
@@ -987,7 +1092,7 @@ void AppBackend::seek_seconds(double sec) {
             }
             std::thread([this, peer, ms]() {
                 send_remote_command(peer, "seek", {{"positionMs", ms}});
-                Sleep(150);
+                hifi_sleep_ms(150);
                 poll_remote_peer();
             }).detach();
             return;
@@ -1208,7 +1313,7 @@ void AppBackend::load_lyrics_async(const TrackRecord& track, const std::string& 
 
         // 1. Archivo .lrc local junto a la canción
         if (!track.isSacdIso) {
-            fs::path lrc_path = fs::path(utf8_to_wide(track.filePath)).replace_extension(L".lrc");
+            fs::path lrc_path = hifi_fs_path(track.filePath).replace_extension(".lrc");
             if (std::ifstream f(lrc_path); f.is_open()) {
                 std::string raw((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
                 if (parse_lrc(raw, lines)) { synced = true; source = "Local .lrc"; }
@@ -1216,10 +1321,10 @@ void AppBackend::load_lyrics_async(const TrackRecord& track, const std::string& 
         }
 
         // 2. Caché persistente en ~/.hifi_dac_player/lyrics_cache
-        fs::path cdir = fs::path(utf8_to_wide(library_.data_dir())) / L"lyrics_cache";
+        fs::path cdir = hifi_fs_path(library_.data_dir()) / "lyrics_cache";
         std::error_code ec;
         fs::create_directories(cdir, ec);
-        fs::path cfile = cdir / utf8_to_wide(safe_cache_filename(cache_key) + ".json");
+        fs::path cfile = cdir / hifi_fs_path(safe_cache_filename(cache_key) + ".json");
         if (lines.empty()) {
             if (std::ifstream f(cfile); f.is_open()) {
                 try {
@@ -1588,8 +1693,9 @@ bool AppBackend::download_repo_track(const std::string& url, const std::string& 
         if (c == '\\' || c == '/' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') c = '_';
     }
     if (clean.empty()) clean = "download_" + std::to_string(now_ms()) + ".flac";
-    out_path = dir + "\\" + clean;
-    std::ofstream of(fs::path(utf8_to_wide(out_path)), std::ios::binary);
+    fs::path out_fs = hifi_fs_path(dir) / clean;
+    out_path = hifi_path_to_utf8(out_fs);
+    std::ofstream of(out_fs, std::ios::binary);
     if (!of.is_open()) return false;
     of.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
     of.close();
@@ -1938,26 +2044,18 @@ bool AppBackend::play_from_remote_stream(const ConnectPeerInfo& peer, const std:
         else ext = ".m4a";
     }
 
-    fs::path hdir = fs::path(utf8_to_wide(library_.data_dir())) / L"handoff_cache";
+    fs::path hdir = hifi_fs_path(library_.data_dir()) / "handoff_cache";
     std::error_code ec;
     fs::create_directories(hdir, ec);
     std::string fname = "stream_" + std::to_string(now_ms()) + ext;
-    fs::path fpath = hdir / utf8_to_wide(fname);
+    fs::path fpath = hdir / hifi_fs_path(fname);
     {
         std::ofstream of(fpath, std::ios::binary);
         if (!of.is_open()) return false;
         of.write(reinterpret_cast<const char*>(audio_bytes.data()), static_cast<std::streamsize>(audio_bytes.size()));
     }
 
-    std::string utf8_fpath;
-    {
-        std::wstring ws = fpath.wstring();
-        int len = WideCharToMultiByte(CP_UTF8, 0, ws.c_str(), -1, nullptr, 0, nullptr, nullptr);
-        if (len > 1) {
-            utf8_fpath.resize(static_cast<size_t>(len - 1));
-            WideCharToMultiByte(CP_UTF8, 0, ws.c_str(), -1, utf8_fpath.data(), len, nullptr, nullptr);
-        }
-    }
+    std::string utf8_fpath = hifi_path_to_utf8(fpath);
     TrackRecord tr = library_.parse_single_file(utf8_fpath);
     if (!title.empty()) tr.title = title;
     if (!artist.empty()) tr.artist = artist;
@@ -2270,7 +2368,7 @@ void AppBackend::monitor_loop() {
             poll_remote_peer();
         }
         ++tick;
-        Sleep(200);
+        hifi_sleep_ms(200);
     }
 }
 
@@ -2291,15 +2389,21 @@ void AppBackend::udp_broadcaster_loop() {
             {"magic", "HIFI_CONNECT_V1"},
             {"deviceId", local_device_id_},
             {"deviceName", local_device_name_},
+#ifdef _WIN32
             {"platform", "WINDOWS"},
             {"port", kHttpPort},
             {"dacName", st.value("dacName", "Windows Audio")},
+#else
+            {"platform", "LINUX"},
+            {"port", kHttpPort},
+            {"dacName", st.value("dacName", "Linux ALSA")},
+#endif
             {"isPlaying", st.value("isPlaying", false)},
             {"trackTitle", st.value("title", "")},
             {"trackArtist", st.value("artist", "")}
         };
         std::string msg = beacon.dump();
-        sendto(s, msg.data(), static_cast<int>(msg.size()), 0, reinterpret_cast<sockaddr*>(&dst), sizeof(dst));
+        sendto(s, msg.data(), static_cast<int>(msg.size()), kSendFlags, reinterpret_cast<sockaddr*>(&dst), sizeof(dst));
 
         int64_t now = now_ms();
         {
@@ -2309,7 +2413,7 @@ void AppBackend::udp_broadcaster_loop() {
                 else ++it;
             }
         }
-        Sleep(2000);
+        hifi_sleep_ms(2000);
     }
     closesocket(s);
 }
@@ -2334,7 +2438,7 @@ void AppBackend::udp_listener_loop() {
     char buf[4096];
     while (running_.load(std::memory_order_acquire)) {
         sockaddr_in from{};
-        int fromlen = sizeof(from);
+        socklen_t fromlen = sizeof(from);
         int n = recvfrom(s, buf, sizeof(buf) - 1, 0, reinterpret_cast<sockaddr*>(&from), &fromlen);
         if (n <= 0) break;
         buf[n] = '\0';
@@ -2374,8 +2478,13 @@ void AppBackend::http_server_loop() {
 
 void AppBackend::handle_client_socket(uintptr_t sock_raw) {
     SOCKET s = static_cast<SOCKET>(sock_raw);
+#ifdef _WIN32
     DWORD timeout = 8000;
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
+#else
+    struct timeval tv{8, 0};
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&tv), sizeof(tv));
+#endif
 
     std::string req;
     req.reserve(2048);
@@ -2413,7 +2522,7 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
     bool is_local_client = false;
     {
         sockaddr_in sa{};
-        int slen = sizeof(sa);
+        socklen_t slen = sizeof(sa);
         if (getpeername(s, reinterpret_cast<sockaddr*>(&sa), &slen) == 0) {
             char ipbuf[64]{};
             inet_ntop(AF_INET, &sa.sin_addr, ipbuf, sizeof(ipbuf));
@@ -2497,7 +2606,7 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         if (fname.ends_with(".css")) mime = "text/css; charset=utf-8";
         else if (fname.ends_with(".js")) mime = "application/javascript; charset=utf-8";
 
-        std::ifstream f(fs::path(utf8_to_wide(ui_dir_)) / utf8_to_wide(fname), std::ios::binary);
+        std::ifstream f(hifi_fs_path(ui_dir_) / hifi_fs_path(fname), std::ios::binary);
         if (f.is_open()) {
             std::string data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
             send_http(s, 200, mime, data.data(), data.size(), "Cache-Control: no-cache\r\n");
@@ -2563,7 +2672,7 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         } else if (act == "handoffFrom") {
             std::string sock_ip;
             sockaddr_in peer_sa{};
-            int slen = sizeof(peer_sa);
+            socklen_t slen = sizeof(peer_sa);
             if (getpeername(s, reinterpret_cast<sockaddr*>(&peer_sa), &slen) == 0) {
                 char ipbuf[64]{};
                 if (inet_ntop(AF_INET, &peer_sa.sin_addr, ipbuf, sizeof(ipbuf))) sock_ip = ipbuf;
@@ -2597,7 +2706,7 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
                 CueSheetInfo cue;
                 if (LibraryManager::parse_cue_sheet(tr.filePath, cue)) target_file = cue.audioPath;
             }
-            FILE* fp = _wfopen(utf8_to_wide(target_file).c_str(), L"rb");
+            FILE* fp = hifi_fopen_utf8(target_file, "rb");
             if (fp) {
                 _fseeki64(fp, 0, SEEK_END);
                 int64_t total_len = _ftelli64(fp);
@@ -2615,14 +2724,14 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
                     << "Access-Control-Allow-Origin: *\r\n"
                     << "Connection: close\r\n\r\n";
                 std::string hs = hdr.str();
-                send(s, hs.data(), static_cast<int>(hs.size()), 0);
+                send(s, hs.data(), static_cast<int>(hs.size()), kSendFlags);
                 char chunk[65536];
                 while (true) {
                     size_t n = std::fread(chunk, 1, sizeof(chunk), fp);
                     if (n == 0) break;
                     size_t sent = 0;
                     while (sent < n) {
-                        int k = send(s, chunk + sent, static_cast<int>(n - sent), 0);
+                        int k = send(s, chunk + sent, static_cast<int>(n - sent), kSendFlags);
                         if (k <= 0) { sent = n; n = 0; break; }
                         sent += static_cast<size_t>(k);
                     }
@@ -2993,9 +3102,9 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
             key = lyrics_cache_key_;
         }
         if (!key.empty()) {
-            fs::path cdir = fs::path(utf8_to_wide(library_.data_dir())) / L"lyrics_cache";
+            fs::path cdir = hifi_fs_path(library_.data_dir()) / "lyrics_cache";
             std::error_code ec; fs::create_directories(cdir, ec);
-            std::ofstream of(cdir / utf8_to_wide(safe_cache_filename(key) + ".json"));
+            std::ofstream of(cdir / hifi_fs_path(safe_cache_filename(key) + ".json"));
             if (of.is_open()) of << json({{"v", 3}, {"syncedLyrics", sy}, {"plainLyrics", pl}, {"source", "LRCLIB"}}).dump();
         }
         send_json(s, {{"ok", true}});
@@ -3261,7 +3370,7 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         ConnectPeerInfo peer; bool active = false;
         { std::lock_guard<std::mutex> ck(connect_mutex_); active = controlling_remote_; peer = active_remote_; }
         bool ok = active && send_remote_command(peer, "playTrack", {{"trackId", parse_body().value("trackId", "")}});
-        if (ok) { Sleep(200); poll_remote_peer(); }
+        if (ok) { hifi_sleep_ms(200); poll_remote_peer(); }
         send_json(s, {{"ok", ok}});
     } else if (method == "POST" && path == "/api/connect/remote-queue") {
         ConnectPeerInfo peer; bool active = false;
@@ -3272,7 +3381,7 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         ConnectPeerInfo peer; bool active = false;
         { std::lock_guard<std::mutex> ck(connect_mutex_); active = controlling_remote_; peer = active_remote_; }
         bool ok = active && send_remote_command(peer, "jumpQueue", {{"index", parse_body().value("index", 0)}});
-        if (ok) { Sleep(200); poll_remote_peer(); }
+        if (ok) { hifi_sleep_ms(200); poll_remote_peer(); }
         send_json(s, {{"ok", ok}});
     } else if (method == "POST" && path == "/api/connect/handoff") {
         std::string dir = parse_body().value("direction", "pull");
@@ -3371,7 +3480,7 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
             if (it != folder_images_.end()) img_path = it->second;
         }
         if (!img_path.empty()) {
-            std::ifstream f(fs::path(utf8_to_wide(img_path)), std::ios::binary);
+            std::ifstream f(hifi_fs_path(img_path), std::ios::binary);
             if (f.is_open()) {
                 std::string bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
                 std::string lo = img_path;

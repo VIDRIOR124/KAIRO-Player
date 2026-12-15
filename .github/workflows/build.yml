@@ -1,0 +1,267 @@
+name: Build Cross-Platform Binaries
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up MinGW-w64 (UCRT64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - name: Add UCRT64 to PATH
+        shell: pwsh
+        run: |
+          "C:\msys64\ucrt64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Build KAIROPlayer.exe (Windows x64)
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\windows\build_native_app.ps1 -Arch x64
+
+      - name: Live HTTP smoke test (Windows x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $p = Start-Process -FilePath ".\windows\dist\KAIROPlayer.exe" -PassThru
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              try {
+                $r = Invoke-WebRequest -Uri "http://127.0.0.1:47821/api/status" -UseBasicParsing -TimeoutSec 2
+                if ($r.StatusCode -eq 200) { $ready = $true; break }
+              } catch {}
+              Start-Sleep -Milliseconds 500
+            }
+            if (-not $ready) { throw "Timeout waiting for KAIROPlayer HTTP backend" }
+            $status = (Invoke-WebRequest -Uri "http://127.0.0.1:47821/api/status" -UseBasicParsing).Content
+            if ($status -notmatch '"state"') { throw "Unexpected /api/status payload: $status" }
+            $devs = Invoke-WebRequest -Uri "http://127.0.0.1:47821/api/devices" -UseBasicParsing
+            if ($devs.StatusCode -ne 200) { throw "/api/devices returned $($devs.StatusCode)" }
+            $root = (Invoke-WebRequest -Uri "http://127.0.0.1:47821/" -UseBasicParsing).Content
+            if ($root -notmatch 'KAIRO') { throw "Root UI missing KAIRO title" }
+            Write-Host "Windows x64 smoke test PASSED"
+          } finally {
+            if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          }
+
+      - name: Package KAIROPlayer-Windows-x64.zip
+        shell: pwsh
+        run: |
+          Compress-Archive -Path windows\dist\* -DestinationPath KAIROPlayer-Windows-x64.zip -Force
+
+      - name: Upload Windows x64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KAIROPlayer-Windows-x64
+          path: KAIROPlayer-Windows-x64.zip
+          if-no-files-found: error
+
+  windows-arm64:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install llvm-mingw (Windows ARM64 cross-toolchain)
+        run: |
+          set -euo pipefail
+          URL=$(curl -sSf https://api.github.com/repos/mstorsjo/llvm-mingw/releases/latest \
+            | grep -oE 'https://[^"]+ucrt-ubuntu-[^"]+-x86_64\.tar\.xz' | head -n 1)
+          echo "Downloading $URL"
+          test -n "$URL"
+          curl -sSfL "$URL" -o /tmp/llvm-mingw.tar.xz
+          mkdir -p "$HOME/llvm-mingw"
+          tar -xJf /tmp/llvm-mingw.tar.xz --strip-components=1 -C "$HOME/llvm-mingw"
+          rm -f /tmp/llvm-mingw.tar.xz
+          echo "$HOME/llvm-mingw/bin" >> "$GITHUB_PATH"
+
+      - name: Cross-compile KAIROPlayer.exe (Windows ARM64)
+        run: |
+          set -euo pipefail
+          mkdir -p build_obj_arm64 dist_arm64/ui
+
+          INCS=(
+            -Iwindows/src
+            -Iwindows/third_party
+            -Iwindows/third_party/webview2/build/native/include
+            -Iwindows/include_compat
+            -Iandroid/app/src/main/cpp
+            -Iandroid/app/src/main/cpp/audio
+            -Iandroid/app/src/main/cpp/dsd
+            -Iandroid/app/src/main/cpp/third_party
+            -Iandroid/app/src/main/cpp/third_party/dstdec
+          )
+
+          C_SRCS=(
+            android/app/src/main/cpp/third_party/dstdec/ccp_calc.c
+            android/app/src/main/cpp/third_party/dstdec/dst_ac.c
+            android/app/src/main/cpp/third_party/dstdec/dst_data.c
+            android/app/src/main/cpp/third_party/dstdec/dst_fram.c
+            android/app/src/main/cpp/third_party/dstdec/dst_init.c
+            android/app/src/main/cpp/third_party/dstdec/unpack_dst.c
+          )
+
+          for src in "${C_SRCS[@]}"; do
+            name=$(basename "$src" .c)
+            echo "CC  [arm64] $name.c"
+            aarch64-w64-mingw32-gcc -std=c11 -O2 -DNO_SSE2=1 "${INCS[@]}" -c "$src" -o "build_obj_arm64/${name}.o"
+          done
+
+          CPP_SRCS=(
+            android/app/src/main/cpp/audio/parametric_eq.cpp
+            android/app/src/main/cpp/dsd/dsf_reader.cpp
+            android/app/src/main/cpp/dsd/dff_reader.cpp
+            android/app/src/main/cpp/dsd/sacd_iso_reader.cpp
+            android/app/src/main/cpp/dsd/dop_packer.cpp
+            windows/src/desktop_logging.cpp
+            windows/src/wasapi_output.cpp
+            windows/src/asio_output.cpp
+            windows/src/desktop_audio_engine.cpp
+            windows/src/library_manager.cpp
+            windows/src/autoeq_db.cpp
+            windows/src/discord_rpc.cpp
+            windows/src/lastfm_scrobbler.cpp
+            windows/src/win_smtc.cpp
+            windows/src/app_backend.cpp
+            windows/src/main_win32.cpp
+          )
+
+          printf '%s\n' "${CPP_SRCS[@]}" | xargs -P "$(nproc)" -I{} bash -c '
+            set -euo pipefail
+            src="{}"
+            name=$(basename "$src" .cpp)
+            echo "CXX [arm64] $name.cpp"
+            aarch64-w64-mingw32-g++ -std=c++20 -O2 -D_FILE_OFFSET_BITS=64 -DNO_SSE2=1 -DUNICODE -D_UNICODE \
+              -include windows/include_compat/win_posix_compat.h \
+              -Iwindows/src -Iwindows/third_party -Iwindows/third_party/webview2/build/native/include \
+              -Iwindows/include_compat -Iandroid/app/src/main/cpp -Iandroid/app/src/main/cpp/audio \
+              -Iandroid/app/src/main/cpp/dsd -Iandroid/app/src/main/cpp/third_party \
+              -Iandroid/app/src/main/cpp/third_party/dstdec \
+              -Wno-unused-parameter -Wno-missing-field-initializers \
+              -c "$src" -o "build_obj_arm64/${name}.o"
+          '
+
+          echo "RC  [arm64] app_icon.rc"
+          aarch64-w64-mingw32-windres -I windows/res windows/res/app_icon.rc -O coff -o build_obj_arm64/app_icon.o
+
+          echo "LD  [arm64] KAIROPlayer.exe"
+          aarch64-w64-mingw32-g++ -mwindows -municode -o dist_arm64/KAIROPlayer.exe build_obj_arm64/*.o \
+            -static -lole32 -loleaut32 -luuid -lmfplat -lmfreadwrite -lmfuuid -lpropsys \
+            -ladvapi32 -luser32 -lgdi32 -ldwmapi -lshell32 -lws2_32 -liphlpapi -lwinhttp
+
+      - name: Verify Windows ARM64 binary & DLL imports
+        run: |
+          set -euo pipefail
+          file dist_arm64/KAIROPlayer.exe
+          file dist_arm64/KAIROPlayer.exe | grep -iE 'PE32\+.*Aarch64'
+          IMPORTS=$(aarch64-w64-mingw32-objdump -p dist_arm64/KAIROPlayer.exe | grep 'DLL Name' || true)
+          echo "$IMPORTS"
+          if echo "$IMPORTS" | grep -qiE 'libc\+\+\.dll|libunwind\.dll|libstdc\+\+'; then
+            echo "ERROR: Unexpected C++ runtime DLL dependency found!"
+            exit 1
+          fi
+
+      - name: Package KAIROPlayer-Windows-arm64.zip
+        run: |
+          set -euo pipefail
+          cp windows/third_party/webview2/build/native/arm64/WebView2Loader.dll dist_arm64/WebView2Loader.dll
+          cp -r windows/ui/* dist_arm64/ui/
+          cp windows/install_windows.ps1 dist_arm64/install_windows.ps1
+          (cd dist_arm64 && zip -r ../KAIROPlayer-Windows-arm64.zip .)
+
+      - name: Upload Windows ARM64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KAIROPlayer-Windows-arm64
+          path: KAIROPlayer-Windows-arm64.zip
+          if-no-files-found: error
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+            file_arch: "x86-64"
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            file_arch: "ARM aarch64"
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build & audio dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libasound2-dev \
+            libcurl4-openssl-dev libavformat-dev libavcodec-dev \
+            libswresample-dev libavutil-dev
+
+      - name: Configure and build (CMake + Ninja)
+        run: |
+          cmake -S linux -B linux/build -G Ninja
+          cmake --build linux/build -j"$(nproc)"
+
+      - name: Verify ELF architecture
+        run: |
+          set -euo pipefail
+          file linux/build/KAIROPlayer
+          file linux/build/KAIROPlayer | grep -i "${{ matrix.file_arch }}"
+
+      - name: Live headless HTTP smoke test
+        run: |
+          set -euo pipefail
+          ./linux/build/KAIROPlayer --headless &
+          PID=$!
+          trap "kill $PID 2>/dev/null || true" EXIT
+          READY=0
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:47821/api/status >/dev/null 2>&1; then
+              READY=1
+              break
+            fi
+            sleep 0.5
+          done
+          test "$READY" -eq 1
+          curl -sf http://127.0.0.1:47821/api/status | grep -q '"state"'
+          curl -sf http://127.0.0.1:47821/api/devices | grep -q '"ALSA"'
+          curl -sf http://127.0.0.1:47821/ | grep -qi 'KAIRO'
+          kill "$PID"
+          wait "$PID" || true
+          trap - EXIT
+          echo "Linux ${{ matrix.arch }} smoke test PASSED"
+
+      - name: Package KAIROPlayer-Linux-${{ matrix.arch }}.tar.gz
+        run: |
+          set -euo pipefail
+          STAGE="KAIROPlayer-Linux-${{ matrix.arch }}"
+          mkdir -p "${STAGE}/ui"
+          cp linux/build/KAIROPlayer "${STAGE}/KAIROPlayer"
+          chmod +x "${STAGE}/KAIROPlayer"
+          cp -r linux/build/ui/* "${STAGE}/ui/"
+          cp linux/install_linux.sh "${STAGE}/install_linux.sh"
+          chmod +x "${STAGE}/install_linux.sh"
+          cp README.md "${STAGE}/README.md"
+          tar -czf "KAIROPlayer-Linux-${{ matrix.arch }}.tar.gz" "${STAGE}"
+
+      - name: Upload Linux ${{ matrix.arch }} artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KAIROPlayer-Linux-${{ matrix.arch }}
+          path: KAIROPlayer-Linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error

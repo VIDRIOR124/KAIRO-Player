@@ -1,15 +1,24 @@
 # Build outputs & binaries
-build/
+/build/
+android/build/
+android/app/build/
+linux/build/
+linux/build_*/
 app/build/
 app/.cxx/
 .gradle/
 .kotlin/
 build_obj/
+build_obj_*/
 dist/
+dist_*/
 *.apk
 *.aab
 *.exe
 *.dll
+!windows/third_party/webview2/build/native/x64/WebView2Loader.dll
+!windows/third_party/webview2/build/native/arm64/WebView2Loader.dll
+windows/third_party/webview2/build/native/**/*.lib
 *.o
 *.obj
 *.pdb

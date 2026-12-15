@@ -3,7 +3,9 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 #include "library_manager.h"
+#include "win_posix_compat.h"
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -11,6 +13,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -28,24 +31,6 @@ using json = nlohmann::json;
 namespace hifi::native {
 
 namespace {
-
-std::wstring utf8_to_wide(const std::string& s) {
-    if (s.empty()) return {};
-    int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
-    if (len <= 1) return {};
-    std::wstring out(static_cast<size_t>(len - 1), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, out.data(), len);
-    return out;
-}
-
-std::string wide_to_utf8(const std::wstring& w) {
-    if (w.empty()) return {};
-    int len = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    if (len <= 1) return {};
-    std::string out(static_cast<size_t>(len - 1), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, out.data(), len, nullptr, nullptr);
-    return out;
-}
 
 std::string to_lower(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -92,10 +77,15 @@ int64_t now_epoch_ms() {
 }
 
 std::string get_user_home_utf8() {
+#ifdef _WIN32
     wchar_t buf[MAX_PATH]{};
     DWORD n = GetEnvironmentVariableW(L"USERPROFILE", buf, MAX_PATH);
-    if (n > 0 && n < MAX_PATH) return wide_to_utf8(buf);
+    if (n > 0 && n < MAX_PATH) return hifi_wide_to_utf8(buf);
     return ".";
+#else
+    const char* h = std::getenv("HOME");
+    return (h && h[0]) ? std::string(h) : std::string(".");
+#endif
 }
 
 bool is_supported_ext(const std::string& ext) {
@@ -170,14 +160,40 @@ std::string decode_id3_text(const uint8_t* data, size_t len) {
         if (p[0] == 0xFE && p[1] == 0xFF) { be = true; start = 2; }
         else if (p[0] == 0xFF && p[1] == 0xFE) { be = false; start = 2; }
     }
-    std::wstring w;
+    std::string out;
+    auto append_cp = [&](uint32_t cp) {
+        if (cp < 0x80) {
+            out.push_back(static_cast<char>(cp));
+        } else if (cp < 0x800) {
+            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else if (cp < 0x10000) {
+            out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else {
+            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+    };
     for (size_t i = start; i + 1 < n; i += 2) {
-        wchar_t ch = be ? static_cast<wchar_t>((p[i] << 8) | p[i + 1])
-                        : static_cast<wchar_t>(p[i] | (p[i + 1] << 8));
-        if (ch == 0) break;
-        w.push_back(ch);
+        uint16_t u = be ? static_cast<uint16_t>((p[i] << 8) | p[i + 1])
+                        : static_cast<uint16_t>(p[i] | (p[i + 1] << 8));
+        if (u == 0) break;
+        if (u >= 0xD800 && u <= 0xDBFF && i + 3 < n) {
+            uint16_t u2 = be ? static_cast<uint16_t>((p[i + 2] << 8) | p[i + 3])
+                             : static_cast<uint16_t>(p[i + 2] | (p[i + 3] << 8));
+            if (u2 >= 0xDC00 && u2 <= 0xDFFF) {
+                i += 2;
+                append_cp(0x10000u + (((static_cast<uint32_t>(u) - 0xD800u) << 10) | (u2 - 0xDC00u)));
+                continue;
+            }
+        }
+        append_cp(u);
     }
-    return wide_to_utf8(w);
+    return out;
 }
 
 struct ParsedTags {
@@ -581,7 +597,7 @@ json CueSheetInfo::to_json(int active_idx) const {
 bool LibraryManager::parse_cue_sheet(const std::string& cue_path, CueSheetInfo& out) {
     out = {};
     out.cuePath = cue_path;
-    fs::path cp(utf8_to_wide(cue_path));
+    fs::path cp = hifi_fs_path(cue_path);
     std::ifstream f(cp);
     if (!f.is_open()) return false;
 
@@ -639,11 +655,11 @@ bool LibraryManager::parse_cue_sheet(const std::string& cue_path, CueSheetInfo& 
     std::error_code ec;
     fs::path resolved;
     if (!audio_ref.empty()) {
-        fs::path cand = dir / utf8_to_wide(audio_ref);
+        fs::path cand = dir / hifi_fs_path(audio_ref);
         if (fs::is_regular_file(cand, ec)) resolved = cand;
         else {
-            fs::path stem_cand = dir / fs::path(utf8_to_wide(audio_ref)).stem();
-            for (const wchar_t* ex : {L".flac", L".wav", L".wv", L".ape", L".m4a"}) {
+            fs::path stem_cand = dir / hifi_fs_path(audio_ref).stem();
+            for (const char* ex : {".flac", ".wav", ".wv", ".ape", ".m4a"}) {
                 fs::path alt = stem_cand; alt += ex;
                 if (fs::is_regular_file(alt, ec)) { resolved = alt; break; }
             }
@@ -651,21 +667,21 @@ bool LibraryManager::parse_cue_sheet(const std::string& cue_path, CueSheetInfo& 
     }
     if (resolved.empty()) {
         fs::path same_stem = dir / cp.stem();
-        for (const wchar_t* ex : {L".flac", L".wav"}) {
+        for (const char* ex : {".flac", ".wav"}) {
             fs::path alt = same_stem; alt += ex;
             if (fs::is_regular_file(alt, ec)) { resolved = alt; break; }
         }
     }
     if (resolved.empty()) return false;
-    out.audioPath = wide_to_utf8(resolved.wstring());
+    out.audioPath = hifi_path_to_utf8(resolved);
 
     // Calcular duración de cada pista (la última usa la duración del archivo de audio)
     double total_audio_sec = 0.0;
     {
-        FILE* afp = _wfopen(resolved.wstring().c_str(), L"rb");
+        FILE* afp = hifi_fopen_utf8(out.audioPath, "rb");
         if (afp) {
             int64_t asz = static_cast<int64_t>(fs::file_size(resolved, ec));
-            std::string aext = to_lower(wide_to_utf8(resolved.extension().wstring()));
+            std::string aext = to_lower(hifi_path_to_utf8(resolved.extension()));
             ParsedTags atags = (aext == ".flac") ? parse_flac(afp, asz) : parse_wav(afp, asz);
             std::fclose(afp);
             total_audio_sec = atags.durationMs / 1000.0;
@@ -680,7 +696,7 @@ bool LibraryManager::parse_cue_sheet(const std::string& cue_path, CueSheetInfo& 
         if (out.tracks[i].title.empty()) out.tracks[i].title = "Track " + std::to_string(out.tracks[i].trackNumber);
         if (out.tracks[i].performer.empty()) out.tracks[i].performer = out.albumArtist;
     }
-    if (out.albumTitle.empty()) out.albumTitle = wide_to_utf8(cp.stem().wstring());
+    if (out.albumTitle.empty()) out.albumTitle = hifi_path_to_utf8(cp.stem());
     if (out.albumArtist.empty()) out.albumArtist = "Unknown Artist";
     return true;
 }
@@ -689,18 +705,28 @@ bool LibraryManager::parse_cue_sheet(const std::string& cue_path, CueSheetInfo& 
 
 LibraryManager::LibraryManager(SacdProbeFn sacd_probe) : sacd_probe_(std::move(sacd_probe)) {
     std::string home = get_user_home_utf8();
+#ifdef _WIN32
     data_dir_ = home + "\\.hifi_dac_player";
+    const std::string sep = "\\";
+#else
+    data_dir_ = home + "/.hifi_dac_player";
+    const std::string sep = "/";
+#endif
     std::error_code ec;
-    fs::create_directories(fs::path(utf8_to_wide(data_dir_)), ec);
-    cache_path_       = data_dir_ + "\\desktop_library_cache.json";
-    collections_path_ = data_dir_ + "\\desktop_collections.json";
-    repos_path_       = data_dir_ + "\\desktop_repos.json";
+    fs::create_directories(hifi_fs_path(data_dir_), ec);
+    cache_path_       = data_dir_ + sep + "desktop_library_cache.json";
+    collections_path_ = data_dir_ + sep + "desktop_collections.json";
+    repos_path_       = data_dir_ + sep + "desktop_repos.json";
 }
 
 std::string LibraryManager::default_downloads_dir() const {
+#ifdef _WIN32
     std::string dir = get_user_home_utf8() + "\\Music\\HiFiDAC_Downloads";
+#else
+    std::string dir = get_user_home_utf8() + "/Music/HiFiDAC_Downloads";
+#endif
     std::error_code ec;
-    fs::create_directories(fs::path(utf8_to_wide(dir)), ec);
+    fs::create_directories(hifi_fs_path(dir), ec);
     return dir;
 }
 
@@ -708,7 +734,7 @@ void LibraryManager::load_cache_and_collections() {
     std::lock_guard<std::mutex> lock(mutex_);
 
     // 1. Colecciones (folders, favorites, playlists, stats, recent)
-    if (std::ifstream f(fs::path(utf8_to_wide(collections_path_))); f.is_open()) {
+    if (std::ifstream f(hifi_fs_path(collections_path_)); f.is_open()) {
         try {
             json o = json::parse(f);
             saved_folders_ = o.value("folders", std::vector<std::string>{});
@@ -733,16 +759,20 @@ void LibraryManager::load_cache_and_collections() {
     }
 
     if (saved_folders_.empty()) {
+#ifdef _WIN32
         std::string def_music = get_user_home_utf8() + "\\Music";
+#else
+        std::string def_music = get_user_home_utf8() + "/Music";
+#endif
         std::error_code ec;
-        if (fs::is_directory(fs::path(utf8_to_wide(def_music)), ec)) {
+        if (fs::is_directory(hifi_fs_path(def_music), ec)) {
             saved_folders_.push_back(def_music);
             save_collections_locked();
         }
     }
 
     // 2. Repos guardados
-    if (std::ifstream f(fs::path(utf8_to_wide(repos_path_))); f.is_open()) {
+    if (std::ifstream f(hifi_fs_path(repos_path_)); f.is_open()) {
         try {
             json arr = json::parse(f);
             saved_repos_.clear();
@@ -755,7 +785,7 @@ void LibraryManager::load_cache_and_collections() {
     }
 
     // 3. Caché de pistas (carga instantánea <20ms)
-    if (std::ifstream f(fs::path(utf8_to_wide(cache_path_))); f.is_open()) {
+    if (std::ifstream f(hifi_fs_path(cache_path_)); f.is_open()) {
         try {
             json arr = json::parse(f);
             tracks_.clear();
@@ -775,13 +805,13 @@ void LibraryManager::load_cache_and_collections() {
 }
 
 TrackRecord LibraryManager::parse_single_file(const std::string& utf8_path) {
-    fs::path p(utf8_to_wide(utf8_path));
-    std::string ext = to_lower(wide_to_utf8(p.extension().wstring()));
+    fs::path p = hifi_fs_path(utf8_path);
+    std::string ext = to_lower(hifi_path_to_utf8(p.extension()));
     if (!ext.empty() && ext[0] == '.') ext.erase(ext.begin());
 
-    std::string file_name = wide_to_utf8(p.filename().wstring());
-    std::string stem = wide_to_utf8(p.stem().wstring());
-    std::string folder = wide_to_utf8(p.parent_path().filename().wstring());
+    std::string file_name = hifi_path_to_utf8(p.filename());
+    std::string stem = hifi_path_to_utf8(p.stem());
+    std::string folder = hifi_path_to_utf8(p.parent_path().filename());
     if (folder.empty()) folder = "Music";
 
     TrackRecord t;
@@ -812,7 +842,7 @@ TrackRecord LibraryManager::parse_single_file(const std::string& utf8_path) {
         t.addedEpochMs = sctp.time_since_epoch().count();
     }
 
-    FILE* fp = _wfopen(p.wstring().c_str(), L"rb");
+    FILE* fp = hifi_fopen_utf8(utf8_path, "rb");
     if (fp) {
         ParsedTags tags;
         if (ext == "flac") tags = parse_flac(fp, t.fileSizeBytes);
@@ -846,11 +876,12 @@ TrackRecord LibraryManager::parse_single_file(const std::string& utf8_path) {
             t.durationMs = static_cast<int64_t>(total_s * 1000.0);
             t.sampleRateHz = 44100;
             t.bitDepth = 16;
-            FILE* afp = _wfopen(utf8_to_wide(cue.audioPath).c_str(), L"rb");
+            FILE* afp = hifi_fopen_utf8(cue.audioPath, "rb");
             if (afp) {
                 std::error_code aec;
-                int64_t asz = static_cast<int64_t>(fs::file_size(fs::path(utf8_to_wide(cue.audioPath)), aec));
-                std::string aext = to_lower(wide_to_utf8(fs::path(utf8_to_wide(cue.audioPath)).extension().wstring()));
+                fs::path ap = hifi_fs_path(cue.audioPath);
+                int64_t asz = static_cast<int64_t>(fs::file_size(ap, aec));
+                std::string aext = to_lower(hifi_path_to_utf8(ap.extension()));
                 ParsedTags at = (aext == ".flac") ? parse_flac(afp, asz) : parse_wav(afp, asz);
                 std::fclose(afp);
                 if (at.sampleRate > 0) t.sampleRateHz = at.sampleRate;
@@ -942,14 +973,14 @@ void LibraryManager::scan_all_folders(const std::function<void(int, int)>& on_pr
     std::vector<fs::path> files;
     for (const auto& fp : folders) {
         std::error_code ec;
-        fs::path root(utf8_to_wide(fp));
+        fs::path root = hifi_fs_path(fp);
         if (!fs::is_directory(root, ec)) continue;
         for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
              it != fs::recursive_directory_iterator(); it.increment(ec))
         {
             if (ec) { ec.clear(); continue; }
             if (!it->is_regular_file(ec)) continue;
-            std::string ext = to_lower(wide_to_utf8(it->path().extension().wstring()));
+            std::string ext = to_lower(hifi_path_to_utf8(it->path().extension()));
             if (!ext.empty() && ext[0] == '.') ext.erase(ext.begin());
             if (is_supported_ext(ext)) files.push_back(it->path());
         }
@@ -959,7 +990,7 @@ void LibraryManager::scan_all_folders(const std::function<void(int, int)>& on_pr
     scanned.reserve(files.size());
     int total = static_cast<int>(files.size());
     for (int i = 0; i < total; ++i) {
-        std::string utf8 = wide_to_utf8(files[i].wstring());
+        std::string utf8 = hifi_path_to_utf8(files[i]);
         std::error_code ec;
         int64_t sz = static_cast<int64_t>(fs::file_size(files[i], ec));
         auto it = existing_by_path.find(to_lower(utf8));
@@ -1012,9 +1043,9 @@ void LibraryManager::upsert_track(const TrackRecord& t) {
 
 bool LibraryManager::add_folder(const std::string& utf8_path) {
     std::error_code ec;
-    fs::path p(utf8_to_wide(utf8_path));
+    fs::path p = hifi_fs_path(utf8_path);
     if (!fs::is_directory(p, ec)) return false;
-    std::string norm = wide_to_utf8(fs::weakly_canonical(p, ec).wstring());
+    std::string norm = hifi_path_to_utf8(fs::weakly_canonical(p, ec));
     if (norm.empty()) norm = utf8_path;
 
     std::lock_guard<std::mutex> lock(mutex_);
@@ -1093,7 +1124,7 @@ void LibraryManager::add_repo(const std::string& name, const std::string& url) {
     saved_repos_.push_back({name.empty() ? "Custom Repo" : name, url});
     json arr = json::array();
     for (const auto& r : saved_repos_) arr.push_back({{"name", r.name}, {"url", r.url}});
-    std::ofstream f(fs::path(utf8_to_wide(repos_path_)));
+    std::ofstream f(hifi_fs_path(repos_path_));
     if (f.is_open()) f << arr.dump(2, ' ', false, json::error_handler_t::replace);
 }
 
@@ -1104,7 +1135,7 @@ void LibraryManager::remove_repo(const std::string& url) {
                        saved_repos_.end());
     json arr = json::array();
     for (const auto& r : saved_repos_) arr.push_back({{"name", r.name}, {"url", r.url}});
-    std::ofstream f(fs::path(utf8_to_wide(repos_path_)));
+    std::ofstream f(hifi_fs_path(repos_path_));
     if (f.is_open()) f << arr.dump(2, ' ', false, json::error_handler_t::replace);
 }
 
@@ -1311,8 +1342,8 @@ bool LibraryManager::get_artwork_bytes(const std::string& track_id, std::vector<
     std::string mime = "image/jpeg";
     bool found = false;
 
-    fs::path p(utf8_to_wide(tr.filePath));
-    FILE* fp = _wfopen(p.wstring().c_str(), L"rb");
+    fs::path p = hifi_fs_path(tr.filePath);
+    FILE* fp = hifi_fopen_utf8(tr.filePath, "rb");
     if (fp) {
         if (tr.extension == "flac") {
             found = extract_flac_art(fp, tr.fileSizeBytes, bytes, mime);
@@ -1371,15 +1402,15 @@ bool LibraryManager::get_artwork_bytes(const std::string& track_id, std::vector<
     if (!found) {
         fs::path parent = p.parent_path();
         found = try_cover_in_dir(parent) ||
-                try_cover_in_dir(parent / L"Artwork") ||
-                try_cover_in_dir(parent / L"Scans") ||
-                try_cover_in_dir(parent / L"Covers");
+                try_cover_in_dir(parent / "Artwork") ||
+                try_cover_in_dir(parent / "Scans") ||
+                try_cover_in_dir(parent / "Covers");
 
         // Si es DSD/ISO/álbum sin portada en su carpeta, buscar en carpetas hermanas del directorio padre (ej. carpeta del SACD ISO)
         if (!found && parent.has_parent_path()) {
             fs::path grand = parent.parent_path();
             std::string album_l = to_lower(tr.album);
-            std::string folder_l = to_lower(wide_to_utf8(parent.filename().wstring()));
+            std::string folder_l = to_lower(hifi_path_to_utf8(parent.filename()));
             std::string artist_l = to_lower(tr.artist);
             if (artist_l == "unknown artist") artist_l.clear();
 
@@ -1388,18 +1419,18 @@ bool LibraryManager::get_artwork_bytes(const std::string& track_id, std::vector<
             std::error_code ec;
             for (const auto& entry : fs::directory_iterator(grand, fs::directory_options::skip_permission_denied, ec)) {
                 if (!entry.is_directory(ec) || entry.path() == parent) continue;
-                std::string sib_l = to_lower(wide_to_utf8(entry.path().filename().wstring()));
+                std::string sib_l = to_lower(hifi_path_to_utf8(entry.path().filename()));
                 int sc = 0;
                 if (album_l.size() >= 4 && sib_l.find(album_l) != std::string::npos) sc += 3;
                 if (folder_l.size() >= 4 && sib_l.find(folder_l) != std::string::npos) sc += 3;
                 if (sc > 0 && artist_l.size() >= 3 && sib_l.find(artist_l) != std::string::npos) sc += 4;
                 if (sc > best_score) {
-                    if (fs::is_regular_file(entry.path() / L"folder.jpg", ec) ||
-                        fs::is_regular_file(entry.path() / L"cover.jpg", ec) ||
-                        fs::is_regular_file(entry.path() / L"Cover.jpg", ec) ||
-                        fs::is_regular_file(entry.path() / L"front.jpg", ec) ||
-                        fs::is_regular_file(entry.path() / L"thumb.jpg", ec) ||
-                        fs::is_directory(entry.path() / L"Artwork", ec)) {
+                    if (fs::is_regular_file(entry.path() / "folder.jpg", ec) ||
+                        fs::is_regular_file(entry.path() / "cover.jpg", ec) ||
+                        fs::is_regular_file(entry.path() / "Cover.jpg", ec) ||
+                        fs::is_regular_file(entry.path() / "front.jpg", ec) ||
+                        fs::is_regular_file(entry.path() / "thumb.jpg", ec) ||
+                        fs::is_directory(entry.path() / "Artwork", ec)) {
                         best_score = sc;
                         best_dir = entry.path();
                     }
@@ -1407,8 +1438,8 @@ bool LibraryManager::get_artwork_bytes(const std::string& track_id, std::vector<
             }
             if (!best_dir.empty()) {
                 found = try_cover_in_dir(best_dir) ||
-                        try_cover_in_dir(best_dir / L"Artwork") ||
-                        try_cover_in_dir(best_dir / L"Scans");
+                        try_cover_in_dir(best_dir / "Artwork") ||
+                        try_cover_in_dir(best_dir / "Scans");
             }
         }
     }
@@ -1433,7 +1464,7 @@ bool LibraryManager::get_artwork_bytes(const std::string& track_id, std::vector<
 void LibraryManager::save_cache_locked() {
     json arr = json::array();
     for (const auto& t : tracks_) arr.push_back(t.to_json());
-    std::ofstream f(fs::path(utf8_to_wide(cache_path_)));
+    std::ofstream f(hifi_fs_path(cache_path_));
     if (f.is_open()) f << arr.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
@@ -1449,7 +1480,7 @@ void LibraryManager::save_collections_locked() {
         {"recent", recent_ids_},
         {"playStats", stats}
     };
-    std::ofstream f(fs::path(utf8_to_wide(collections_path_)));
+    std::ofstream f(hifi_fs_path(collections_path_));
     if (f.is_open()) f << o.dump(2, ' ', false, json::error_handler_t::replace);
 }
 

@@ -2,9 +2,10 @@
 
 # KAIRO Player
 
-**Native Bit-Perfect Audiophile Music Player for Windows & Android**
+**Native Bit-Perfect Audiophile Music Player for Windows, Linux & Android**
 
-[![Platform: Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6?style=for-the-badge&logo=windows&logoColor=white)](windows/README.md)
+[![Platform: Windows](https://img.shields.io/badge/Windows-x64%20%7C%20ARM64-0078D6?style=for-the-badge&logo=windows&logoColor=white)](windows/README.md)
+[![Platform: Linux](https://img.shields.io/badge/Linux-x64%20%7C%20ARM64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](#linux-x64--arm64)
 [![Platform: Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](android/README.md)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=for-the-badge&logo=cplusplus&logoColor=white)](#architecture)
 [![Kotlin & Compose](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](android/README.md)
@@ -18,31 +19,35 @@
 
 ## Overview
 
-**KAIRO Player** is a cross-platform, native **Bit-Perfect** music player designed for external USB DACs, Hi-Res lossless libraries, and DSD / SACD collections. It combines a custom **C++20** audio engine with modern interfaces on **Windows** (Win32 + WebView2) and **Android** (Kotlin + Jetpack Compose), connected over LAN via **KAIRO Connect**.
+**KAIRO Player** is a cross-platform, native **Bit-Perfect** music player designed for external USB DACs, Hi-Res lossless libraries, and DSD / SACD collections. It combines a custom **C++20** audio engine with modern interfaces on **Windows** (Win32 + WebView2, x64 & ARM64), **Linux** (GTK3 + WebKit2GTK / ALSA, x64 & ARM64, plus `--headless` mode), and **Android** (Kotlin + Jetpack Compose), connected over LAN via **KAIRO Connect**.
 
 > *Why "KAIRO"?* From Ancient Greek ***Kairós*** (*καιρός*, "the exact, supreme moment in time") and Japanese ***Kairo*** (*回路*, "circuit") — reflecting precision clock timing, jitter-free Bit-Perfect hardware paths, and pure focus on the music.
 
 ## Features
 
-| Feature | Windows (`windows/`) | Android (`android/`) |
-| :--- | :---: | :---: |
-| **Bit-Perfect Output** | WASAPI Exclusive & ASIO Native | Direct USB OTG UAC2 Isochronous |
-| **DSD & SACD `.iso`** | `.dsf`, `.dff`, SACD ISO (auto-split tracks) | `.dsf`, `.dff`, SACD ISO (auto-split tracks) |
-| **Native DSD / DoP** | Native DSD, DoP & DSD-to-PCM fallback | Native DSD, DoP v1.1 & DSD-to-PCM fallback |
-| **Hi-Res Lossless** | FLAC, WAV, MP3, AAC, OGG + Gapless | FLAC, WAV, MP3, AAC, OGG |
-| **Parametric EQ & AutoEQ** | 10-band 64-bit EQ + AutoEQ DB + ReplayGain | 10-band 64-bit EQ (USB) + DynamicsProcessing |
-| **Synced Lyrics** | LRCLIB + word-level timing + sync offset | LRCLIB + word-level timing + manual search |
-| **Real-Time Waveform** | Live audio waveform overlay | Live waveform (USB DAC, DSD & System Visualizer) |
-| **KAIRO Connect (LAN)** | Remote control & saved devices | Remote control & saved devices |
-| **Compact / Adaptive UI** | Always-on-top Mini-Player (`Ctrl+M`) | Tablet `NavigationRail` & Split *Now Playing* |
-| **Car & Ecosystem** | Windows SMTC, Discord RPC, Last.fm | **Android Auto**, Lock Screen & Home Widget |
-| **Languages** | English, Spanish, Portuguese, French | English, Spanish, Portuguese, French |
+| Feature | Windows (`windows/`) | Linux (`linux/`) | Android (`android/`) |
+| :--- | :---: | :---: | :---: |
+| **Bit-Perfect Output** | WASAPI Exclusive & ASIO Native | ALSA Direct `hw:` Exclusive & Shared | Direct USB OTG UAC2 Isochronous |
+| **DSD & SACD `.iso`** | `.dsf`, `.dff`, SACD ISO (auto-split tracks) | `.dsf`, `.dff`, SACD ISO (auto-split tracks) | `.dsf`, `.dff`, SACD ISO (auto-split tracks) |
+| **Native DSD / DoP** | Native DSD, DoP & DSD-to-PCM fallback | DoP & DSD-to-PCM fallback | Native DSD, DoP v1.1 & DSD-to-PCM fallback |
+| **Hi-Res Lossless** | FLAC, WAV, MP3, AAC, OGG + Gapless | FLAC, WAV, MP3, AAC, OGG (FFmpeg) + Gapless | FLAC, WAV, MP3, AAC, OGG |
+| **Parametric EQ & AutoEQ** | 10-band 64-bit EQ + AutoEQ DB + ReplayGain | 10-band 64-bit EQ + AutoEQ DB + ReplayGain | 10-band 64-bit EQ (USB) + DynamicsProcessing |
+| **Synced Lyrics** | LRCLIB + word-level timing + sync offset | LRCLIB + word-level timing + sync offset | LRCLIB + word-level timing + manual search |
+| **Real-Time Waveform** | Live audio waveform overlay | Live audio waveform overlay | Live waveform (USB DAC, DSD & System Visualizer) |
+| **KAIRO Connect (LAN)** | Remote control & saved devices | Remote control & saved devices | Remote control & saved devices |
+| **Compact / Adaptive UI** | Always-on-top Mini-Player (`Ctrl+M`) | Mini-Player + `--headless` mode (Raspberry Pi / Server) | Tablet `NavigationRail` & Split *Now Playing* |
+| **Car & Ecosystem** | Windows SMTC, Discord RPC, Last.fm | Discord RPC, Last.fm | **Android Auto**, Lock Screen & Home Widget |
+| **Languages** | English, Spanish, Portuguese, French | English, Spanish, Portuguese, French | English, Spanish, Portuguese, French |
 
 ## Download
 
 Grab the latest prebuilt binaries from [**GitHub Releases**](https://github.com/VIDRIOR124/KAIRO-Player/releases/latest):
 
-- **Windows (Portable):** `KAIROPlayer-Windows-x64.zip` (unzip and run `KAIROPlayer.exe`)
+- **Windows x64 Installer:** `KAIROPlayer-Setup-x64.exe` (recommended for desktop PCs)
+- **Windows x64 (Portable):** `KAIROPlayer-Windows-x64.zip` (unzip and run `KAIROPlayer.exe`)
+- **Windows ARM64 (Portable):** `KAIROPlayer-Windows-arm64.zip` (Snapdragon X / Windows on ARM)
+- **Linux x64:** `KAIROPlayer-Linux-x64.tar.gz` (extract and run `./KAIROPlayer` or `./install_linux.sh`)
+- **Linux ARM64:** `KAIROPlayer-Linux-arm64.tar.gz` (Raspberry Pi 4/5 64-bit & ARM64 desktops; supports `--headless`)
 - **Android:** `KAIROPlayer-debug.apk` (Android 8.0+ / API 26+)
 
 > **Android Auto note:** When sideloading an APK outside Google Play, enable **Unknown sources** in *Android Auto → Developer settings* on your phone for KAIRO Player to appear on your car display.
@@ -52,6 +57,7 @@ Grab the latest prebuilt binaries from [**GitHub Releases**](https://github.com/
 ```text
 KAIRO-Player/
 ├── android/   # Kotlin + Jetpack Compose UI, Android Auto MediaBrowserService, C++20/JNI UAC2 & DSD engine
+├── linux/     # C++20 GTK3 + WebKit2GTK host, ALSA Bit-Perfect/DoP output, FFmpeg decoder & --headless mode
 ├── windows/   # C++20 Win32 + WebView2 desktop app, WASAPI/ASIO engine, SMTC, Discord RPC, Last.fm
 ├── LICENSE
 └── README.md
@@ -70,7 +76,15 @@ cd android
 Requires Windows 10/11 and MinGW-w64 (`g++` / `gcc` with C++20):
 ```powershell
 cd windows
-powershell -ExecutionPolicy Bypass -File .\build_native_app.ps1
+powershell -ExecutionPolicy Bypass -File .\build_native_app.ps1 -Arch x64
+```
+
+### Linux (x64 & ARM64)
+Requires CMake, Ninja, GTK3, WebKit2GTK 4.1, ALSA, libcurl, and FFmpeg development packages (Ubuntu 24.04 / Debian 12+):
+```bash
+sudo apt-get install -y cmake ninja-build pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libasound2-dev libcurl4-openssl-dev libavformat-dev libavcodec-dev libswresample-dev libavutil-dev
+cmake -S linux -B linux/build -G Ninja
+cmake --build linux/build -j"$(nproc)"
 ```
 
 ## License & Third-Party Notices
