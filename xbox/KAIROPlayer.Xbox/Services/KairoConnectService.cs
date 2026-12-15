@@ -575,67 +575,6 @@ namespace KAIROPlayer.Xbox.Services
             }
         }
 
-        public async Task<bool> SyncCollectionsFromPeerAsync(PeerDevice peer)
-        {
-            if (peer == null) return false;
-            string token = GetTokenForPeer(peer.DeviceId);
-            string url = "http://" + peer.Ip + ":" + peer.Port + "/api/sync/collections";
-
-            try
-            {
-                using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, url))
-                {
-                    if (!string.IsNullOrEmpty(token)) req.Headers.TryAddWithoutValidation("X-HiFi-Token", token);
-                    HttpResponseMessage resp = await _http.SendAsync(req);
-                    if (!resp.IsSuccessStatusCode) return false;
-
-                    string json = await resp.Content.ReadAsStringAsync();
-                    JsonObject obj;
-                    if (!JsonObject.TryParse(json, out obj)) return false;
-
-                    if (obj.ContainsKey("favorites") && obj["favorites"].ValueType == JsonValueType.Array)
-                    {
-                        JsonArray favArr = obj["favorites"].GetArray();
-                        List<string> ids = new List<string>();
-                        for (int i = 0; i < favArr.Count; i++)
-                        {
-                            if (favArr[i].ValueType == JsonValueType.String) ids.Add(favArr[i].GetString());
-                        }
-                        _library.MergeFavorites(ids);
-                    }
-
-                    if (obj.ContainsKey("playlists") && obj["playlists"].ValueType == JsonValueType.Array)
-                    {
-                        JsonArray plArr = obj["playlists"].GetArray();
-                        List<PlaylistEntry> pls = new List<PlaylistEntry>();
-                        for (int i = 0; i < plArr.Count; i++)
-                        {
-                            if (plArr[i].ValueType != JsonValueType.Object) continue;
-                            JsonObject po = plArr[i].GetObject();
-                            PlaylistEntry pl = new PlaylistEntry();
-                            pl.Id = GetStr(po, "id", Guid.NewGuid().ToString("N"));
-                            pl.Name = GetStr(po, "name", "Playlist");
-                            if (po.ContainsKey("trackIds") && po["trackIds"].ValueType == JsonValueType.Array)
-                            {
-                                JsonArray tids = po["trackIds"].GetArray();
-                                for (int j = 0; j < tids.Count; j++)
-                                {
-                                    if (tids[j].ValueType == JsonValueType.String) pl.TrackIds.Add(tids[j].GetString());
-                                }
-                            }
-                            pls.Add(pl);
-                        }
-                        _library.MergePlaylists(pls);
-                    }
-                    return true;
-                }
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
         public async Task<bool> SendRemoteEqAsync(PeerDevice peer, bool enabled, double preampDb, double[] gains, string presetName)
         {
             if (peer == null) return false;
