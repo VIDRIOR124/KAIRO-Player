@@ -45,7 +45,8 @@ Grab the latest prebuilt binaries from [**GitHub Releases**](https://github.com/
 
 - **Windows x64 Installer:** `KAIROPlayer-Setup-x64.exe` (recommended for desktop PCs)
 - **Windows x64 (Portable):** `KAIROPlayer-Windows-x64.zip` (unzip and run `KAIROPlayer.exe`)
-- **Windows ARM64 (Portable):** `KAIROPlayer-Windows-arm64.zip` (Snapdragon X / Windows on ARM)
+- **Windows ARM64 Installer:** `KAIROPlayer-Setup-arm64.exe` (recommended for Snapdragon X / Windows on ARM)
+- **Windows ARM64 (Portable):** `KAIROPlayer-Windows-arm64.zip` (unzip and run `KAIROPlayer.exe`)
 - **Linux x64:** `KAIROPlayer-Linux-x64.tar.gz` (extract and run `./KAIROPlayer` or `./install_linux.sh`)
 - **Linux ARM64:** `KAIROPlayer-Linux-arm64.tar.gz` (Raspberry Pi 4/5 64-bit & ARM64 desktops; supports `--headless`)
 - **Android:** `KAIROPlayer-debug.apk` (Android 8.0+ / API 26+)
