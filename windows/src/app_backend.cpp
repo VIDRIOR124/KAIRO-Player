@@ -17,9 +17,11 @@
 #else
 #include <arpa/inet.h>
 #include <curl/curl.h>
+#include <cerrno>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -343,11 +345,19 @@ void AppBackend::stop() {
     discord_rpc_.stop();
     engine_.stop();
     if (listen_sock_ != static_cast<uintptr_t>(~0ULL)) {
-        closesocket(static_cast<SOCKET>(listen_sock_));
+        SOCKET ls = static_cast<SOCKET>(listen_sock_);
+#ifndef _WIN32
+        ::shutdown(ls, SHUT_RDWR);
+#endif
+        closesocket(ls);
         listen_sock_ = static_cast<uintptr_t>(~0ULL);
     }
     if (udp_sock_ != static_cast<uintptr_t>(~0ULL)) {
-        closesocket(static_cast<SOCKET>(udp_sock_));
+        SOCKET us = static_cast<SOCKET>(udp_sock_);
+#ifndef _WIN32
+        ::shutdown(us, SHUT_RDWR);
+#endif
+        closesocket(us);
         udp_sock_ = static_cast<uintptr_t>(~0ULL);
     }
     if (http_thread_.joinable()) http_thread_.join();
@@ -2421,7 +2431,9 @@ void AppBackend::udp_broadcaster_loop() {
                 else ++it;
             }
         }
-        hifi_sleep_ms(2000);
+        for (int s_i = 0; s_i < 10 && running_.load(std::memory_order_acquire); ++s_i) {
+            hifi_sleep_ms(200);
+        }
     }
     closesocket(s);
 }
@@ -2445,6 +2457,16 @@ void AppBackend::udp_listener_loop() {
 
     char buf[4096];
     while (running_.load(std::memory_order_acquire)) {
+#ifndef _WIN32
+        struct pollfd pfd{s, POLLIN, 0};
+        int pr = ::poll(&pfd, 1, 250);
+        if (pr == 0) continue;
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (pfd.revents & (POLLERR | POLLNVAL)) break;
+#endif
         sockaddr_in from{};
         socklen_t fromlen = sizeof(from);
         int n = recvfrom(s, buf, sizeof(buf) - 1, 0, reinterpret_cast<sockaddr*>(&from), &fromlen);
@@ -2478,6 +2500,16 @@ void AppBackend::udp_listener_loop() {
 void AppBackend::http_server_loop() {
     SOCKET ls = static_cast<SOCKET>(listen_sock_);
     while (running_.load(std::memory_order_acquire)) {
+#ifndef _WIN32
+        struct pollfd pfd{ls, POLLIN, 0};
+        int pr = ::poll(&pfd, 1, 250);
+        if (pr == 0) continue;
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (pfd.revents & (POLLERR | POLLNVAL)) break;
+#endif
         SOCKET c = accept(ls, nullptr, nullptr);
         if (c == INVALID_SOCKET) break;
         std::thread(&AppBackend::handle_client_socket, this, static_cast<uintptr_t>(c)).detach();
