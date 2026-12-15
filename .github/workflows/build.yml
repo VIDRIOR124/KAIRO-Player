@@ -293,18 +293,15 @@ jobs:
           Write-Host "Detected UAP SDK: $sdkVer"
 
           $projDir = "xbox\KAIROPlayer.Xbox"
-          $pfxPath = Join-Path $projDir "KAIROPlayer.Xbox_TemporaryKey.pfx"
           $cerPath = Join-Path $projDir "KAIROPlayer.Xbox_DevCert.cer"
 
           $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=VIDRIOR124" -KeyUsage DigitalSignature -FriendlyName "KAIRO Player Xbox Dev" -CertStoreLocation "Cert:\CurrentUser\My" -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
-          $pwd = ConvertTo-SecureString -String "kairo-dev-cert" -Force -AsPlainText
-          Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $pwd | Out-Null
           Export-Certificate -Cert $cert -FilePath $cerPath | Out-Null
 
           msbuild xbox\KAIROPlayer.Xbox.sln /t:Restore /p:Configuration=Release /p:Platform=x64 /p:TargetPlatformVersion=$sdkVer
           if ($LASTEXITCODE -ne 0) { throw "MSBuild Restore failed" }
 
-          msbuild xbox\KAIROPlayer.Xbox.sln /p:Configuration=Release /p:Platform=x64 /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly /p:GenerateAppxPackageOnBuild=true /p:AppxPackageSigningEnabled=true /p:PackageCertificateKeyFile=KAIROPlayer.Xbox_TemporaryKey.pfx /p:TargetPlatformVersion=$sdkVer
+          msbuild xbox\KAIROPlayer.Xbox.sln /p:Configuration=Release /p:Platform=x64 /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly /p:GenerateAppxPackageOnBuild=true /p:AppxPackageSigningEnabled=true /p:PackageCertificateThumbprint=$($cert.Thumbprint) /p:TargetPlatformVersion=$sdkVer
           if ($LASTEXITCODE -ne 0) { throw "MSBuild Build failed" }
 
       - name: Stage and Package KAIROPlayer-Xbox-x64.zip

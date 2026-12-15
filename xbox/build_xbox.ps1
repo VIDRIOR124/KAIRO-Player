@@ -35,18 +35,19 @@ if (Test-Path $uapDir) {
 }
 Write-Host "Using MSBuild: $msbuild (UAP SDK: $sdkVer)"
 
-if (-not (Test-Path $PfxPath)) {
+if (Test-Path $PfxPath) { Remove-Item -Force $PfxPath }
+
+$cert = Get-ChildItem "Cert:\CurrentUser\My" -CodeSigningCert | Where-Object { $_.Subject -eq "CN=VIDRIOR124" } | Sort-Object NotAfter -Descending | Select-Object -First 1
+if (-not $cert) {
     Write-Host "Generating self-signed Dev Mode certificate (CN=VIDRIOR124)..."
     $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=VIDRIOR124" -KeyUsage DigitalSignature -FriendlyName "KAIRO Player Xbox Dev" -CertStoreLocation "Cert:\CurrentUser\My" -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
-    $pwd = ConvertTo-SecureString -String "kairo-dev-cert" -Force -AsPlainText
-    Export-PfxCertificate -Cert $cert -FilePath $PfxPath -Password $pwd | Out-Null
-    Export-Certificate -Cert $cert -FilePath $CerPath | Out-Null
 }
+Export-Certificate -Cert $cert -FilePath $CerPath | Out-Null
 
 & $msbuild $SlnPath /t:Restore /p:Configuration=$Configuration /p:Platform=x64 /p:TargetPlatformVersion=$sdkVer
 if ($LASTEXITCODE -ne 0) { throw "MSBuild Restore failed" }
 
-& $msbuild $SlnPath /p:Configuration=$Configuration /p:Platform=x64 /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly /p:GenerateAppxPackageOnBuild=true /p:AppxPackageSigningEnabled=true /p:PackageCertificateKeyFile=KAIROPlayer.Xbox_TemporaryKey.pfx /p:TargetPlatformVersion=$sdkVer
+& $msbuild $SlnPath /p:Configuration=$Configuration /p:Platform=x64 /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly /p:GenerateAppxPackageOnBuild=true /p:AppxPackageSigningEnabled=true /p:PackageCertificateThumbprint=$($cert.Thumbprint) /p:TargetPlatformVersion=$sdkVer
 if ($LASTEXITCODE -ne 0) { throw "MSBuild Package failed" }
 
 Write-Host "Xbox package generated under: $ProjDir\AppPackages"
