@@ -84,7 +84,7 @@ namespace KAIROPlayer.Xbox.Services
                         JsonArray arr;
                         if (JsonArray.TryParse(sJson, out arr) && arr.Count > 0)
                         {
-                            for (uint i = 0; i < arr.Count; i++)
+                            for (int i = 0; i < arr.Count; i++)
                             {
                                 JsonObject item = arr[i].GetObject();
                                 LyricsResult candidate = ParseLrcLibObject(item);

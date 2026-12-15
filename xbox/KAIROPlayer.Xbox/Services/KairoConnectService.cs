@@ -430,7 +430,7 @@ namespace KAIROPlayer.Xbox.Services
                     JsonArray arr;
                     if (!JsonArray.TryParse(json, out arr)) return list;
 
-                    for (uint i = 0; i < arr.Count; i++)
+                    for (int i = 0; i < arr.Count; i++)
                     {
                         JsonObject o = arr[i].GetObject();
                         TrackItem t = new TrackItem();
@@ -511,11 +511,11 @@ namespace KAIROPlayer.Xbox.Services
                     if (obj.ContainsKey("queue") && obj["queue"].ValueType == JsonValueType.Array)
                     {
                         JsonArray qArr = obj["queue"].GetArray();
-                        for (uint i = 0; i < qArr.Count; i++)
+                        for (int i = 0; i < qArr.Count; i++)
                         {
                             JsonObject qo = qArr[i].GetObject();
                             QueueEntry qe = new QueueEntry();
-                            qe.Index = GetInt(qo, "index", (int)i);
+                            qe.Index = GetInt(qo, "index", i);
                             qe.TrackId = GetStr(qo, "trackId");
                             qe.Title = GetStr(qo, "title");
                             qe.Artist = GetStr(qo, "artist");
@@ -531,7 +531,7 @@ namespace KAIROPlayer.Xbox.Services
                     if (obj.ContainsKey("lyrics") && obj["lyrics"].ValueType == JsonValueType.Array)
                     {
                         JsonArray lArr = obj["lyrics"].GetArray();
-                        for (uint i = 0; i < lArr.Count; i++)
+                        for (int i = 0; i < lArr.Count; i++)
                         {
                             JsonObject lo = lArr[i].GetObject();
                             LyricLine ll = new LyricLine();
