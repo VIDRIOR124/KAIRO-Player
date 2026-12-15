@@ -152,6 +152,143 @@ namespace KAIROPlayer.Xbox.Services
             return string.Empty;
         }
 
+        public HashSet<string> LoadFavorites()
+        {
+            HashSet<string> set = new HashSet<string>();
+            object val;
+            if (ApplicationData.Current.LocalSettings.Values.TryGetValue("FavoritesJson", out val) && val is string)
+            {
+                JsonArray arr;
+                if (JsonArray.TryParse((string)val, out arr))
+                {
+                    for (int i = 0; i < arr.Count; i++)
+                    {
+                        if (arr[i].ValueType == JsonValueType.String)
+                        {
+                            set.Add(arr[i].GetString());
+                        }
+                    }
+                }
+            }
+            return set;
+        }
+
+        public void SaveFavorites(HashSet<string> favs)
+        {
+            JsonArray arr = new JsonArray();
+            if (favs != null)
+            {
+                foreach (string id in favs)
+                {
+                    if (!string.IsNullOrEmpty(id)) arr.Add(JsonValue.CreateStringValue(id));
+                }
+            }
+            ApplicationData.Current.LocalSettings.Values["FavoritesJson"] = arr.Stringify();
+        }
+
+        public bool IsFavorite(string trackId)
+        {
+            if (string.IsNullOrEmpty(trackId)) return false;
+            return LoadFavorites().Contains(trackId);
+        }
+
+        public bool ToggleFavorite(string trackId)
+        {
+            if (string.IsNullOrEmpty(trackId)) return false;
+            HashSet<string> favs = LoadFavorites();
+            bool added;
+            if (favs.Contains(trackId))
+            {
+                favs.Remove(trackId);
+                added = false;
+            }
+            else
+            {
+                favs.Add(trackId);
+                added = true;
+            }
+            SaveFavorites(favs);
+            return added;
+        }
+
+        public void MergeFavorites(IEnumerable<string> remoteIds)
+        {
+            if (remoteIds == null) return;
+            HashSet<string> favs = LoadFavorites();
+            foreach (string id in remoteIds)
+            {
+                if (!string.IsNullOrEmpty(id)) favs.Add(id);
+            }
+            SaveFavorites(favs);
+        }
+
+        public List<PlaylistEntry> LoadPlaylists()
+        {
+            List<PlaylistEntry> list = new List<PlaylistEntry>();
+            object val;
+            if (ApplicationData.Current.LocalSettings.Values.TryGetValue("PlaylistsJson", out val) && val is string)
+            {
+                JsonArray arr;
+                if (JsonArray.TryParse((string)val, out arr))
+                {
+                    for (int i = 0; i < arr.Count; i++)
+                    {
+                        if (arr[i].ValueType != JsonValueType.Object) continue;
+                        JsonObject o = arr[i].GetObject();
+                        PlaylistEntry pl = new PlaylistEntry();
+                        pl.Id = o.ContainsKey("id") && o["id"].ValueType == JsonValueType.String ? o["id"].GetString() : Guid.NewGuid().ToString("N");
+                        pl.Name = o.ContainsKey("name") && o["name"].ValueType == JsonValueType.String ? o["name"].GetString() : "Playlist";
+                        if (o.ContainsKey("trackIds") && o["trackIds"].ValueType == JsonValueType.Array)
+                        {
+                            JsonArray tids = o["trackIds"].GetArray();
+                            for (int j = 0; j < tids.Count; j++)
+                            {
+                                if (tids[j].ValueType == JsonValueType.String) pl.TrackIds.Add(tids[j].GetString());
+                            }
+                        }
+                        list.Add(pl);
+                    }
+                }
+            }
+            return list;
+        }
+
+        public void SavePlaylists(List<PlaylistEntry> playlists)
+        {
+            JsonArray arr = new JsonArray();
+            if (playlists != null)
+            {
+                for (int i = 0; i < playlists.Count; i++)
+                {
+                    PlaylistEntry pl = playlists[i];
+                    JsonObject o = new JsonObject();
+                    o["id"] = JsonValue.CreateStringValue(pl.Id ?? "");
+                    o["name"] = JsonValue.CreateStringValue(pl.Name ?? "Playlist");
+                    JsonArray tids = new JsonArray();
+                    for (int j = 0; j < pl.TrackIds.Count; j++)
+                    {
+                        tids.Add(JsonValue.CreateStringValue(pl.TrackIds[j]));
+                    }
+                    o["trackIds"] = tids;
+                    arr.Add(o);
+                }
+            }
+            ApplicationData.Current.LocalSettings.Values["PlaylistsJson"] = arr.Stringify();
+        }
+
+        public void MergePlaylists(List<PlaylistEntry> remote)
+        {
+            if (remote == null || remote.Count == 0) return;
+            List<PlaylistEntry> existing = LoadPlaylists();
+            Dictionary<string, PlaylistEntry> byId = new Dictionary<string, PlaylistEntry>();
+            for (int i = 0; i < existing.Count; i++) byId[existing[i].Id] = existing[i];
+            for (int i = 0; i < remote.Count; i++)
+            {
+                byId[remote[i].Id] = remote[i];
+            }
+            SavePlaylists(new List<PlaylistEntry>(byId.Values));
+        }
+
         public List<TrackItem> GetLocalTracksSnapshot()
         {
             lock (_lock)

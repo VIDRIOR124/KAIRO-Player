@@ -25,6 +25,7 @@ namespace KAIROPlayer.Xbox
                 {
                     this.RequiresPointerMode = ApplicationRequiresPointerMode.WhenRequested;
                     this.FocusVisualKind = FocusVisualKind.Reveal;
+                    ApplicationViewScaling.TrySetDisableLayoutScaling(true);
                 }
             }
             catch

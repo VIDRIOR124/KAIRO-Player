@@ -6,174 +6,392 @@
     Background="{StaticResource KairoBgChrome}"
     XYFocusKeyboardNavigation="Enabled">
 
-    <Grid x:Name="RootGrid" Padding="18,14,18,14" Background="{StaticResource KairoBgChrome}">
+    <Grid x:Name="RootGrid" Padding="14,8,14,8" Background="{StaticResource KairoBgChrome}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- ── TOP SIGNAL PATH BAR ───────────────────────────────────────── -->
-        <Border Grid.Row="0" Background="{StaticResource KairoBgSidebar}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="12" Padding="16,10" Margin="0,0,0,12">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
-                    <Border Background="{StaticResource KairoAccentSoft}" BorderBrush="{StaticResource KairoAccent}" BorderThickness="1" CornerRadius="8" Padding="8,4">
-                        <TextBlock Text="KAIRO" FontSize="14" FontWeight="Bold" Foreground="{StaticResource KairoAccent}" />
-                    </Border>
-                    <TextBlock Text="PLAYER" FontSize="15" FontWeight="Bold" Foreground="{StaticResource KairoText}" VerticalAlignment="Center" />
-                    <Border Background="#22E65C2E" BorderBrush="{StaticResource KairoAccent}" BorderThickness="1" CornerRadius="99" Padding="9,2" VerticalAlignment="Center">
-                        <TextBlock Text="XBOX DEV" FontSize="11" FontWeight="Bold" Foreground="{StaticResource KairoAccent}" FontFamily="Consolas" />
-                    </Border>
-                </StackPanel>
-
-                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
-                    <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="8" Padding="10,4">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock Text="SRC" FontSize="10" Foreground="{StaticResource KairoTextMuted}" FontFamily="Consolas" VerticalAlignment="Center" />
-                            <TextBlock x:Name="TxtSrcBadge" Text="IDLE" FontSize="12" FontWeight="Bold" Foreground="{StaticResource KairoText}" FontFamily="Consolas" />
-                        </StackPanel>
-                    </Border>
-                    <TextBlock Text="›" Foreground="{StaticResource KairoTextMuted}" VerticalAlignment="Center" />
-                    <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="8" Padding="10,4">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock Text="DSP" FontSize="10" Foreground="{StaticResource KairoTextMuted}" FontFamily="Consolas" VerticalAlignment="Center" />
-                            <TextBlock x:Name="TxtDspBadge" Text="DIRECT" FontSize="12" FontWeight="Bold" Foreground="{StaticResource KairoText}" FontFamily="Consolas" />
-                        </StackPanel>
-                    </Border>
-                    <TextBlock Text="›" Foreground="{StaticResource KairoTextMuted}" VerticalAlignment="Center" />
-                    <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="8" Padding="10,4">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock Text="OUT" FontSize="10" Foreground="{StaticResource KairoTextMuted}" FontFamily="Consolas" VerticalAlignment="Center" />
-                            <TextBlock x:Name="TxtOutBadge" Text="XBOX" FontSize="12" FontWeight="Bold" Foreground="{StaticResource KairoGreen}" FontFamily="Consolas" />
-                        </StackPanel>
-                    </Border>
-                    <TextBlock Text="›" Foreground="{StaticResource KairoTextMuted}" VerticalAlignment="Center" />
-                    <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="8" Padding="10,4">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock Text="DAC" FontSize="10" Foreground="{StaticResource KairoTextMuted}" FontFamily="Consolas" VerticalAlignment="Center" />
-                            <TextBlock x:Name="TxtDacBadge" Text="Xbox Console Audio" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource KairoText}" MaxWidth="220" TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
-                    <TextBlock x:Name="TxtXboxEndpoint" Text="IP: ... • PIN: ..." FontSize="12" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" VerticalAlignment="Center" />
-                    <Border x:Name="StatusBadgeBorder" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="8" Padding="10,4">
-                        <TextBlock x:Name="TxtStatusBadge" Text="STANDBY" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" />
-                    </Border>
-                </StackPanel>
-            </Grid>
-        </Border>
-
-        <!-- ── MAIN BODY: NAV RAIL + CONTENT STAGE ────────────────────────── -->
-        <Grid Grid.Row="1">
+        <!-- ── TOP BAR (PC TITLEBAR STYLE) ───────────────────────────────── -->
+        <Grid Grid.Row="0" Height="34" Margin="2,0,2,8">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="228" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- LEFT NAV RAIL -->
-            <Border Grid.Column="0" Background="{StaticResource KairoBgSidebar}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="14" Padding="12" Margin="0,0,12,0">
-                <StackPanel XYFocusKeyboardNavigation="Enabled">
-                    <TextBlock Text="NAVEGACIÓN" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" Margin="10,4,0,8" />
-                    <Button x:Name="NavHomeBtn" Content="Inicio" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Home" />
-                    <Button x:Name="NavSongsBtn" Content="Canciones" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Songs" />
-                    <Button x:Name="NavAlbumsBtn" Content="Álbumes" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Albums" />
-                    <Button x:Name="NavQueueBtn" Content="Cola de Reproducción" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Queue" />
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+                <Border Width="22" Height="22" CornerRadius="6" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1">
+                    <Image Source="ms-appx:///Assets/KairoKnob.png" Stretch="UniformToFill" />
+                </Border>
+                <TextBlock Text="KAIRO Player" FontSize="13" FontWeight="Bold" Foreground="{StaticResource KairoText}" VerticalAlignment="Center" />
+                <Border Background="{StaticResource KairoGreenSoft}" BorderBrush="{StaticResource KairoGreen}" BorderThickness="1" CornerRadius="99" Padding="8,1" VerticalAlignment="Center">
+                    <TextBlock Text="XBOX" FontSize="10" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoGreen}" />
+                </Border>
+            </StackPanel>
 
-                    <TextBlock Text="CONECTIVIDAD Y MEDIOS" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" Margin="10,16,0,8" />
-                    <Button x:Name="NavConnectBtn" Content="KAIRO Connect (LAN)" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Connect" />
-                    <Button x:Name="NavUsbBtn" Content="USB / Biblioteca Local" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Usb" />
-                    <Button x:Name="NavNowPlayingBtn" Content="Now Playing (TV)" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="NowPlaying" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
+                <TextBlock x:Name="TxtXboxEndpoint" Text="IP: ... • PIN: ..." FontSize="12" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" VerticalAlignment="Center" />
+                <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="99" Padding="10,2" VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtTopStatus" Text="STANDBY" FontSize="10.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" />
+                </Border>
+            </StackPanel>
+        </Grid>
 
-                    <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,20,0,0">
-                        <StackPanel Spacing="4">
-                            <TextBlock Text="MODO ACTIVO" FontSize="10" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
-                            <TextBlock x:Name="TxtRailMode" Text="Xbox Local / Stream" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource KairoGreen}" TextWrapping="Wrap" />
-                            <TextBlock x:Name="TxtRailPeer" Text="Sin dispositivo LAN activo" FontSize="11" Foreground="{StaticResource KairoText2}" TextWrapping="Wrap" />
+        <!-- ── 3-COLUMN PC SHELL (SIDEBAR | STAGE + PILL | LYRICS/QUEUE) ── -->
+        <Grid Grid.Row="1" ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="216" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="320" />
+            </Grid.ColumnDefinitions>
+
+            <!-- COL 1: LEFT SIDEBAR -->
+            <Border Grid.Column="0" Background="{StaticResource KairoBgSidebar}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="14" Padding="10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+                        <StackPanel XYFocusKeyboardNavigation="Enabled">
+                            <Button x:Name="NavSearchBtn" Content="Buscar" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Search" />
+                            <Button x:Name="NavHomeBtn" Content="Inicio" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Home" />
+
+                            <TextBlock Text="BIBLIOTECA" FontSize="10.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" Margin="12,12,0,4" />
+                            <Button x:Name="NavRecentBtn" Content="Agregados rec." Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Recent" />
+                            <Button x:Name="NavArtistsBtn" Content="Artistas" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Artists" />
+                            <Button x:Name="NavAlbumsBtn" Content="Álbumes" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Albums" />
+                            <Button x:Name="NavSongsBtn" Content="Canciones" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Songs" />
+                            <Button x:Name="NavGenresBtn" Content="Géneros" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Genres" />
+                            <Button x:Name="NavUsbBtn" Content="Carpetas / USB" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Usb" />
+                            <Button x:Name="NavHiResBtn" Content="DSD / Hi-Res" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="HiRes" />
+
+                            <TextBlock Text="COLECCIONES" FontSize="10.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" Margin="12,12,0,4" />
+                            <Button x:Name="NavFavoritesBtn" Content="Favoritos" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Favorites" />
+                            <Button x:Name="NavPlaylistsBtn" Content="Playlists" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Playlists" />
                         </StackPanel>
-                    </Border>
-                </StackPanel>
+                    </ScrollViewer>
+
+                    <StackPanel Grid.Row="1" XYFocusKeyboardNavigation="Enabled" BorderBrush="{StaticResource KairoBorder}" BorderThickness="0,1,0,0" Padding="0,8,0,0" Margin="0,6,0,0">
+                        <Button x:Name="NavConnectBtn" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="Connect">
+                            <Grid HorizontalAlignment="Stretch">
+                                <TextBlock Text="Dispositivos" VerticalAlignment="Center" />
+                                <Ellipse x:Name="ConnectStatusDot" Width="7" Height="7" Fill="{StaticResource KairoGreen}" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed" />
+                            </Grid>
+                        </Button>
+                        <Button x:Name="NavDacEqBtn" Style="{StaticResource KairoNavButtonStyle}" Click="OnNavClicked" Tag="DacEq">
+                            <Grid HorizontalAlignment="Stretch">
+                                <TextBlock Text="DAC &amp; EQ" VerticalAlignment="Center" />
+                                <Ellipse x:Name="DacStatusDot" Width="7" Height="7" Fill="{StaticResource KairoAccent}" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed" />
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+                </Grid>
             </Border>
 
-            <!-- RIGHT CONTENT STAGE -->
-            <Border Grid.Column="1" Background="{StaticResource KairoBgStage}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="14" Padding="20">
+            <!-- COL 2: CENTER STAGE + SIGNAL PATH STRIP + FLOATING PILL -->
+            <Border Grid.Column="1" Background="{StaticResource KairoBgStage}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="14" Padding="18,12,18,0">
                 <Grid>
-                    <!-- 1. HOME PANEL -->
-                    <ScrollViewer x:Name="PanelHome" Visibility="Visible" VerticalScrollBarVisibility="Auto">
-                        <StackPanel Spacing="18">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="Inicio" FontSize="32" FontWeight="Bold" Foreground="{StaticResource KairoText}" />
-                                    <TextBlock x:Name="TxtHomeSubtitle" Text="Audio Hi-Fi en Xbox • Conecta tu PC/Android o reproduce desde USB" FontSize="14" Foreground="{StaticResource KairoText2}" Margin="0,4,0,0" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                    <Button x:Name="BtnHomeShufflePlay" Content="▶ Aleatorio Hi-Fi" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnHomeShufflePlayClicked" />
-                                    <Button x:Name="BtnHomeOpenConnect" Content="Conectar PC / Android" Style="{StaticResource KairoActionButtonStyle}" Click="OnGoConnectClicked" />
-                                    <Button x:Name="BtnHomeScanUsb" Content="Escanear USB" Style="{StaticResource KairoActionButtonStyle}" Click="OnScanUsbClicked" />
-                                </StackPanel>
-                            </Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
 
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Border Grid.Column="0" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="12" Padding="16">
-                                    <StackPanel>
-                                        <TextBlock Text="PISTAS CARGADAS" FontSize="11" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
-                                        <TextBlock x:Name="TxtStatTracks" Text="0" FontSize="28" FontWeight="Bold" Foreground="{StaticResource KairoText}" Margin="0,4,0,0" />
-                                    </StackPanel>
-                                </Border>
-                                <Border Grid.Column="1" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="12" Padding="16">
-                                    <StackPanel>
-                                        <TextBlock Text="HI-RES 24-BIT+" FontSize="11" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
-                                        <TextBlock x:Name="TxtStatHiRes" Text="0" FontSize="28" FontWeight="Bold" Foreground="{StaticResource KairoGreen}" Margin="0,4,0,0" />
-                                    </StackPanel>
-                                </Border>
-                                <Border Grid.Column="2" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="12" Padding="16">
-                                    <StackPanel>
-                                        <TextBlock Text="EQUIPOS EN WI-FI" FontSize="11" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
-                                        <TextBlock x:Name="TxtStatPeers" Text="0" FontSize="28" FontWeight="Bold" Foreground="{StaticResource KairoGold}" Margin="0,4,0,0" />
-                                    </StackPanel>
-                                </Border>
-                                <Border Grid.Column="3" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="12" Padding="16">
-                                    <StackPanel>
-                                        <TextBlock Text="SALIDA ACTIVA" FontSize="11" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
-                                        <TextBlock x:Name="TxtStatMode" Text="LOCAL" FontSize="22" FontWeight="Bold" Foreground="{StaticResource KairoAccent}" Margin="0,8,0,0" />
-                                    </StackPanel>
-                                </Border>
-                            </Grid>
+                    <!-- HARDWARE SIGNAL PATH STRIP (CLICKABLE -> DAC & EQ) -->
+                    <Button x:Name="BtnSignalPath" Grid.Row="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                            Background="{StaticResource KairoBgSidebar}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1"
+                            CornerRadius="10" Padding="12,6" Margin="0,0,0,12" Click="OnSignalPathClicked"
+                            FocusVisualPrimaryBrush="{StaticResource KairoAccent}" FocusVisualPrimaryThickness="2">
+                        <Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <Ellipse x:Name="LedSrc" Width="6" Height="6" Fill="{StaticResource KairoTextMuted}" VerticalAlignment="Center" />
+                                    <TextBlock Text="SRC" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="TxtSrcBadge" Text="IDLE" FontSize="11.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoText}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Text="›" Foreground="{StaticResource KairoTextMuted}" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <Ellipse x:Name="LedDsp" Width="6" Height="6" Fill="{StaticResource KairoTextMuted}" VerticalAlignment="Center" />
+                                    <TextBlock Text="DSP" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="TxtDspBadge" Text="BYPASS" FontSize="11.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoText}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Text="›" Foreground="{StaticResource KairoTextMuted}" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <Ellipse x:Name="LedOut" Width="6" Height="6" Fill="{StaticResource KairoGreen}" VerticalAlignment="Center" />
+                                    <TextBlock Text="OUT" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="TxtOutBadge" Text="XBOX" FontSize="11.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoGreen}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Text="›" Foreground="{StaticResource KairoTextMuted}" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <Ellipse x:Name="LedDac" Width="6" Height="6" Fill="{StaticResource KairoAccent}" VerticalAlignment="Center" />
+                                    <TextBlock Text="DAC" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="TxtDacBadge" Text="Xbox Console Audio" FontSize="11.5" FontWeight="SemiBold" FontFamily="Consolas" Foreground="{StaticResource KairoText}" MaxWidth="220" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </StackPanel>
+                            <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="6" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <TextBlock x:Name="TxtStatusBadge" Text="STANDBY" FontSize="10" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" />
+                            </Border>
+                        </Grid>
+                    </Button>
 
-                            <TextBlock Text="ÁLBUMES DISPONIBLES" FontSize="12" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" Margin="0,6,0,0" />
-                            <GridView x:Name="HomeAlbumsGrid" IsItemClickEnabled="True" SelectionMode="None" ItemClick="OnAlbumClicked" ItemContainerStyle="{StaticResource KairoGridItemStyle}">
+                    <!-- CENTER VIEWS -->
+                    <Grid Grid.Row="1">
+                        <!-- 1. HOME -->
+                        <ScrollViewer x:Name="PanelHome" Visibility="Visible" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Spacing="16" Padding="0,0,0,96">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                        <TextBlock Text="Inicio" FontSize="26" FontWeight="Bold" Foreground="{StaticResource KairoText}" VerticalAlignment="Center" />
+                                        <Button x:Name="BtnHomeShufflePlay" Content="▶ Aleatorio Hi-Fi" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnHomeShufflePlayClicked" />
+                                        <Button x:Name="BtnHomeOpenConnect" Content="Dispositivos LAN" Style="{StaticResource KairoActionButtonStyle}" Click="OnGoConnectClicked" />
+                                        <Button x:Name="BtnHomeScanUsb" Content="Escanear USB" Style="{StaticResource KairoActionButtonStyle}" Click="OnScanUsbClicked" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10">
+                                        <StackPanel>
+                                            <TextBlock Text="BIBLIOTECA" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
+                                            <TextBlock x:Name="TxtStatTracks" Text="0" FontSize="24" FontWeight="Bold" Foreground="{StaticResource KairoText}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="1" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10">
+                                        <StackPanel>
+                                            <TextBlock Text="HI-RES 24-BIT+" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
+                                            <TextBlock x:Name="TxtStatHiRes" Text="0" FontSize="24" FontWeight="Bold" Foreground="{StaticResource KairoGreen}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="2" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10">
+                                        <StackPanel>
+                                            <TextBlock Text="EQUIPOS LAN" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
+                                            <TextBlock x:Name="TxtStatPeers" Text="0" FontSize="24" FontWeight="Bold" Foreground="{StaticResource KairoGold}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="3" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10">
+                                        <StackPanel>
+                                            <TextBlock Text="FAVORITOS" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
+                                            <TextBlock x:Name="TxtStatFavs" Text="0" FontSize="24" FontWeight="Bold" Foreground="{StaticResource KairoAccent}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+
+                                <TextBlock Text="REPRODUCIDO Y AGREGADO RECIENTEMENTE" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
+                                <TextBlock x:Name="TxtHomeEmptyHint" Text="Conecta tu PC o Android en Dispositivos, o inserta una USB para ver tus álbumes aquí." FontSize="13.5" Foreground="{StaticResource KairoText2}" Visibility="Collapsed" />
+                                <ItemsControl x:Name="HomeAlbumsItems">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <VariableSizedWrapGrid Orientation="Horizontal" ItemWidth="178" ItemHeight="236" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:BrowseCardItem">
+                                            <Button Style="{StaticResource KairoCardButtonStyle}" Margin="0,0,12,12" Click="OnCardButtonClicked" Tag="{x:Bind}">
+                                                <Border Width="166" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="11" Padding="10">
+                                                    <StackPanel Spacing="6">
+                                                        <Border Height="142" Background="#FF101114" CornerRadius="8">
+                                                            <Grid>
+                                                                <TextBlock Text="♫" FontSize="36" Foreground="{StaticResource KairoTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                <Image Source="{x:Bind ArtworkImage}" Stretch="UniformToFill" />
+                                                            </Grid>
+                                                        </Border>
+                                                        <TextBlock Text="{x:Bind Title}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
+                                                        <Grid>
+                                                            <TextBlock Text="{x:Bind Subtitle}" FontSize="11.5" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" Margin="0,0,34,0" />
+                                                            <Border Background="{StaticResource KairoPurpleSoft}" BorderBrush="{StaticResource KairoPurple}" BorderThickness="1" CornerRadius="4" Padding="5,0" HorizontalAlignment="Right">
+                                                                <TextBlock Text="{x:Bind TierLabel}" FontSize="9.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoPurple}" />
+                                                            </Border>
+                                                        </Grid>
+                                                    </StackPanel>
+                                                </Border>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <TextBlock x:Name="TxtHomeHiResHeader" Text="MASTERS DSD &amp; HI-RES" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" Visibility="Collapsed" />
+                                <ItemsControl x:Name="HomeHiResItems" Visibility="Collapsed">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <VariableSizedWrapGrid Orientation="Horizontal" ItemWidth="178" ItemHeight="236" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:BrowseCardItem">
+                                            <Button Style="{StaticResource KairoCardButtonStyle}" Margin="0,0,12,12" Click="OnCardButtonClicked" Tag="{x:Bind}">
+                                                <Border Width="166" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="11" Padding="10">
+                                                    <StackPanel Spacing="6">
+                                                        <Border Height="142" Background="#FF101114" CornerRadius="8">
+                                                            <Grid>
+                                                                <TextBlock Text="♫" FontSize="36" Foreground="{StaticResource KairoTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                <Image Source="{x:Bind ArtworkImage}" Stretch="UniformToFill" />
+                                                            </Grid>
+                                                        </Border>
+                                                        <TextBlock Text="{x:Bind Title}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
+                                                        <Grid>
+                                                            <TextBlock Text="{x:Bind Subtitle}" FontSize="11.5" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" Margin="0,0,34,0" />
+                                                            <Border Background="{StaticResource KairoGoldSoft}" BorderBrush="{StaticResource KairoGold}" BorderThickness="1" CornerRadius="4" Padding="5,0" HorizontalAlignment="Right">
+                                                                <TextBlock Text="{x:Bind TierLabel}" FontSize="9.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoGold}" />
+                                                            </Border>
+                                                        </Grid>
+                                                    </StackPanel>
+                                                </Border>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 2. SEARCH -->
+                        <Grid x:Name="PanelSearch" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="Buscar en biblioteca" FontSize="24" FontWeight="Bold" Foreground="{StaticResource KairoText}" Margin="0,0,0,10" />
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
+                                <TextBox x:Name="TxtGlobalSearch" Width="400" PlaceholderText="Título, artista, álbum o formato (FLAC, MP3)..." TextChanged="OnGlobalSearchChanged" />
+                                <Button Content="Limpiar" Style="{StaticResource KairoActionButtonStyle}" Click="OnClearGlobalSearchClicked" />
+                            </StackPanel>
+                            <ListView x:Name="SearchListView" Grid.Row="2" Padding="0,0,0,92" IsItemClickEnabled="True" SelectionMode="None" ItemClick="OnTrackClicked" ItemContainerStyle="{StaticResource KairoListItemStyle}">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="models:TrackItem">
+                                        <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="9" Padding="12,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="56" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="{x:Bind Title}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{x:Bind SubtitleText}" FontSize="11.5" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <Border Grid.Column="1" Background="#16FFFFFF" CornerRadius="5" Padding="7,2" Margin="8,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{x:Bind SourceTag}" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" />
+                                                </Border>
+                                                <Border Grid.Column="2" Background="{StaticResource KairoAccentSoft}" BorderBrush="{StaticResource KairoAccent}" BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="4,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{x:Bind QualityBadge}" FontSize="10.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoAccent}" />
+                                                </Border>
+                                                <TextBlock Grid.Column="3" Text="{x:Bind DisplayDuration}" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </Grid>
+
+                        <!-- 3. SONGS / RECENT / HI-RES / FAVORITES / DRILLDOWN -->
+                        <Grid x:Name="PanelSongs" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <StackPanel Grid.Row="0" Spacing="10" Margin="0,0,0,10">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <Button x:Name="BtnDrillBack" Content="← Volver" Style="{StaticResource KairoActionButtonStyle}" Click="OnDrillBackClicked" Visibility="Collapsed" />
+                                    <TextBlock x:Name="TxtSongsHeader" Text="Canciones" FontSize="24" FontWeight="Bold" Foreground="{StaticResource KairoText}" VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <Border x:Name="DrillHeroCard" Visibility="Collapsed" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="12" Padding="14">
+                                    <Grid ColumnSpacing="14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="92" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="92" Height="92" Background="#FF101114" CornerRadius="8">
+                                            <Grid>
+                                                <TextBlock Text="♫" FontSize="32" Foreground="{StaticResource KairoTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                <Image x:Name="DrillHeroArt" Stretch="UniformToFill" />
+                                            </Grid>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                            <TextBlock x:Name="TxtDrillTitle" Text="Álbum" FontSize="20" FontWeight="Bold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock x:Name="TxtDrillSub" Text="Artista" FontSize="13" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <Button Content="▶ Reproducir" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnDrillPlayAllClicked" />
+                                            <Button Content="Aleatorio" Style="{StaticResource KairoActionButtonStyle}" Click="OnDrillShuffleAllClicked" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel x:Name="SongsFilterBar" Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
+                                <TextBox x:Name="TxtSearchSongs" Width="320" PlaceholderText="Filtrar pistas..." TextChanged="OnSearchSongsChanged" />
+                                <Button x:Name="BtnFilterAll" Content="Todas" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnFilterSongsClicked" Tag="ALL" />
+                                <Button x:Name="BtnFilterLan" Content="PC / LAN" Style="{StaticResource KairoActionButtonStyle}" Click="OnFilterSongsClicked" Tag="LAN" />
+                                <Button x:Name="BtnFilterUsb" Content="USB / Local" Style="{StaticResource KairoActionButtonStyle}" Click="OnFilterSongsClicked" Tag="USB" />
+                            </StackPanel>
+
+                            <ListView x:Name="SongsListView" Grid.Row="2" Padding="0,0,0,92" IsItemClickEnabled="True" SelectionMode="None" ItemClick="OnTrackClicked" ItemContainerStyle="{StaticResource KairoListItemStyle}">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="models:TrackItem">
+                                        <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="9" Padding="12,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="56" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="{x:Bind Title}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{x:Bind SubtitleText}" FontSize="11.5" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <Border Grid.Column="1" Background="#16FFFFFF" CornerRadius="5" Padding="7,2" Margin="8,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{x:Bind SourceTag}" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" />
+                                                </Border>
+                                                <Border Grid.Column="2" Background="{StaticResource KairoAccentSoft}" BorderBrush="{StaticResource KairoAccent}" BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="4,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{x:Bind QualityBadge}" FontSize="10.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoAccent}" />
+                                                </Border>
+                                                <TextBlock Grid.Column="3" Text="{x:Bind DisplayDuration}" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </Grid>
+
+                        <!-- 4. CARDS GRID (ALBUMS / ARTISTS / GENRES / PLAYLISTS) -->
+                        <Grid x:Name="PanelCardsGrid" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <TextBlock x:Name="TxtCardsGridTitle" Grid.Row="0" Text="Álbumes" FontSize="24" FontWeight="Bold" Foreground="{StaticResource KairoText}" Margin="0,0,0,12" />
+                            <TextBlock x:Name="TxtCardsGridEmpty" Grid.Row="1" Text="Sin elementos disponibles." FontSize="14" Foreground="{StaticResource KairoText2}" Visibility="Collapsed" />
+                            <GridView x:Name="CardsGridView" Grid.Row="1" Padding="0,0,0,92" IsItemClickEnabled="True" SelectionMode="None" ItemClick="OnCardsGridItemClicked" ItemContainerStyle="{StaticResource KairoGridItemStyle}">
                                 <GridView.ItemTemplate>
-                                    <DataTemplate x:DataType="models:AlbumGroup">
-                                        <Border Width="200" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="12" Padding="12">
-                                            <StackPanel Spacing="8">
-                                                <Border Height="164" Background="#FF101114" CornerRadius="8">
+                                    <DataTemplate x:DataType="models:BrowseCardItem">
+                                        <Border Width="178" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="11" Padding="10">
+                                            <StackPanel Spacing="6">
+                                                <Border Height="152" Background="#FF101114" CornerRadius="8">
                                                     <Grid>
-                                                        <TextBlock Text="♫" FontSize="44" Foreground="{StaticResource KairoTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        <TextBlock Text="♫" FontSize="38" Foreground="{StaticResource KairoTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                         <Image Source="{x:Bind ArtworkImage}" Stretch="UniformToFill" />
                                                     </Grid>
                                                 </Border>
-                                                <TextBlock Text="{x:Bind Title}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{x:Bind Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{x:Bind Subtitle}" FontSize="11.5" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
                                                 <Grid>
-                                                    <TextBlock Text="{x:Bind Artist}" FontSize="12" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" Margin="0,0,40,0" />
-                                                    <Border Background="#2238C976" BorderBrush="{StaticResource KairoGreen}" BorderThickness="1" CornerRadius="6" Padding="6,1" HorizontalAlignment="Right">
-                                                        <TextBlock Text="{x:Bind TierLabel}" FontSize="10" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoGreen}" />
+                                                    <TextBlock Text="{x:Bind CountLabel}" FontSize="10.5" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
+                                                    <Border Background="{StaticResource KairoPurpleSoft}" BorderBrush="{StaticResource KairoPurple}" BorderThickness="1" CornerRadius="4" Padding="5,0" HorizontalAlignment="Right">
+                                                        <TextBlock Text="{x:Bind TierLabel}" FontSize="9.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoPurple}" />
                                                     </Border>
                                                 </Grid>
                                             </StackPanel>
@@ -181,385 +399,436 @@
                                     </DataTemplate>
                                 </GridView.ItemTemplate>
                             </GridView>
-                        </StackPanel>
-                    </ScrollViewer>
+                        </Grid>
 
-                    <!-- 2. SONGS PANEL -->
-                    <Grid x:Name="PanelSongs" Visibility="Collapsed">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Text="Canciones" FontSize="28" FontWeight="Bold" Foreground="{StaticResource KairoText}" Margin="0,0,0,12" />
-                        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,0,0,12">
-                            <TextBox x:Name="TxtSearchSongs" Width="360" PlaceholderText="Buscar título, artista o álbum..." TextChanged="OnSearchSongsChanged" />
-                            <Button x:Name="BtnFilterAll" Content="Todas" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnFilterSongsClicked" Tag="ALL" />
-                            <Button x:Name="BtnFilterLan" Content="PC / LAN" Style="{StaticResource KairoActionButtonStyle}" Click="OnFilterSongsClicked" Tag="LAN" />
-                            <Button x:Name="BtnFilterUsb" Content="USB / Local" Style="{StaticResource KairoActionButtonStyle}" Click="OnFilterSongsClicked" Tag="USB" />
-                        </StackPanel>
-                        <ListView x:Name="SongsListView" Grid.Row="2" IsItemClickEnabled="True" SelectionMode="None" ItemClick="OnTrackClicked" ItemContainerStyle="{StaticResource KairoListItemStyle}">
-                            <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="models:TrackItem">
-                                    <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="72" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" Spacing="2">
-                                                <TextBlock Text="{x:Bind Title}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{x:Bind SubtitleText}" FontSize="12" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-                                            <Border Grid.Column="1" Background="#1AFFFFFF" CornerRadius="6" Padding="8,3" Margin="10,0" VerticalAlignment="Center">
-                                                <TextBlock Text="{x:Bind SourceTag}" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" />
-                                            </Border>
-                                            <Border Grid.Column="2" Background="{StaticResource KairoAccentSoft}" BorderBrush="{StaticResource KairoAccent}" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="6,0" VerticalAlignment="Center">
-                                                <TextBlock Text="{x:Bind QualityBadge}" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoAccent}" />
-                                            </Border>
-                                            <TextBlock Grid.Column="3" Text="{x:Bind DisplayDuration}" FontSize="13" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
-                        </ListView>
-                    </Grid>
+                        <!-- 5. DISPOSITIVOS / KAIRO CONNECT LAN -->
+                        <ScrollViewer x:Name="PanelConnect" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Spacing="12" Padding="0,0,0,96">
+                                <TextBlock Text="Dispositivos y KAIRO Connect" FontSize="24" FontWeight="Bold" Foreground="{StaticResource KairoText}" />
 
-                    <!-- 3. ALBUMS PANEL -->
-                    <Grid x:Name="PanelAlbums" Visibility="Collapsed">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Text="Álbumes" FontSize="28" FontWeight="Bold" Foreground="{StaticResource KairoText}" Margin="0,0,0,14" />
-                        <GridView x:Name="AlbumsGridView" Grid.Row="1" IsItemClickEnabled="True" SelectionMode="None" ItemClick="OnAlbumClicked" ItemContainerStyle="{StaticResource KairoGridItemStyle}">
-                            <GridView.ItemTemplate>
-                                <DataTemplate x:DataType="models:AlbumGroup">
-                                    <Border Width="210" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="12" Padding="12">
-                                        <StackPanel Spacing="8">
-                                            <Border Height="174" Background="#FF101114" CornerRadius="8">
+                                <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="11" Padding="14">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Spacing="3">
+                                            <TextBlock Text="ESTE XBOX EN TU RED LOCAL" FontSize="10" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
+                                            <TextBlock x:Name="TxtConnectXboxInfo" Text="IP: ... • Puerto: 47821 • PIN: ..." FontSize="15" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoGreen}" />
+                                            <TextBlock Text="Conecta tu PC o Android al Xbox para Handoff, o elige un equipo abajo para escuchar en la TV o usarlo de control remoto." FontSize="12" Foreground="{StaticResource KairoText2}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <Button x:Name="BtnRegenPin" Content="Nuevo PIN" Style="{StaticResource KairoActionButtonStyle}" Click="OnRegenPinClicked" />
+                                            <Button x:Name="BtnScanPeers" Content="Buscar" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnScanPeersClicked" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <Border x:Name="ActivePeerBanner" Visibility="Collapsed" Background="{StaticResource KairoGreenSoft}" BorderBrush="{StaticResource KairoGreen}" BorderThickness="1" CornerRadius="11" Padding="14">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock x:Name="TxtActivePeerTitle" Text="Conectado" FontSize="15" FontWeight="Bold" Foreground="{StaticResource KairoText}" />
+                                        <TextBlock x:Name="TxtActivePeerSub" Text="Modo activo" FontSize="12.5" Foreground="{StaticResource KairoText2}" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button x:Name="BtnSwitchToStream" Content="Escuchar en Xbox" Style="{StaticResource KairoActionButtonStyle}" Click="OnSwitchModeStreamClicked" />
+                                            <Button x:Name="BtnSwitchToRemote" Content="Control Remoto" Style="{StaticResource KairoActionButtonStyle}" Click="OnSwitchModeRemoteClicked" />
+                                            <Button x:Name="BtnSyncCollections" Content="Sincronizar Favoritos" Style="{StaticResource KairoActionButtonStyle}" Click="OnSyncCollectionsClicked" />
+                                            <Button x:Name="BtnDisconnectPeer" Content="Desconectar" Style="{StaticResource KairoActionButtonStyle}" Click="OnDisconnectPeerClicked" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBox x:Name="TxtManualIp" Width="300" PlaceholderText="IP manual de PC o Android (ej. 192.168.1.50)" />
+                                    <Button x:Name="BtnConnectManual" Content="Conectar IP" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnManualConnectClicked" />
+                                    <TextBlock x:Name="TxtConnectStatus" Text="" FontSize="12.5" Foreground="{StaticResource KairoGold}" VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <TextBlock Text="EQUIPOS DETECTADOS EN TU WI-FI" FontSize="10.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" Margin="0,4,0,0" />
+                                <TextBlock x:Name="TxtNoPeersHint" Text="Buscando dispositivos KAIRO Player en tu red... Abre KAIRO Player en Windows, Linux o Android en el mismo Wi-Fi." FontSize="13" Foreground="{StaticResource KairoText2}" TextWrapping="Wrap" />
+
+                                <!-- ItemsControl instead of ListView so every button inside gets native D-Pad focus! -->
+                                <ItemsControl x:Name="PeersItemsControl">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:PeerDevice">
+                                            <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="11" Padding="14,10" Margin="0,0,0,8">
                                                 <Grid>
-                                                    <TextBlock Text="♫" FontSize="44" Foreground="{StaticResource KairoTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                    <Image Source="{x:Bind ArtworkImage}" Stretch="UniformToFill" />
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                                            <TextBlock Text="{x:Bind DeviceName}" FontSize="15" FontWeight="Bold" Foreground="{StaticResource KairoText}" />
+                                                            <Border Background="{StaticResource KairoGreenSoft}" BorderBrush="{StaticResource KairoGreen}" BorderThickness="1" CornerRadius="5" Padding="6,1" VerticalAlignment="Center">
+                                                                <TextBlock Text="{x:Bind StatusBadge}" FontSize="9.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoGreen}" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{x:Bind Subtitle}" FontSize="12" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                        <Button Content="Escuchar en Xbox" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnStreamPeerClicked" Tag="{x:Bind}" />
+                                                        <Button Content="Control Remoto" Style="{StaticResource KairoActionButtonStyle}" Click="OnRemoteControlPeerClicked" Tag="{x:Bind}" />
+                                                    </StackPanel>
                                                 </Grid>
                                             </Border>
-                                            <TextBlock Text="{x:Bind Title}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{x:Bind Artist}" FontSize="12" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{x:Bind CountLabel}" FontSize="11" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
-                                        </StackPanel>
-                                    </Border>
-                                </DataTemplate>
-                            </GridView.ItemTemplate>
-                        </GridView>
-                    </Grid>
-
-                    <!-- 4. QUEUE PANEL -->
-                    <Grid x:Name="PanelQueue" Visibility="Collapsed">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <Grid Grid.Row="0" Margin="0,0,0,14">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Cola de Reproducción" FontSize="28" FontWeight="Bold" Foreground="{StaticResource KairoText}" />
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
-                                <Button x:Name="BtnQueueShuffle" Content="Shuffle: OFF" Style="{StaticResource KairoActionButtonStyle}" Click="OnShuffleClicked" />
-                                <Button x:Name="BtnQueueRepeat" Content="Repeat: OFF" Style="{StaticResource KairoActionButtonStyle}" Click="OnRepeatClicked" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                             </StackPanel>
-                        </Grid>
-                        <ListView x:Name="QueueListView" Grid.Row="1" IsItemClickEnabled="True" SelectionMode="None" ItemClick="OnQueueItemClicked" ItemContainerStyle="{StaticResource KairoListItemStyle}">
-                            <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="models:QueueEntry">
-                                    <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="38" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="72" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="{x:Bind PrefixMark}" FontSize="14" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoAccent}" VerticalAlignment="Center" />
-                                            <StackPanel Grid.Column="1" Spacing="2">
-                                                <TextBlock Text="{x:Bind Title}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{x:Bind Artist}" FontSize="12" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-                                            <Border Grid.Column="2" Background="#1AFFFFFF" CornerRadius="6" Padding="8,3" VerticalAlignment="Center" Margin="8,0">
-                                                <TextBlock Text="{x:Bind Quality}" FontSize="11" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" />
-                                            </Border>
-                                            <TextBlock Grid.Column="3" Text="{x:Bind DisplayDuration}" FontSize="13" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
-                        </ListView>
-                    </Grid>
+                        </ScrollViewer>
 
-                    <!-- 5. KAIRO CONNECT LAN PANEL -->
-                    <ScrollViewer x:Name="PanelConnect" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                        <StackPanel Spacing="16">
-                            <TextBlock Text="KAIRO Connect (Red Local)" FontSize="28" FontWeight="Bold" Foreground="{StaticResource KairoText}" />
-
-                            <!-- THIS XBOX CREDENTIALS -->
-                            <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="12" Padding="16">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Spacing="4">
-                                        <TextBlock Text="ESTE XBOX EN TU RED WI-FI / ETHERNET" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
-                                        <TextBlock x:Name="TxtConnectXboxInfo" Text="IP: ... • Puerto: 47821 • PIN: ..." FontSize="17" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoGreen}" />
-                                        <TextBlock Text="Desde tu PC o Android puedes conectarte a este Xbox, controlar la reproducción o hacer Handoff hacia la TV." FontSize="13" Foreground="{StaticResource KairoText2}" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                        <Button x:Name="BtnRegenPin" Content="Nuevo PIN" Style="{StaticResource KairoActionButtonStyle}" Click="OnRegenPinClicked" />
-                                        <Button x:Name="BtnScanPeers" Content="Buscar Equipos" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnScanPeersClicked" />
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-
-                            <!-- ACTIVE PEER BANNER -->
-                            <Border x:Name="ActivePeerBanner" Visibility="Collapsed" Background="#1A38C976" BorderBrush="{StaticResource KairoGreen}" BorderThickness="1" CornerRadius="12" Padding="16">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Spacing="4">
-                                        <TextBlock x:Name="TxtActivePeerTitle" Text="Conectado a PC" FontSize="17" FontWeight="Bold" Foreground="{StaticResource KairoText}" />
-                                        <TextBlock x:Name="TxtActivePeerSub" Text="Modo activo" FontSize="13" Foreground="{StaticResource KairoText2}" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Button x:Name="BtnSwitchToStream" Content="Escuchar en Xbox" Style="{StaticResource KairoActionButtonStyle}" Click="OnSwitchModeStreamClicked" />
-                                        <Button x:Name="BtnSwitchToRemote" Content="Control Remoto" Style="{StaticResource KairoActionButtonStyle}" Click="OnSwitchModeRemoteClicked" />
-                                        <Button x:Name="BtnDisconnectPeer" Content="Desconectar" Style="{StaticResource KairoActionButtonStyle}" Click="OnDisconnectPeerClicked" />
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-
-                            <!-- REMOTE EQ PRESETS (WHEN CONTROLLING PC/LINUX) -->
-                            <Border x:Name="RemoteEqPanel" Visibility="Collapsed" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="12" Padding="14">
-                                <StackPanel Spacing="10">
-                                    <TextBlock Text="ECUALIZADOR REMOTO 64-BIT EN TU PC / LINUX" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
-                                    <StackPanel Orientation="Horizontal" Spacing="10">
-                                        <Button Content="Flat (Bit-Perfect)" Style="{StaticResource KairoActionButtonStyle}" Click="OnRemoteEqPresetClicked" Tag="FLAT" />
-                                        <Button Content="Harman Target" Style="{StaticResource KairoActionButtonStyle}" Click="OnRemoteEqPresetClicked" Tag="HARMAN" />
-                                        <Button Content="Warm Hi-Fi" Style="{StaticResource KairoActionButtonStyle}" Click="OnRemoteEqPresetClicked" Tag="WARM" />
-                                        <Button Content="Bass Boost" Style="{StaticResource KairoActionButtonStyle}" Click="OnRemoteEqPresetClicked" Tag="BASS" />
-                                        <Button Content="Vocal Clarity" Style="{StaticResource KairoActionButtonStyle}" Click="OnRemoteEqPresetClicked" Tag="VOCAL" />
-                                    </StackPanel>
+                        <!-- 6. USB / CARPETAS -->
+                        <Grid x:Name="PanelUsb" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Grid Grid.Row="0" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="Carpetas / USB" FontSize="24" FontWeight="Bold" Foreground="{StaticResource KairoText}" />
+                                    <TextBlock x:Name="TxtUsbSummary" Text="Conecta una USB (FAT32 / exFAT / NTFS) al Xbox con FLAC, WAV, MP3 o M4A." FontSize="13" Foreground="{StaticResource KairoText2}" />
                                 </StackPanel>
-                            </Border>
-
-                            <!-- MANUAL IP CONNECT -->
-                            <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBox x:Name="TxtManualIp" Width="320" PlaceholderText="IP manual de PC o Android (ej. 192.168.1.50)" />
-                                <Button x:Name="BtnConnectManual" Content="Conectar por IP" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnManualConnectClicked" />
-                                <TextBlock x:Name="TxtConnectStatus" Text="" FontSize="13" Foreground="{StaticResource KairoGold}" VerticalAlignment="Center" />
-                            </StackPanel>
-
-                            <TextBlock Text="DISPOSITIVOS DETECTADOS EN TU RED (AUTO-DISCOVERY UDP)" FontSize="12" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
-                            <TextBlock x:Name="TxtNoPeersHint" Text="Buscando dispositivos KAIRO Player en tu red... Abre KAIRO Player en Windows, Linux o Android en el mismo Wi-Fi/router." FontSize="14" Foreground="{StaticResource KairoText2}" TextWrapping="Wrap" />
-
-                            <ListView x:Name="PeersListView" SelectionMode="None" IsItemClickEnabled="False" ItemContainerStyle="{StaticResource KairoListItemStyle}">
+                                <Button x:Name="BtnRescanUsb" Content="Escanear USB" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnScanUsbClicked" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            </Grid>
+                            <ListView x:Name="UsbListView" Grid.Row="1" Padding="0,0,0,92" IsItemClickEnabled="True" SelectionMode="None" ItemClick="OnTrackClicked" ItemContainerStyle="{StaticResource KairoListItemStyle}">
                                 <ListView.ItemTemplate>
-                                    <DataTemplate x:DataType="models:PeerDevice">
-                                        <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="12" Padding="16,12">
+                                    <DataTemplate x:DataType="models:TrackItem">
+                                        <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="9" Padding="12,8">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="56" />
                                                 </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0" Spacing="3">
-                                                    <StackPanel Orientation="Horizontal" Spacing="10">
-                                                        <TextBlock Text="{x:Bind DeviceName}" FontSize="16" FontWeight="Bold" Foreground="{StaticResource KairoText}" />
-                                                        <Border Background="#2238C976" BorderBrush="{StaticResource KairoGreen}" BorderThickness="1" CornerRadius="6" Padding="7,2" VerticalAlignment="Center">
-                                                            <TextBlock Text="{x:Bind StatusBadge}" FontSize="10" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoGreen}" />
-                                                        </Border>
-                                                    </StackPanel>
-                                                    <TextBlock Text="{x:Bind Subtitle}" FontSize="13" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="{x:Bind Title}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{x:Bind SubtitleText}" FontSize="11.5" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
-                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                    <Button Content="Escuchar en Xbox" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnStreamPeerClicked" Tag="{x:Bind}" />
-                                                    <Button Content="Control Remoto" Style="{StaticResource KairoActionButtonStyle}" Click="OnRemoteControlPeerClicked" Tag="{x:Bind}" />
-                                                </StackPanel>
+                                                <Border Grid.Column="1" Background="{StaticResource KairoAccentSoft}" BorderBrush="{StaticResource KairoAccent}" BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="6,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{x:Bind QualityBadge}" FontSize="10.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoAccent}" />
+                                                </Border>
+                                                <TextBlock Grid.Column="2" Text="{x:Bind DisplayDuration}" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
-                        </StackPanel>
-                    </ScrollViewer>
-
-                    <!-- 6. USB / LOCAL PANEL -->
-                    <Grid x:Name="PanelUsb" Visibility="Collapsed">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <Grid Grid.Row="0" Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="USB y Biblioteca Local" FontSize="28" FontWeight="Bold" Foreground="{StaticResource KairoText}" />
-                                <TextBlock x:Name="TxtUsbSummary" Text="Conecta una memoria USB (FAT32 / exFAT / NTFS) al Xbox con FLAC, WAV, MP3 o M4A." FontSize="14" Foreground="{StaticResource KairoText2}" Margin="0,4,0,0" />
-                            </StackPanel>
-                            <Button Grid.Column="1" x:Name="BtnRescanUsb" Content="Escanear USB ahora" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnScanUsbClicked" VerticalAlignment="Center" />
                         </Grid>
-                        <TextBlock Grid.Row="1" Text="PISTAS LOCALES / USB DETECTADAS" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" Margin="0,4,0,8" />
-                        <ListView x:Name="UsbListView" Grid.Row="2" IsItemClickEnabled="True" SelectionMode="None" ItemClick="OnTrackClicked" ItemContainerStyle="{StaticResource KairoListItemStyle}">
-                            <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="models:TrackItem">
-                                    <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10">
+
+                        <!-- 7. DAC & EQ -->
+                        <ScrollViewer x:Name="PanelDacEq" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Spacing="14" Padding="0,0,0,96">
+                                <TextBlock Text="DAC &amp; Ecualizador Paramétrico" FontSize="24" FontWeight="Bold" Foreground="{StaticResource KairoText}" />
+
+                                <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="11" Padding="14">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Spacing="3">
+                                            <TextBlock Text="SALIDA DE AUDIO Y TRANSPORTE" FontSize="10" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
+                                            <TextBlock x:Name="TxtDacPageMode" Text="Xbox Console Audio (Stream / USB)" FontSize="15" FontWeight="Bold" Foreground="{StaticResource KairoText}" />
+                                            <TextBlock Text="Tip Dev Mode: pulsa View en el ícono de KAIRO Player → View details → App type: App para reproducir en segundo plano." FontSize="12" Foreground="{StaticResource KairoText2}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <Button x:Name="BtnDacMute" Content="Silenciar" Style="{StaticResource KairoActionButtonStyle}" Click="OnMuteClicked" />
+                                            <Button Content="Vol -" Style="{StaticResource KairoActionButtonStyle}" Click="OnVolDownClicked" />
+                                            <TextBlock x:Name="TxtDacVolume" Text="100%" FontSize="14" FontFamily="Consolas" FontWeight="Bold" Foreground="{StaticResource KairoGreen}" VerticalAlignment="Center" MinWidth="44" TextAlignment="Center" />
+                                            <Button Content="Vol +" Style="{StaticResource KairoActionButtonStyle}" Click="OnVolUpClicked" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="11" Padding="14">
+                                    <StackPanel Spacing="10">
                                         <Grid>
+                                            <StackPanel>
+                                                <TextBlock Text="ECUALIZADOR 64-BIT (CONTROL REMOTO EN PC / LINUX)" FontSize="10.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" />
+                                                <TextBlock x:Name="TxtEqStatus" Text="Conecta tu PC o Linux en Dispositivos para aplicar curvas EQ en tiempo real a tu DAC." FontSize="12.5" Foreground="{StaticResource KairoText2}" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="TxtEqPresetName" Text="Flat (Bit-Perfect)" FontSize="13" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoAccent}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button Content="Flat (Bit-Perfect)" Style="{StaticResource KairoActionButtonStyle}" Click="OnRemoteEqPresetClicked" Tag="FLAT" />
+                                            <Button Content="Harman Target" Style="{StaticResource KairoActionButtonStyle}" Click="OnRemoteEqPresetClicked" Tag="HARMAN" />
+                                            <Button Content="Warm Hi-Fi" Style="{StaticResource KairoActionButtonStyle}" Click="OnRemoteEqPresetClicked" Tag="WARM" />
+                                            <Button Content="Bass Boost" Style="{StaticResource KairoActionButtonStyle}" Click="OnRemoteEqPresetClicked" Tag="BASS" />
+                                            <Button Content="Vocal Clarity" Style="{StaticResource KairoActionButtonStyle}" Click="OnRemoteEqPresetClicked" Tag="VOCAL" />
+                                        </StackPanel>
+
+                                        <ItemsControl x:Name="EqBandsItemsControl">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <VariableSizedWrapGrid Orientation="Horizontal" ItemWidth="112" ItemHeight="84" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="models:EqBandItem">
+                                                    <Border Width="104" Height="76" Background="{StaticResource KairoBgSidebar}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="9" Padding="6" Margin="0,0,8,8">
+                                                        <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                                            <TextBlock Text="{x:Bind FreqLabel}" FontSize="10.5" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" HorizontalAlignment="Center" />
+                                                            <TextBlock Text="{x:Bind DisplayGain, Mode=OneWay}" FontSize="12" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoText}" HorizontalAlignment="Center" />
+                                                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                                                <Button Content="-" Width="28" Height="24" Padding="0" Style="{StaticResource KairoActionButtonStyle}" Click="OnEqBandMinusClicked" Tag="{x:Bind}" />
+                                                                <Button Content="+" Width="28" Height="24" Padding="0" Style="{StaticResource KairoActionButtonStyle}" Click="OnEqBandPlusClicked" Tag="{x:Bind}" />
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- FLOATING LIQUID-GLASS PLAYER PILL (EXACT PC STYLE) -->
+                        <Border VerticalAlignment="Bottom" HorizontalAlignment="Center" Width="676" MaxWidth="740"
+                                Background="{StaticResource KairoPillBg}" BorderBrush="#33FFFFFF" BorderThickness="1"
+                                CornerRadius="20" Padding="12,8,12,6" Margin="0,0,0,10">
+                            <StackPanel Spacing="5">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Transport -->
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <Button x:Name="BtnPillPrev" Content="⏮" Style="{StaticResource KairoIconBtnStyle}" Click="OnPrevClicked" />
+                                        <Button x:Name="BtnMiniPlayPause" Content="▶" Width="38" Height="38" Style="{StaticResource KairoPrimaryButtonStyle}" Padding="0" Click="OnPlayPauseClicked" />
+                                        <Button x:Name="BtnPillNext" Content="⏭" Style="{StaticResource KairoIconBtnStyle}" Click="OnNextClicked" />
+                                    </StackPanel>
+
+                                    <!-- Track Meta Button -> Opens Full Screen Now Playing -->
+                                    <Button x:Name="BtnPillExpand" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                            Background="Transparent" BorderThickness="0" Padding="6,2" CornerRadius="10" Click="OnOpenNowPlayingClicked"
+                                            FocusVisualPrimaryBrush="{StaticResource KairoAccent}" FocusVisualPrimaryThickness="2">
+                                        <Grid ColumnSpacing="10">
                                             <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="40" />
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="72" />
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" Spacing="2">
-                                                <TextBlock Text="{x:Bind Title}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{x:Bind SubtitleText}" FontSize="12" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-                                            <Border Grid.Column="1" Background="{StaticResource KairoAccentSoft}" BorderBrush="{StaticResource KairoAccent}" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="8,0" VerticalAlignment="Center">
-                                                <TextBlock Text="{x:Bind QualityBadge}" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoAccent}" />
+                                            <Border Grid.Column="0" Width="40" Height="40" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="8">
+                                                <Grid>
+                                                    <TextBlock Text="♫" FontSize="17" Foreground="{StaticResource KairoTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    <Image x:Name="MiniArtworkImg" Stretch="UniformToFill" />
+                                                </Grid>
                                             </Border>
-                                            <TextBlock Grid.Column="2" Text="{x:Bind DisplayDuration}" FontSize="13" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock x:Name="TxtMiniTitle" Text="Not Playing" FontSize="13.5" FontWeight="Bold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock x:Name="TxtMiniArtist" Text="Bit-Perfect Ready" FontSize="11.5" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <Border Grid.Column="2" Background="{StaticResource KairoGreenSoft}" BorderBrush="{StaticResource KairoGreen}" BorderThickness="1" CornerRadius="6" Padding="6,1" VerticalAlignment="Center">
+                                                <TextBlock x:Name="TxtMiniMode" Text="XBOX" FontSize="9.5" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoGreen}" />
+                                            </Border>
+                                        </Grid>
+                                    </Button>
+
+                                    <!-- Pill Right Actions -->
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <Button x:Name="BtnPillFav" Content="♡" Style="{StaticResource KairoIconBtnStyle}" Click="OnToggleFavoriteClicked" />
+                                        <Button x:Name="BtnPillConnect" Content="⇄" Style="{StaticResource KairoIconBtnStyle}" Click="OnGoConnectClicked" />
+                                        <Button x:Name="BtnPillEq" Content="EQ" FontSize="11" FontWeight="Bold" Style="{StaticResource KairoIconBtnStyle}" Click="OnSignalPathClicked" />
+                                        <Button Content="−" Style="{StaticResource KairoIconBtnStyle}" Click="OnVolDownClicked" />
+                                        <TextBlock x:Name="TxtMiniVolume" Text="100%" FontSize="11" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" VerticalAlignment="Center" MinWidth="36" TextAlignment="Center" />
+                                        <Button Content="+" Style="{StaticResource KairoIconBtnStyle}" Click="OnVolUpClicked" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid>
+                                    <ProgressBar x:Name="MiniProgressBar" Minimum="0" Maximum="100" Value="0" Height="3" Foreground="{StaticResource KairoAccent}" Background="#26FFFFFF" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- COL 3: RIGHT PERSISTENT PANEL (LYRICS / QUEUE) -->
+            <Border Grid.Column="2" Background="{StaticResource KairoBgLyrics}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="14" Padding="14">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Button x:Name="BtnRightLyrics" Content="Letras" Style="{StaticResource KairoPrimaryButtonStyle}" Padding="12,5" MinHeight="30" Click="OnRightModeLyricsClicked" />
+                            <Button x:Name="BtnRightQueue" Content="Cola" Style="{StaticResource KairoActionButtonStyle}" Padding="12,5" MinHeight="30" Click="OnRightModeQueueClicked" />
+                        </StackPanel>
+                        <Button x:Name="BtnRightSearchLyrics" Content="LRCLIB" Style="{StaticResource KairoActionButtonStyle}" Padding="10,5" MinHeight="30" HorizontalAlignment="Right" Click="OnSearchLrclibDialogClicked" />
+                    </Grid>
+
+                    <TextBlock x:Name="TxtRightEmpty" Grid.Row="1" Text="Sin letras sincronizadas" FontSize="14" Foreground="{StaticResource KairoTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+
+                    <ListView x:Name="RightLyricsListView" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="False">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="models:LyricLine">
+                                <TextBlock Text="{x:Bind Text}" FontSize="16" FontWeight="Bold" Foreground="{StaticResource KairoText}" Opacity="{x:Bind OpacityValue, Mode=OneWay}" TextWrapping="Wrap" Margin="0,5" />
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <ListView x:Name="RightQueueListView" Grid.Row="1" Visibility="Collapsed" IsItemClickEnabled="True" SelectionMode="None" ItemClick="OnQueueItemClicked" ItemContainerStyle="{StaticResource KairoListItemStyle}">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="models:QueueEntry">
+                                <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="8" Padding="10,7">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="26" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="46" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{x:Bind PrefixMark}" FontSize="12" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoAccent}" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="{x:Bind Title}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{x:Bind Artist}" FontSize="11" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Text="{x:Bind DisplayDuration}" FontSize="11" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ── FULL-SCREEN NOW PLAYING OVERLAY (PC + ANDROID 1:1) ────────── -->
+        <Grid x:Name="OverlayNowPlaying" Grid.Row="0" Grid.RowSpan="2" Visibility="Collapsed" Background="{StaticResource KairoBgChrome}" Padding="20,16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- OVERLAY TOPBAR -->
+            <Grid Grid.Row="0" Margin="0,0,0,16">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button x:Name="BtnNpModeAlbum" Content="Álbum" Style="{StaticResource KairoActionButtonStyle}" Click="OnNpModeAlbumClicked" />
+                    <Button x:Name="BtnNpModeLyrics" Content="Letras" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnNpModeLyricsClicked" />
+                    <Button x:Name="BtnNpModeQueue" Content="A continuación" Style="{StaticResource KairoActionButtonStyle}" Click="OnNpModeQueueClicked" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button Content="-0.5s" Style="{StaticResource KairoActionButtonStyle}" Click="OnLyricSyncMinusClicked" />
+                    <TextBlock x:Name="TxtNpLyricOffset" Text="0.0s" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" VerticalAlignment="Center" MinWidth="44" TextAlignment="Center" />
+                    <Button Content="+0.5s" Style="{StaticResource KairoActionButtonStyle}" Click="OnLyricSyncPlusClicked" />
+                    <Button Content="LRCLIB" Style="{StaticResource KairoActionButtonStyle}" Click="OnSearchLrclibDialogClicked" />
+                    <Button x:Name="BtnNpClose" Content="✕ Cerrar [B]" Style="{StaticResource KairoActionButtonStyle}" Click="OnCloseNowPlayingClicked" />
+                </StackPanel>
+            </Grid>
+
+            <!-- OVERLAY SPLIT STAGE -->
+            <Grid Grid.Row="1" ColumnSpacing="36">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition x:Name="NpRightColumnDef" Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- LEFT: COVER + TRANSPORT -->
+                <StackPanel Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Center" Width="460" Spacing="12">
+                    <Border Width="340" Height="340" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="16" HorizontalAlignment="Center">
+                        <Grid>
+                            <Image Source="ms-appx:///Assets/KairoKnob.png" Width="120" Height="120" Opacity="0.35" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Image x:Name="NpArtworkImg" Stretch="UniformToFill" />
+                        </Grid>
+                    </Border>
+
+                    <Grid>
+                        <StackPanel Margin="0,0,44,0">
+                            <TextBlock x:Name="TxtNpTitle" Text="Not Playing" FontSize="22" FontWeight="Bold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="TxtNpArtist" Text="Bit-Perfect Ready" FontSize="14" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <Button x:Name="BtnNpFav" Content="♡" Style="{StaticResource KairoIconBtnStyle}" FontSize="18" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnToggleFavoriteClicked" />
+                    </Grid>
+
+                    <!-- SUBTLE SPECTRUM BARS -->
+                    <StackPanel x:Name="SpectrumPanel" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Height="28" Spacing="5" />
+
+                    <!-- SCRUBBER -->
+                    <StackPanel Spacing="4">
+                        <Slider x:Name="NpSeekSlider" Minimum="0" Maximum="100" Value="0" PointerCaptureLost="OnSeekSliderChanged" KeyUp="OnSeekSliderKeyUp" />
+                        <Grid>
+                            <TextBlock x:Name="TxtNpElapsed" Text="00:00" FontSize="11.5" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                            <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="99" Padding="10,2" HorizontalAlignment="Center">
+                                <TextBlock x:Name="TxtNpQuality" Text="Xbox Audio" FontSize="11" FontFamily="Consolas" Foreground="{StaticResource KairoAccent}" />
+                            </Border>
+                            <TextBlock x:Name="TxtNpTotal" Text="00:00" FontSize="11.5" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- TRANSPORT ROW -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10">
+                        <Button x:Name="BtnNpShuffle" Content="SHF" Style="{StaticResource KairoActionButtonStyle}" Click="OnShuffleClicked" />
+                        <Button Content="-10s" Style="{StaticResource KairoActionButtonStyle}" Click="OnSeekBack10Clicked" />
+                        <Button x:Name="BtnNpPrev" Content="⏮" Style="{StaticResource KairoActionButtonStyle}" Click="OnPrevClicked" />
+                        <Button x:Name="BtnNpPlayPause" Content="▶" Width="56" Height="46" FontSize="20" Style="{StaticResource KairoPrimaryButtonStyle}" Padding="0" Click="OnPlayPauseClicked" />
+                        <Button x:Name="BtnNpNext" Content="⏭" Style="{StaticResource KairoActionButtonStyle}" Click="OnNextClicked" />
+                        <Button Content="+10s" Style="{StaticResource KairoActionButtonStyle}" Click="OnSeekForward10Clicked" />
+                        <Button x:Name="BtnNpRepeat" Content="RPT" Style="{StaticResource KairoActionButtonStyle}" Click="OnRepeatClicked" />
+                    </StackPanel>
+
+                    <!-- BOTTOM PILL BAR -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+                        <Button x:Name="BtnNpMute" Content="🔊" Style="{StaticResource KairoActionButtonStyle}" Click="OnMuteClicked" />
+                        <Button Content="Vol -" Style="{StaticResource KairoActionButtonStyle}" Click="OnVolDownClicked" />
+                        <TextBlock x:Name="TxtNpVolume" Text="100%" FontSize="13" FontFamily="Consolas" FontWeight="Bold" Foreground="{StaticResource KairoText}" VerticalAlignment="Center" MinWidth="42" TextAlignment="Center" />
+                        <Button Content="Vol +" Style="{StaticResource KairoActionButtonStyle}" Click="OnVolUpClicked" />
+                        <Button x:Name="BtnNpDacEq" Content="DAC &amp; EQ" Style="{StaticResource KairoActionButtonStyle}" Click="OnNpOpenDacEqClicked" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- RIGHT: BIG LYRICS / QUEUE -->
+                <Border x:Name="NpRightPane" Grid.Column="1" Background="{StaticResource KairoBgLyrics}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="14" Padding="24">
+                    <Grid>
+                        <TextBlock x:Name="TxtNpLyricsEmpty" Text="Sin letras sincronizadas para esta pista." FontSize="18" Foreground="{StaticResource KairoTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <ListView x:Name="NpLyricsListView" SelectionMode="None" IsItemClickEnabled="False">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="models:LyricLine">
+                                    <TextBlock Text="{x:Bind Text}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource KairoText}" Opacity="{x:Bind OpacityValue, Mode=OneWay}" TextWrapping="Wrap" Margin="0,7" />
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <ListView x:Name="NpQueueListView" Visibility="Collapsed" IsItemClickEnabled="True" SelectionMode="None" ItemClick="OnQueueItemClicked" ItemContainerStyle="{StaticResource KairoListItemStyle}">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="models:QueueEntry">
+                                    <Border Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="9" Padding="14,9">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="34" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="64" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{x:Bind PrefixMark}" FontSize="13" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoAccent}" VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{x:Bind Title}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{x:Bind Artist}" FontSize="12" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <Border Grid.Column="2" Background="#16FFFFFF" CornerRadius="5" Padding="7,2" Margin="8,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind Quality}" FontSize="10.5" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" />
+                                            </Border>
+                                            <TextBlock Grid.Column="3" Text="{x:Bind DisplayDuration}" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
                             </ListView.ItemTemplate>
                         </ListView>
                     </Grid>
-
-                    <!-- 7. NOW PLAYING + LYRICS TV STAGE -->
-                    <Grid x:Name="PanelNowPlaying" Visibility="Collapsed">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="470" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-
-                        <!-- LEFT: ARTWORK + SPECTRUM + TRANSPORT -->
-                        <StackPanel Grid.Column="0" Spacing="14" Margin="0,0,24,0" VerticalAlignment="Center">
-                            <Border Width="300" Height="300" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="16" HorizontalAlignment="Center">
-                                <Grid>
-                                    <TextBlock Text="♫" FontSize="82" Foreground="{StaticResource KairoTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    <Image x:Name="NpArtworkImg" Stretch="UniformToFill" />
-                                </Grid>
-                            </Border>
-
-                            <StackPanel Spacing="3" HorizontalAlignment="Center">
-                                <TextBlock x:Name="TxtNpTitle" Text="Not Playing" FontSize="24" FontWeight="Bold" Foreground="{StaticResource KairoText}" TextAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="440" />
-                                <TextBlock x:Name="TxtNpArtist" Text="Selecciona una canción o conecta tu PC" FontSize="15" Foreground="{StaticResource KairoText2}" TextAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="440" />
-                                <TextBlock x:Name="TxtNpQuality" Text="KAIRO Bit-Perfect Ready" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource KairoAccent}" TextAlignment="Center" />
-                            </StackPanel>
-
-                            <!-- LIVE SPECTRUM BARS -->
-                            <StackPanel x:Name="SpectrumPanel" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Height="36" Spacing="5" />
-
-                            <!-- TIMELINE SLIDER -->
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <Slider x:Name="NpSeekSlider" Grid.Row="0" Minimum="0" Maximum="100" Value="0" PointerCaptureLost="OnSeekSliderChanged" KeyUp="OnSeekSliderKeyUp" />
-                                <Grid Grid.Row="1">
-                                    <TextBlock x:Name="TxtNpElapsed" Text="0:00" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Left" />
-                                    <TextBlock x:Name="TxtNpTotal" Text="0:00" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Right" />
-                                </Grid>
-                            </Grid>
-
-                            <!-- TRANSPORT BUTTONS -->
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
-                                <Button x:Name="BtnNpShuffle" Content="SHF" Style="{StaticResource KairoActionButtonStyle}" Click="OnShuffleClicked" />
-                                <Button x:Name="BtnNpPrev" Content="⏮" Style="{StaticResource KairoActionButtonStyle}" Click="OnPrevClicked" />
-                                <Button x:Name="BtnNpPlayPause" Content="▶" Padding="24,10" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnPlayPauseClicked" />
-                                <Button x:Name="BtnNpNext" Content="⏭" Style="{StaticResource KairoActionButtonStyle}" Click="OnNextClicked" />
-                                <Button x:Name="BtnNpRepeat" Content="RPT" Style="{StaticResource KairoActionButtonStyle}" Click="OnRepeatClicked" />
-                            </StackPanel>
-
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10">
-                                <Button x:Name="BtnNpMute" Content="🔊" Style="{StaticResource KairoActionButtonStyle}" Click="OnMuteClicked" />
-                                <Button Content="Vol -" Style="{StaticResource KairoActionButtonStyle}" Click="OnVolDownClicked" />
-                                <TextBlock x:Name="TxtNpVolume" Text="100%" FontSize="14" FontFamily="Consolas" FontWeight="Bold" Foreground="{StaticResource KairoText}" VerticalAlignment="Center" MinWidth="46" TextAlignment="Center" />
-                                <Button Content="Vol +" Style="{StaticResource KairoActionButtonStyle}" Click="OnVolUpClicked" />
-                            </StackPanel>
-                        </StackPanel>
-
-                        <!-- RIGHT: LRCLIB SYNCED LYRICS -->
-                        <Border Grid.Column="1" Background="{StaticResource KairoBgLyrics}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="14" Padding="20">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                </Grid.RowDefinitions>
-                                <TextBlock x:Name="TxtLyricsHeader" Grid.Row="0" Text="LETRAS SINCRONIZADAS (LRCLIB)" FontSize="12" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoTextMuted}" Margin="0,0,0,14" />
-                                <TextBlock x:Name="TxtLyricsEmpty" Grid.Row="1" Text="Sin letras disponibles para esta pista." FontSize="18" Foreground="{StaticResource KairoTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                <ListView x:Name="LyricsListView" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="False">
-                                    <ListView.ItemTemplate>
-                                        <DataTemplate x:DataType="models:LyricLine">
-                                            <TextBlock Text="{x:Bind Text}" FontSize="22" FontWeight="Bold" Foreground="{StaticResource KairoText}" Opacity="{x:Bind OpacityValue, Mode=OneWay}" TextWrapping="Wrap" Margin="0,6" />
-                                        </DataTemplate>
-                                    </ListView.ItemTemplate>
-                                </ListView>
-                            </Grid>
-                        </Border>
-                    </Grid>
-                </Grid>
-            </Border>
+                </Border>
+            </Grid>
         </Grid>
 
-        <!-- ── BOTTOM PERSISTENT PLAYER BAR + GAMEPAD HUD ────────────────── -->
-        <Border Grid.Row="2" Background="{StaticResource KairoBgSidebar}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="14" Padding="16,10" Margin="0,12,0,0">
-            <StackPanel Spacing="8">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="320" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <Border Grid.Column="0" Width="46" Height="46" Background="{StaticResource KairoSurface}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="8" Margin="0,0,12,0">
-                        <Grid>
-                            <TextBlock Text="♫" FontSize="20" Foreground="{StaticResource KairoTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            <Image x:Name="MiniArtworkImg" Stretch="UniformToFill" />
-                        </Grid>
-                    </Border>
-
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                        <TextBlock x:Name="TxtMiniTitle" Text="Not Playing" FontSize="15" FontWeight="Bold" Foreground="{StaticResource KairoText}" TextTrimming="CharacterEllipsis" />
-                        <TextBlock x:Name="TxtMiniArtist" Text="Listo para reproducir en Xbox" FontSize="12" Foreground="{StaticResource KairoText2}" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-
-                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="18,0" Spacing="4">
-                        <ProgressBar x:Name="MiniProgressBar" Minimum="0" Maximum="100" Value="0" Height="6" Foreground="{StaticResource KairoAccent}" Background="{StaticResource KairoSurface}" />
-                        <Grid>
-                            <TextBlock x:Name="TxtMiniTime" Text="0:00 / 0:00" FontSize="11" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Left" />
-                            <TextBlock x:Name="TxtMiniMode" Text="XBOX LOCAL" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Foreground="{StaticResource KairoGreen}" HorizontalAlignment="Right" />
-                        </Grid>
-                    </StackPanel>
-
-                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <TextBlock x:Name="TxtMiniVolume" Text="VOL 100%" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <Button x:Name="BtnMiniPlayPause" Content="▶" Style="{StaticResource KairoPrimaryButtonStyle}" Click="OnPlayPauseClicked" />
-                    </StackPanel>
-                </Grid>
-
-                <Border Background="#0DFFFFFF" CornerRadius="8" Padding="10,4">
-                    <TextBlock Text="[A] Seleccionar   •   [X] Play / Pausa   •   [Y] Now Playing   •   [LB / RB] Cambiar Sección   •   [LT / RT] Ant / Sig   •   [Stick Der ↑↓] Volumen   •   [View] Conectar   •   [B] Volver"
-                               FontSize="11.5" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                </Border>
-            </StackPanel>
+        <!-- ── BOTTOM GAMEPAD LEGEND BAR ──────────────────────────────────── -->
+        <Border Grid.Row="2" Background="{StaticResource KairoBgSidebar}" BorderBrush="{StaticResource KairoBorder}" BorderThickness="1" CornerRadius="9" Padding="10,4" Margin="0,8,0,0">
+            <TextBlock Text="[A] Seleccionar  •  [B] Volver  •  [X] Play/Pausa  •  [Y] Pantalla Completa  •  [LB/RB] Menú  •  [LT/RT] Ant/Sig  •  [Stick Der ↑↓] Volumen  •  [View] Dispositivos  •  [Menu] DAC &amp; EQ"
+                       FontSize="11" FontFamily="Consolas" Foreground="{StaticResource KairoText2}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
         </Border>
     </Grid>
 </Page>

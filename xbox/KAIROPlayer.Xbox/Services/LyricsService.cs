@@ -111,6 +111,44 @@ namespace KAIROPlayer.Xbox.Services
             return res;
         }
 
+        public async Task<LyricsResult> SearchLyricsByQueryAsync(string query)
+        {
+            LyricsResult res = new LyricsResult();
+            if (string.IsNullOrWhiteSpace(query)) return res;
+
+            try
+            {
+                string searchUrl = "https://lrclib.net/api/search?q=" + Uri.EscapeDataString(query.Trim());
+                HttpResponseMessage sResp = await _http.GetAsync(searchUrl);
+                if (sResp.IsSuccessStatusCode)
+                {
+                    string sJson = await sResp.Content.ReadAsStringAsync();
+                    JsonArray arr;
+                    if (JsonArray.TryParse(sJson, out arr) && arr.Count > 0)
+                    {
+                        for (int i = 0; i < arr.Count; i++)
+                        {
+                            JsonObject item = arr[i].GetObject();
+                            LyricsResult candidate = ParseLrcLibObject(item);
+                            if (candidate.Synced && candidate.Lines.Count > 0)
+                            {
+                                return candidate;
+                            }
+                            if (res.Lines.Count == 0 && candidate.Lines.Count > 0)
+                            {
+                                res = candidate;
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // LRCLIB unreachable
+            }
+            return res;
+        }
+
         private static LyricsResult ParseLrcLibObject(JsonObject obj)
         {
             LyricsResult res = new LyricsResult();

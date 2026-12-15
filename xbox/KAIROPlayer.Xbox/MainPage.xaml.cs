@@ -23,7 +23,12 @@ namespace KAIROPlayer.Xbox
     {
         private static readonly string[] NavOrder = new[]
         {
-            "Home", "Songs", "Albums", "Queue", "Connect", "Usb", "NowPlaying"
+            "Search", "Home", "Recent", "Artists", "Albums", "Songs", "Genres", "Usb", "HiRes", "Favorites", "Playlists", "Connect", "DacEq"
+        };
+
+        private static readonly string[] EqFreqLabels = new[]
+        {
+            "31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"
         };
 
         private readonly LocalLibraryService _library;
@@ -36,25 +41,39 @@ namespace KAIROPlayer.Xbox
         private readonly List<TrackItem> _allTracks = new List<TrackItem>();
         private readonly List<TrackItem> _remoteTracks = new List<TrackItem>();
         private readonly List<TrackItem> _localTracks = new List<TrackItem>();
+        private readonly List<EqBandItem> _eqBands = new List<EqBandItem>();
 
         private DispatcherTimer _uiTimer;
         private DispatcherTimer _gamepadTimer;
 
         private string _currentTab = "Home";
-        private string _lastNonNowPlayingTab = "Home";
         private string _songsFilterMode = "ALL";
+        private string _drillSourceTab = "";
+        private BrowseCardItem _activeDrillCard;
+        private List<TrackItem> _drillTracks = new List<TrackItem>();
+
         private AppPlaybackMode _mode = AppPlaybackMode.XboxLocalAndStream;
         private PeerDevice _activePeer;
         private PlaybackSnapshot _remoteSnapshot;
         private bool _remotePollBusy;
         private bool _isUserSeeking;
+        private bool _isDialogOpen;
+        private bool _rightShowQueue;
+        private string _npMode = "LYRICS";
+        private long _lyricOffsetMs;
+        private bool _eqEnabled;
+        private double _eqPreampDb;
+        private string _eqPresetName = "Flat (Bit-Perfect)";
         private DateTime _lastStickVolUtc = DateTime.MinValue;
 
+        private string _lastTrackId = "";
         private string _lastArtworkKey = "";
         private string _lastQueueSignature = "";
         private string _lastLyricsSignature = "";
         private int _lastActiveLyricIdx = -1;
         private List<LyricLine> _displayedLyrics = new List<LyricLine>();
+        private List<LyricLine> _manualOverrideLyrics;
+        private string _manualOverrideTrackId = "";
 
         public MainPage()
         {
@@ -70,6 +89,7 @@ namespace KAIROPlayer.Xbox
             _connect.IncomingHandoffRequested += OnIncomingHandoff;
 
             BuildSpectrumBars();
+            BuildEqBands();
             ApplyTvOverscanMargins();
             SelectTab("Home", false);
         }
@@ -125,7 +145,7 @@ namespace KAIROPlayer.Xbox
             {
                 if (string.Equals(AnalyticsInfo.VersionInfo.DeviceFamily, "Windows.Xbox", StringComparison.OrdinalIgnoreCase))
                 {
-                    RootGrid.Padding = new Thickness(48, 27, 48, 27);
+                    RootGrid.Padding = new Thickness(34, 18, 34, 14);
                 }
             }
             catch
@@ -144,8 +164,8 @@ namespace KAIROPlayer.Xbox
             for (int i = 0; i < 20; i++)
             {
                 Rectangle r = new Rectangle();
-                r.Width = 12;
-                r.Height = 6;
+                r.Width = 10;
+                r.Height = 4;
                 r.RadiusX = 3;
                 r.RadiusY = 3;
                 r.VerticalAlignment = VerticalAlignment.Bottom;
@@ -153,6 +173,20 @@ namespace KAIROPlayer.Xbox
                 SpectrumPanel.Children.Add(r);
                 _spectrumBars.Add(r);
             }
+        }
+
+        private void BuildEqBands()
+        {
+            _eqBands.Clear();
+            for (int i = 0; i < EqFreqLabels.Length; i++)
+            {
+                EqBandItem b = new EqBandItem();
+                b.Index = i;
+                b.FreqLabel = EqFreqLabels[i];
+                b.GainDb = 0.0;
+                _eqBands.Add(b);
+            }
+            EqBandsItemsControl.ItemsSource = new List<EqBandItem>(_eqBands);
         }
 
         private void UpdateXboxEndpointLabels()
@@ -189,54 +223,75 @@ namespace KAIROPlayer.Xbox
             });
         }
 
-        // ── NAVIGATION ────────────────────────────────────────────────────
+        // ── NAVIGATION & VIEWS ────────────────────────────────────────────
         private void OnNavClicked(object sender, RoutedEventArgs e)
         {
             Button btn = sender as Button;
             if (btn != null && btn.Tag is string)
             {
+                _drillSourceTab = "";
+                _activeDrillCard = null;
                 SelectTab((string)btn.Tag, false);
             }
         }
 
+        private void OnSignalPathClicked(object sender, RoutedEventArgs e)
+        {
+            _drillSourceTab = "";
+            _activeDrillCard = null;
+            OverlayNowPlaying.Visibility = Visibility.Collapsed;
+            SelectTab("DacEq", true);
+        }
+
         private void OnGoConnectClicked(object sender, RoutedEventArgs e)
         {
+            _drillSourceTab = "";
+            _activeDrillCard = null;
+            OverlayNowPlaying.Visibility = Visibility.Collapsed;
             SelectTab("Connect", true);
         }
 
         private void SelectTab(string tabName, bool moveFocusToContent)
         {
             _currentTab = tabName;
-            if (tabName != "NowPlaying")
-            {
-                _lastNonNowPlayingTab = tabName;
-            }
+
+            bool showSongsPanel = (tabName == "Songs" || tabName == "Recent" || tabName == "HiRes" || tabName == "Favorites" || tabName == "Drill");
+            bool showCardsPanel = (tabName == "Albums" || tabName == "Artists" || tabName == "Genres" || tabName == "Playlists");
 
             PanelHome.Visibility = (tabName == "Home") ? Visibility.Visible : Visibility.Collapsed;
-            PanelSongs.Visibility = (tabName == "Songs") ? Visibility.Visible : Visibility.Collapsed;
-            PanelAlbums.Visibility = (tabName == "Albums") ? Visibility.Visible : Visibility.Collapsed;
-            PanelQueue.Visibility = (tabName == "Queue") ? Visibility.Visible : Visibility.Collapsed;
+            PanelSearch.Visibility = (tabName == "Search") ? Visibility.Visible : Visibility.Collapsed;
+            PanelSongs.Visibility = showSongsPanel ? Visibility.Visible : Visibility.Collapsed;
+            PanelCardsGrid.Visibility = showCardsPanel ? Visibility.Visible : Visibility.Collapsed;
             PanelConnect.Visibility = (tabName == "Connect") ? Visibility.Visible : Visibility.Collapsed;
             PanelUsb.Visibility = (tabName == "Usb") ? Visibility.Visible : Visibility.Collapsed;
-            PanelNowPlaying.Visibility = (tabName == "NowPlaying") ? Visibility.Visible : Visibility.Collapsed;
+            PanelDacEq.Visibility = (tabName == "DacEq") ? Visibility.Visible : Visibility.Collapsed;
 
+            HighlightNavButton(NavSearchBtn, tabName == "Search");
             HighlightNavButton(NavHomeBtn, tabName == "Home");
+            HighlightNavButton(NavRecentBtn, tabName == "Recent");
+            HighlightNavButton(NavArtistsBtn, tabName == "Artists");
+            HighlightNavButton(NavAlbumsBtn, tabName == "Albums" || (_drillSourceTab == "Albums" && tabName == "Drill"));
             HighlightNavButton(NavSongsBtn, tabName == "Songs");
-            HighlightNavButton(NavAlbumsBtn, tabName == "Albums");
-            HighlightNavButton(NavQueueBtn, tabName == "Queue");
-            HighlightNavButton(NavConnectBtn, tabName == "Connect");
+            HighlightNavButton(NavGenresBtn, tabName == "Genres" || (_drillSourceTab == "Genres" && tabName == "Drill"));
             HighlightNavButton(NavUsbBtn, tabName == "Usb");
-            HighlightNavButton(NavNowPlayingBtn, tabName == "NowPlaying");
+            HighlightNavButton(NavHiResBtn, tabName == "HiRes");
+            HighlightNavButton(NavFavoritesBtn, tabName == "Favorites");
+            HighlightNavButton(NavPlaylistsBtn, tabName == "Playlists" || (_drillSourceTab == "Playlists" && tabName == "Drill"));
+            HighlightNavButton(NavConnectBtn, tabName == "Connect");
+            HighlightNavButton(NavDacEqBtn, tabName == "DacEq");
+
+            if (showSongsPanel) ConfigureSongsPanelForTab(tabName);
+            else if (showCardsPanel) PopulateCardsGridForTab(tabName);
 
             if (moveFocusToContent)
             {
                 if (tabName == "Home") BtnHomeShufflePlay.Focus(FocusState.Programmatic);
-                else if (tabName == "Songs") SongsListView.Focus(FocusState.Programmatic);
-                else if (tabName == "Albums") AlbumsGridView.Focus(FocusState.Programmatic);
-                else if (tabName == "Queue") QueueListView.Focus(FocusState.Programmatic);
+                else if (tabName == "Search") TxtGlobalSearch.Focus(FocusState.Programmatic);
+                else if (showSongsPanel) SongsListView.Focus(FocusState.Programmatic);
+                else if (showCardsPanel) CardsGridView.Focus(FocusState.Programmatic);
                 else if (tabName == "Connect") BtnScanPeers.Focus(FocusState.Programmatic);
                 else if (tabName == "Usb") BtnRescanUsb.Focus(FocusState.Programmatic);
-                else if (tabName == "NowPlaying") BtnNpPlayPause.Focus(FocusState.Programmatic);
+                else if (tabName == "DacEq") BtnDacMute.Focus(FocusState.Programmatic);
             }
         }
 
@@ -258,27 +313,44 @@ namespace KAIROPlayer.Xbox
 
         private Button GetNavButtonForTab(string tabName)
         {
+            if (tabName == "Search") return NavSearchBtn;
             if (tabName == "Home") return NavHomeBtn;
-            if (tabName == "Songs") return NavSongsBtn;
+            if (tabName == "Recent") return NavRecentBtn;
+            if (tabName == "Artists") return NavArtistsBtn;
             if (tabName == "Albums") return NavAlbumsBtn;
-            if (tabName == "Queue") return NavQueueBtn;
-            if (tabName == "Connect") return NavConnectBtn;
+            if (tabName == "Songs") return NavSongsBtn;
+            if (tabName == "Genres") return NavGenresBtn;
             if (tabName == "Usb") return NavUsbBtn;
-            if (tabName == "NowPlaying") return NavNowPlayingBtn;
+            if (tabName == "HiRes") return NavHiResBtn;
+            if (tabName == "Favorites") return NavFavoritesBtn;
+            if (tabName == "Playlists") return NavPlaylistsBtn;
+            if (tabName == "Connect") return NavConnectBtn;
+            if (tabName == "DacEq") return NavDacEqBtn;
             return NavHomeBtn;
         }
 
-        // ── XBOX CONTROLLER & KEYBOARD INPUT ──────────────────────────────
+        // ── XBOX GAMEPAD & KEYBOARD SHORTCUTS ─────────────────────────────
         private async void OnCoreWindowKeyDown(CoreWindow sender, KeyEventArgs args)
         {
+            if (_isDialogOpen) return;
+
             object focused = FocusManager.GetFocusedElement();
-            bool typingInTextBox = focused is TextBox;
+            if (focused is TextBox) return;
 
             if (args.VirtualKey == VirtualKey.GamepadB || args.VirtualKey == VirtualKey.Escape)
             {
-                if (_currentTab == "NowPlaying")
+                if (OverlayNowPlaying.Visibility == Visibility.Visible)
                 {
-                    SelectTab(_lastNonNowPlayingTab, true);
+                    CloseNowPlayingOverlay();
+                    args.Handled = true;
+                    return;
+                }
+                if (_currentTab == "Drill" && !string.IsNullOrEmpty(_drillSourceTab))
+                {
+                    string backTab = _drillSourceTab;
+                    _drillSourceTab = "";
+                    _activeDrillCard = null;
+                    SelectTab(backTab, true);
                     args.Handled = true;
                     return;
                 }
@@ -291,8 +363,6 @@ namespace KAIROPlayer.Xbox
                 return;
             }
 
-            if (typingInTextBox) return;
-
             switch (args.VirtualKey)
             {
                 case VirtualKey.GamepadX:
@@ -303,17 +373,19 @@ namespace KAIROPlayer.Xbox
 
                 case VirtualKey.GamepadY:
                     args.Handled = true;
-                    if (_currentTab == "NowPlaying") SelectTab(_lastNonNowPlayingTab, true);
-                    else SelectTab("NowPlaying", true);
+                    if (OverlayNowPlaying.Visibility == Visibility.Visible) CloseNowPlayingOverlay();
+                    else OpenNowPlayingOverlay();
                     break;
 
                 case VirtualKey.GamepadLeftShoulder:
                     args.Handled = true;
+                    if (OverlayNowPlaying.Visibility == Visibility.Visible) CloseNowPlayingOverlay();
                     StepNavTab(-1);
                     break;
 
                 case VirtualKey.GamepadRightShoulder:
                     args.Handled = true;
+                    if (OverlayNowPlaying.Visibility == Visibility.Visible) CloseNowPlayingOverlay();
                     StepNavTab(1);
                     break;
 
@@ -329,22 +401,29 @@ namespace KAIROPlayer.Xbox
 
                 case VirtualKey.GamepadView:
                     args.Handled = true;
+                    OverlayNowPlaying.Visibility = Visibility.Collapsed;
+                    _drillSourceTab = "";
                     SelectTab("Connect", true);
                     break;
 
                 case VirtualKey.GamepadMenu:
                     args.Handled = true;
-                    SelectTab("Queue", true);
+                    OverlayNowPlaying.Visibility = Visibility.Collapsed;
+                    _drillSourceTab = "";
+                    SelectTab("DacEq", true);
                     break;
             }
         }
 
         private void StepNavTab(int delta)
         {
-            int idx = Array.IndexOf(NavOrder, _currentTab);
-            if (idx < 0) idx = 0;
+            string baseTab = _currentTab == "Drill" && !string.IsNullOrEmpty(_drillSourceTab) ? _drillSourceTab : _currentTab;
+            int idx = Array.IndexOf(NavOrder, baseTab);
+            if (idx < 0) idx = 1;
             int nextIdx = (idx + delta + NavOrder.Length) % NavOrder.Length;
             string nextTab = NavOrder[nextIdx];
+            _drillSourceTab = "";
+            _activeDrillCard = null;
             SelectTab(nextTab, false);
             GetNavButtonForTab(nextTab).Focus(FocusState.Programmatic);
         }
@@ -355,14 +434,13 @@ namespace KAIROPlayer.Xbox
                 ? _remoteSnapshot
                 : _engine.GetSnapshot();
 
-            // Animate spectrum visualizer
             for (int i = 0; i < _spectrumBars.Count; i++)
             {
-                double h = snap.IsPlaying ? _vizRng.Next(8, 35) : 5;
-                _spectrumBars[i].Height = h;
+                _spectrumBars[i].Height = snap.IsPlaying ? _vizRng.Next(6, 28) : 4;
             }
 
-            // Right thumbstick Y-axis analog volume control
+            if (_isDialogOpen) return;
+
             try
             {
                 IReadOnlyList<Gamepad> pads = Gamepad.Gamepads;
@@ -415,7 +493,7 @@ namespace KAIROPlayer.Xbox
             }
         }
 
-        // ── LIBRARY & ALBUMS ──────────────────────────────────────────────
+        // ── LIBRARY, ALBUMS, ARTISTS, GENRES, FAVORITES & PLAYLISTS ──────
         private async void OnScanUsbClicked(object sender, RoutedEventArgs e)
         {
             await ScanUsbAndRefreshAsync();
@@ -430,7 +508,7 @@ namespace KAIROPlayer.Xbox
 
             if (found.Count == 0)
             {
-                TxtUsbSummary.Text = "No se encontraron pistas locales/USB. Conecta una USB (FLAC/WAV/MP3/M4A) o usa KAIRO Connect para reproducir desde tu PC/Android.";
+                TxtUsbSummary.Text = "No hay pistas locales/USB. Conecta una USB (FLAC/WAV/MP3/M4A) o usa Dispositivos LAN.";
             }
             else
             {
@@ -454,10 +532,237 @@ namespace KAIROPlayer.Xbox
 
             TxtStatTracks.Text = _allTracks.Count.ToString();
             TxtStatHiRes.Text = hiResCount.ToString();
+            TxtStatFavs.Text = _library.LoadFavorites().Count.ToString();
 
             UsbListView.ItemsSource = new List<TrackItem>(_localTracks);
-            ApplySongsFilter();
-            RebuildAlbums();
+            RebuildHomeShelves();
+
+            if (_currentTab == "Search") ApplyGlobalSearch();
+            else if (_currentTab == "Songs" || _currentTab == "Recent" || _currentTab == "HiRes" || _currentTab == "Favorites")
+                ConfigureSongsPanelForTab(_currentTab);
+            else if (_currentTab == "Albums" || _currentTab == "Artists" || _currentTab == "Genres" || _currentTab == "Playlists")
+                PopulateCardsGridForTab(_currentTab);
+        }
+
+        private List<BrowseCardItem> BuildAlbumCards(bool hiResOnly)
+        {
+            Dictionary<string, BrowseCardItem> map = new Dictionary<string, BrowseCardItem>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < _allTracks.Count; i++)
+            {
+                TrackItem t = _allTracks[i];
+                if (hiResOnly && !t.IsHiRes) continue;
+                string alb = string.IsNullOrWhiteSpace(t.Album) ? "Sin Álbum" : t.Album.Trim();
+                string art = string.IsNullOrWhiteSpace(t.Artist) ? "Desconocido" : t.Artist.Trim();
+                string key = alb + "|" + art;
+
+                BrowseCardItem card;
+                if (!map.TryGetValue(key, out card))
+                {
+                    card = new BrowseCardItem();
+                    card.Kind = "ALBUM";
+                    card.Key = key;
+                    card.Title = alb;
+                    card.Subtitle = art;
+                    card.ArtworkUrl = t.ArtworkUrl;
+                    card.TierLabel = t.IsHiRes ? "HR" : "SQ";
+                    map[key] = card;
+                }
+                else
+                {
+                    if (string.IsNullOrEmpty(card.ArtworkUrl) && !string.IsNullOrEmpty(t.ArtworkUrl)) card.ArtworkUrl = t.ArtworkUrl;
+                    if (t.IsHiRes) card.TierLabel = "HR";
+                }
+                card.Tracks.Add(t);
+            }
+
+            List<BrowseCardItem> list = new List<BrowseCardItem>(map.Values);
+            for (int i = 0; i < list.Count; i++)
+            {
+                int c = list[i].Tracks.Count;
+                list[i].CountLabel = c == 1 ? "1 pista" : (c + " pistas");
+            }
+            return list;
+        }
+
+        private void RebuildHomeShelves()
+        {
+            List<BrowseCardItem> allAlbums = BuildAlbumCards(false);
+            List<BrowseCardItem> recentTop = new List<BrowseCardItem>();
+            for (int i = 0; i < allAlbums.Count && i < 12; i++) recentTop.Add(allAlbums[i]);
+
+            HomeAlbumsItems.ItemsSource = recentTop;
+            TxtHomeEmptyHint.Visibility = recentTop.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            List<BrowseCardItem> hrAlbums = BuildAlbumCards(true);
+            List<BrowseCardItem> hrTop = new List<BrowseCardItem>();
+            for (int i = 0; i < hrAlbums.Count && i < 12; i++) hrTop.Add(hrAlbums[i]);
+
+            HomeHiResItems.ItemsSource = hrTop;
+            Visibility hrVis = hrTop.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            TxtHomeHiResHeader.Visibility = hrVis;
+            HomeHiResItems.Visibility = hrVis;
+        }
+
+        private void PopulateCardsGridForTab(string tabName)
+        {
+            List<BrowseCardItem> cards = new List<BrowseCardItem>();
+            if (tabName == "Albums")
+            {
+                TxtCardsGridTitle.Text = "Álbumes";
+                cards = BuildAlbumCards(false);
+            }
+            else if (tabName == "Artists")
+            {
+                TxtCardsGridTitle.Text = "Artistas";
+                Dictionary<string, BrowseCardItem> map = new Dictionary<string, BrowseCardItem>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < _allTracks.Count; i++)
+                {
+                    TrackItem t = _allTracks[i];
+                    string art = string.IsNullOrWhiteSpace(t.Artist) ? "Desconocido" : t.Artist.Trim();
+                    BrowseCardItem card;
+                    if (!map.TryGetValue(art, out card))
+                    {
+                        card = new BrowseCardItem();
+                        card.Kind = "ARTIST";
+                        card.Key = art;
+                        card.Title = art;
+                        card.Subtitle = "Artista";
+                        card.ArtworkUrl = t.ArtworkUrl;
+                        card.TierLabel = t.IsHiRes ? "HR" : "SQ";
+                        map[art] = card;
+                    }
+                    else
+                    {
+                        if (string.IsNullOrEmpty(card.ArtworkUrl) && !string.IsNullOrEmpty(t.ArtworkUrl)) card.ArtworkUrl = t.ArtworkUrl;
+                        if (t.IsHiRes) card.TierLabel = "HR";
+                    }
+                    card.Tracks.Add(t);
+                }
+                cards = new List<BrowseCardItem>(map.Values);
+            }
+            else if (tabName == "Genres")
+            {
+                TxtCardsGridTitle.Text = "Géneros";
+                Dictionary<string, BrowseCardItem> map = new Dictionary<string, BrowseCardItem>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < _allTracks.Count; i++)
+                {
+                    TrackItem t = _allTracks[i];
+                    string g = string.IsNullOrWhiteSpace(t.Genre) ? "Sin Género" : t.Genre.Trim();
+                    BrowseCardItem card;
+                    if (!map.TryGetValue(g, out card))
+                    {
+                        card = new BrowseCardItem();
+                        card.Kind = "GENRE";
+                        card.Key = g;
+                        card.Title = g;
+                        card.Subtitle = "Género";
+                        card.ArtworkUrl = t.ArtworkUrl;
+                        card.TierLabel = t.IsHiRes ? "HR" : "SQ";
+                        map[g] = card;
+                    }
+                    else
+                    {
+                        if (string.IsNullOrEmpty(card.ArtworkUrl) && !string.IsNullOrEmpty(t.ArtworkUrl)) card.ArtworkUrl = t.ArtworkUrl;
+                        if (t.IsHiRes) card.TierLabel = "HR";
+                    }
+                    card.Tracks.Add(t);
+                }
+                cards = new List<BrowseCardItem>(map.Values);
+            }
+            else if (tabName == "Playlists")
+            {
+                TxtCardsGridTitle.Text = "Playlists";
+                List<PlaylistEntry> pls = _library.LoadPlaylists();
+                Dictionary<string, TrackItem> byId = new Dictionary<string, TrackItem>();
+                for (int i = 0; i < _allTracks.Count; i++) byId[_allTracks[i].Id] = _allTracks[i];
+
+                for (int i = 0; i < pls.Count; i++)
+                {
+                    PlaylistEntry pl = pls[i];
+                    BrowseCardItem card = new BrowseCardItem();
+                    card.Kind = "PLAYLIST";
+                    card.Key = pl.Id;
+                    card.Title = pl.Name;
+                    card.Subtitle = "Playlist";
+                    card.TierLabel = "PL";
+                    for (int j = 0; j < pl.TrackIds.Count; j++)
+                    {
+                        TrackItem tr;
+                        if (byId.TryGetValue(pl.TrackIds[j], out tr))
+                        {
+                            card.Tracks.Add(tr);
+                            if (string.IsNullOrEmpty(card.ArtworkUrl) && !string.IsNullOrEmpty(tr.ArtworkUrl)) card.ArtworkUrl = tr.ArtworkUrl;
+                        }
+                    }
+                    cards.Add(card);
+                }
+            }
+
+            for (int i = 0; i < cards.Count; i++)
+            {
+                int c = cards[i].Tracks.Count;
+                cards[i].CountLabel = c == 1 ? "1 pista" : (c + " pistas");
+            }
+
+            CardsGridView.ItemsSource = cards;
+            TxtCardsGridEmpty.Visibility = cards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void ConfigureSongsPanelForTab(string tabName)
+        {
+            if (tabName == "Drill" && _activeDrillCard != null)
+            {
+                BtnDrillBack.Visibility = Visibility.Visible;
+                DrillHeroCard.Visibility = Visibility.Visible;
+                SongsFilterBar.Visibility = Visibility.Collapsed;
+                TxtSongsHeader.Text = _activeDrillCard.Subtitle;
+                TxtDrillTitle.Text = _activeDrillCard.Title;
+                TxtDrillSub.Text = _activeDrillCard.Subtitle + " • " + _activeDrillCard.CountLabel;
+                DrillHeroArt.Source = _activeDrillCard.ArtworkImage;
+                SongsListView.ItemsSource = new List<TrackItem>(_drillTracks);
+                return;
+            }
+
+            BtnDrillBack.Visibility = Visibility.Collapsed;
+            DrillHeroCard.Visibility = Visibility.Collapsed;
+
+            if (tabName == "Recent")
+            {
+                TxtSongsHeader.Text = "Agregados recientemente";
+                SongsFilterBar.Visibility = Visibility.Collapsed;
+                List<TrackItem> rev = new List<TrackItem>();
+                for (int i = _allTracks.Count - 1; i >= 0 && rev.Count < 100; i--) rev.Add(_allTracks[i]);
+                SongsListView.ItemsSource = rev;
+            }
+            else if (tabName == "HiRes")
+            {
+                TxtSongsHeader.Text = "DSD / Hi-Res Masters";
+                SongsFilterBar.Visibility = Visibility.Collapsed;
+                List<TrackItem> hr = new List<TrackItem>();
+                for (int i = 0; i < _allTracks.Count; i++)
+                {
+                    if (_allTracks[i].IsHiRes) hr.Add(_allTracks[i]);
+                }
+                SongsListView.ItemsSource = hr;
+            }
+            else if (tabName == "Favorites")
+            {
+                TxtSongsHeader.Text = "Favoritos";
+                SongsFilterBar.Visibility = Visibility.Collapsed;
+                HashSet<string> favs = _library.LoadFavorites();
+                List<TrackItem> favList = new List<TrackItem>();
+                for (int i = 0; i < _allTracks.Count; i++)
+                {
+                    if (favs.Contains(_allTracks[i].Id)) favList.Add(_allTracks[i]);
+                }
+                SongsListView.ItemsSource = favList;
+            }
+            else
+            {
+                TxtSongsHeader.Text = "Canciones";
+                SongsFilterBar.Visibility = Visibility.Visible;
+                ApplySongsFilter();
+            }
         }
 
         private void ApplySongsFilter()
@@ -484,37 +789,40 @@ namespace KAIROPlayer.Xbox
             SongsListView.ItemsSource = filtered;
         }
 
-        private void RebuildAlbums()
+        private void ApplyGlobalSearch()
         {
-            Dictionary<string, AlbumGroup> groups = new Dictionary<string, AlbumGroup>(StringComparer.OrdinalIgnoreCase);
+            string query = (TxtGlobalSearch.Text ?? "").Trim();
+            List<TrackItem> filtered = new List<TrackItem>();
+
             for (int i = 0; i < _allTracks.Count; i++)
             {
                 TrackItem t = _allTracks[i];
-                string alb = string.IsNullOrWhiteSpace(t.Album) ? "Sin Álbum" : t.Album.Trim();
-                string art = string.IsNullOrWhiteSpace(t.Artist) ? "Desconocido" : t.Artist.Trim();
-                string key = alb + "|" + art;
-
-                AlbumGroup g;
-                if (!groups.TryGetValue(key, out g))
+                if (string.IsNullOrEmpty(query))
                 {
-                    g = new AlbumGroup();
-                    g.Key = key;
-                    g.Title = alb;
-                    g.Artist = art;
-                    g.ArtworkUrl = t.ArtworkUrl;
-                    g.SampleTrack = t;
-                    groups[key] = g;
+                    filtered.Add(t);
+                    if (filtered.Count >= 120) break;
                 }
-                else if (string.IsNullOrEmpty(g.ArtworkUrl) && !string.IsNullOrEmpty(t.ArtworkUrl))
+                else
                 {
-                    g.ArtworkUrl = t.ArtworkUrl;
+                    bool hit = (t.Title != null && t.Title.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                               (t.Artist != null && t.Artist.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                               (t.Album != null && t.Album.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                               (t.QualityBadge != null && t.QualityBadge.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (hit) filtered.Add(t);
                 }
-                g.Tracks.Add(t);
             }
+            SearchListView.ItemsSource = filtered;
+        }
 
-            List<AlbumGroup> list = new List<AlbumGroup>(groups.Values);
-            AlbumsGridView.ItemsSource = list;
-            HomeAlbumsGrid.ItemsSource = list;
+        private void OnGlobalSearchChanged(object sender, TextChangedEventArgs e)
+        {
+            ApplyGlobalSearch();
+        }
+
+        private void OnClearGlobalSearchClicked(object sender, RoutedEventArgs e)
+        {
+            TxtGlobalSearch.Text = "";
+            ApplyGlobalSearch();
         }
 
         private void OnSearchSongsChanged(object sender, TextChangedEventArgs e)
@@ -535,6 +843,57 @@ namespace KAIROPlayer.Xbox
             }
         }
 
+        private void OnCardButtonClicked(object sender, RoutedEventArgs e)
+        {
+            BrowseCardItem card = ((FrameworkElement)sender).Tag as BrowseCardItem;
+            if (card != null)
+            {
+                OpenDrilldown(card, "Home");
+            }
+        }
+
+        private void OnCardsGridItemClicked(object sender, ItemClickEventArgs e)
+        {
+            BrowseCardItem card = e.ClickedItem as BrowseCardItem;
+            if (card != null)
+            {
+                OpenDrilldown(card, _currentTab);
+            }
+        }
+
+        private void OpenDrilldown(BrowseCardItem card, string fromTab)
+        {
+            _drillSourceTab = fromTab;
+            _activeDrillCard = card;
+            _drillTracks = new List<TrackItem>(card.Tracks);
+            SelectTab("Drill", true);
+        }
+
+        private void OnDrillBackClicked(object sender, RoutedEventArgs e)
+        {
+            string backTab = string.IsNullOrEmpty(_drillSourceTab) ? "Albums" : _drillSourceTab;
+            _drillSourceTab = "";
+            _activeDrillCard = null;
+            SelectTab(backTab, true);
+        }
+
+        private async void OnDrillPlayAllClicked(object sender, RoutedEventArgs e)
+        {
+            if (_drillTracks.Count > 0)
+            {
+                await PlayTrackItemAsync(_drillTracks[0], _drillTracks);
+            }
+        }
+
+        private async void OnDrillShuffleAllClicked(object sender, RoutedEventArgs e)
+        {
+            if (_drillTracks.Count > 0)
+            {
+                TrackItem pick = _drillTracks[_vizRng.Next(0, _drillTracks.Count)];
+                await PlayTrackItemAsync(pick, _drillTracks);
+            }
+        }
+
         private async void OnHomeShufflePlayClicked(object sender, RoutedEventArgs e)
         {
             if (_allTracks.Count == 0)
@@ -542,8 +901,7 @@ namespace KAIROPlayer.Xbox
                 SelectTab("Connect", true);
                 return;
             }
-            Random rng = new Random();
-            TrackItem pick = _allTracks[rng.Next(0, _allTracks.Count)];
+            TrackItem pick = _allTracks[_vizRng.Next(0, _allTracks.Count)];
             await PlayTrackItemAsync(pick, _allTracks);
         }
 
@@ -554,14 +912,6 @@ namespace KAIROPlayer.Xbox
             ListView lv = sender as ListView;
             List<TrackItem> ctx = lv != null ? lv.ItemsSource as List<TrackItem> : null;
             await PlayTrackItemAsync(t, ctx ?? _allTracks);
-        }
-
-        private async void OnAlbumClicked(object sender, ItemClickEventArgs e)
-        {
-            AlbumGroup ag = e.ClickedItem as AlbumGroup;
-            if (ag == null || ag.Tracks.Count == 0) return;
-            await PlayTrackItemAsync(ag.Tracks[0], ag.Tracks);
-            SelectTab("NowPlaying", true);
         }
 
         private async Task PlayTrackItemAsync(TrackItem track, List<TrackItem> contextList)
@@ -602,6 +952,30 @@ namespace KAIROPlayer.Xbox
             }
         }
 
+        private void OnToggleFavoriteClicked(object sender, RoutedEventArgs e)
+        {
+            PlaybackSnapshot snap = (_mode == AppPlaybackMode.RemoteControl && _remoteSnapshot != null)
+                ? _remoteSnapshot
+                : _engine.GetSnapshot();
+            if (string.IsNullOrEmpty(snap.TrackId)) return;
+
+            _library.ToggleFavorite(snap.TrackId);
+            TxtStatFavs.Text = _library.LoadFavorites().Count.ToString();
+            UpdateFavoriteButtons(snap.TrackId);
+            if (_currentTab == "Favorites") ConfigureSongsPanelForTab("Favorites");
+        }
+
+        private void UpdateFavoriteButtons(string trackId)
+        {
+            bool isFav = !string.IsNullOrEmpty(trackId) && _library.IsFavorite(trackId);
+            string sym = isFav ? "♥" : "♡";
+            Brush col = (Brush)Application.Current.Resources[isFav ? "KairoAccent" : "KairoText"];
+            BtnPillFav.Content = sym;
+            BtnPillFav.Foreground = col;
+            BtnNpFav.Content = sym;
+            BtnNpFav.Foreground = col;
+        }
+
         // ── KAIRO CONNECT LAN ─────────────────────────────────────────────
         private void RefreshPeersList()
         {
@@ -612,7 +986,7 @@ namespace KAIROPlayer.Xbox
             }
             TxtStatPeers.Text = peers.Count.ToString();
             TxtNoPeersHint.Visibility = peers.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            PeersListView.ItemsSource = peers;
+            PeersItemsControl.ItemsSource = peers;
         }
 
         private void OnRegenPinClicked(object sender, RoutedEventArgs e)
@@ -710,6 +1084,7 @@ namespace KAIROPlayer.Xbox
             List<TrackItem> remoteLib = await _connect.FetchRemoteLibraryAsync(verified);
             _remoteTracks.Clear();
             _remoteTracks.AddRange(remoteLib);
+            await _connect.SyncCollectionsFromPeerAsync(verified);
             RebuildCombinedLibrary();
 
             if (_mode == AppPlaybackMode.RemoteControl)
@@ -746,29 +1121,37 @@ namespace KAIROPlayer.Xbox
             errTxt.Visibility = Visibility.Collapsed;
             panel.Children.Add(errTxt);
 
-            while (true)
+            _isDialogOpen = true;
+            try
             {
-                ContentDialog dlg = new ContentDialog();
-                dlg.Title = "Emparejar con " + peer.DeviceName;
-                dlg.Content = panel;
-                dlg.PrimaryButtonText = "Emparejar";
-                dlg.CloseButtonText = "Cancelar";
-                dlg.DefaultButton = ContentDialogButton.Primary;
-
-                ContentDialogResult res = await dlg.ShowAsync();
-                if (res != ContentDialogResult.Primary)
+                while (true)
                 {
-                    return false;
-                }
+                    ContentDialog dlg = new ContentDialog();
+                    dlg.Title = "Emparejar con " + peer.DeviceName;
+                    dlg.Content = panel;
+                    dlg.PrimaryButtonText = "Emparejar";
+                    dlg.CloseButtonText = "Cancelar";
+                    dlg.DefaultButton = ContentDialogButton.Primary;
 
-                PairResult pair = await _connect.PairPeerAsync(peer.Ip, peer.Port, pinBox.Text);
-                if (pair.Success)
-                {
-                    return true;
-                }
+                    ContentDialogResult res = await dlg.ShowAsync();
+                    if (res != ContentDialogResult.Primary)
+                    {
+                        return false;
+                    }
 
-                errTxt.Text = string.IsNullOrEmpty(pair.Error) ? "PIN incorrecto, intenta de nuevo." : pair.Error;
-                errTxt.Visibility = Visibility.Visible;
+                    PairResult pair = await _connect.PairPeerAsync(peer.Ip, peer.Port, pinBox.Text);
+                    if (pair.Success)
+                    {
+                        return true;
+                    }
+
+                    errTxt.Text = string.IsNullOrEmpty(pair.Error) ? "PIN incorrecto, intenta de nuevo." : pair.Error;
+                    errTxt.Visibility = Visibility.Visible;
+                }
+            }
+            finally
+            {
+                _isDialogOpen = false;
             }
         }
 
@@ -789,6 +1172,14 @@ namespace KAIROPlayer.Xbox
             if (_remoteSnapshot != null) RenderSnapshot(_remoteSnapshot);
         }
 
+        private async void OnSyncCollectionsClicked(object sender, RoutedEventArgs e)
+        {
+            if (_activePeer == null) return;
+            bool ok = await _connect.SyncCollectionsFromPeerAsync(_activePeer);
+            RebuildCombinedLibrary();
+            TxtConnectStatus.Text = ok ? "Favoritos y playlists sincronizados." : "No se pudieron sincronizar colecciones.";
+        }
+
         private void OnDisconnectPeerClicked(object sender, RoutedEventArgs e)
         {
             _activePeer = null;
@@ -801,102 +1192,264 @@ namespace KAIROPlayer.Xbox
             TxtConnectStatus.Text = "Desconectado.";
         }
 
-        private async void OnRemoteEqPresetClicked(object sender, RoutedEventArgs e)
-        {
-            if (_activePeer == null) return;
-            Button btn = sender as Button;
-            string tag = btn != null ? btn.Tag as string : "FLAT";
-            bool enabled = true;
-            double preamp = 0.0;
-            double[] gains = new double[10];
-            string name = "Flat (Bit-Perfect)";
-
-            if (tag == "FLAT")
-            {
-                enabled = false;
-            }
-            else if (tag == "HARMAN")
-            {
-                name = "Harman Target";
-                preamp = -2.5;
-                gains = new[] { 3.0, 2.5, 1.0, -0.5, -0.5, 0.5, 1.5, 2.0, 1.5, 1.0 };
-            }
-            else if (tag == "WARM")
-            {
-                name = "Warm Hi-Fi";
-                preamp = -2.0;
-                gains = new[] { 2.5, 2.0, 1.5, 0.5, 0.0, -0.5, -1.0, -1.0, -0.5, 0.0 };
-            }
-            else if (tag == "BASS")
-            {
-                name = "Bass Boost";
-                preamp = -3.5;
-                gains = new[] { 4.5, 4.0, 2.5, 1.0, 0.0, 0.0, 0.5, 1.0, 1.0, 0.5 };
-            }
-            else if (tag == "VOCAL")
-            {
-                name = "Vocal Clarity";
-                preamp = -2.0;
-                gains = new[] { -1.5, -1.0, 0.0, 1.0, 2.5, 3.0, 2.0, 1.0, 0.5, 0.0 };
-            }
-
-            bool ok = await _connect.SendRemoteEqAsync(_activePeer, enabled, preamp, gains, name);
-            TxtConnectStatus.Text = ok
-                ? ("EQ aplicado en " + _activePeer.DeviceName + ": " + name)
-                : "No se pudo aplicar EQ remoto.";
-        }
-
         private void UpdateModeIndicators()
         {
             if (_activePeer == null)
             {
                 ActivePeerBanner.Visibility = Visibility.Collapsed;
-                RemoteEqPanel.Visibility = Visibility.Collapsed;
-                TxtRailMode.Text = "Xbox Local / USB";
-                TxtRailPeer.Text = "Sin dispositivo LAN activo";
-                TxtStatMode.Text = "LOCAL";
-                TxtMiniMode.Text = "XBOX LOCAL";
+                ConnectStatusDot.Visibility = Visibility.Collapsed;
+                DacStatusDot.Visibility = Visibility.Collapsed;
+                TxtMiniMode.Text = "XBOX";
+                TxtDacPageMode.Text = "Xbox Console Audio (Stream / USB)";
+                TxtEqStatus.Text = "Conecta tu PC o Linux en Dispositivos para aplicar curvas EQ 64-bit en tiempo real a tu DAC.";
                 return;
             }
 
             ActivePeerBanner.Visibility = Visibility.Visible;
+            ConnectStatusDot.Visibility = Visibility.Visible;
+            DacStatusDot.Visibility = (_activePeer.Platform == "WINDOWS" || _activePeer.Platform == "LINUX") ? Visibility.Visible : Visibility.Collapsed;
             TxtActivePeerTitle.Text = "Conectado a " + _activePeer.DeviceName + " (" + _activePeer.Platform + ")";
-            TxtRailPeer.Text = _activePeer.Ip + ":" + _activePeer.Port;
-            RemoteEqPanel.Visibility = (_activePeer.Platform == "WINDOWS" || _activePeer.Platform == "LINUX")
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            TxtEqStatus.Text = "Conectado a " + _activePeer.DeviceName + " — cualquier ajuste se aplica en vivo al DSP de 64 bits.";
 
             if (_mode == AppPlaybackMode.RemoteControl)
             {
-                TxtActivePeerSub.Text = "Modo Control Remoto: el audio suena en " + _activePeer.DeviceName;
-                TxtRailMode.Text = "Control Remoto";
-                TxtStatMode.Text = "REMOTO";
-                TxtMiniMode.Text = "REMOTO: " + _activePeer.DeviceName;
+                TxtActivePeerSub.Text = "Control Remoto activo: suena en " + _activePeer.DeviceName;
+                TxtMiniMode.Text = "REMOTO";
+                TxtDacPageMode.Text = "DAC Remoto: " + _activePeer.DeviceName + " (" + _activePeer.DacName + ")";
             }
             else
             {
-                TxtActivePeerSub.Text = "Modo Stream Xbox: la música de " + _activePeer.DeviceName + " suena en tu Xbox / TV";
-                TxtRailMode.Text = "Stream -> Xbox";
-                TxtStatMode.Text = "STREAM";
-                TxtMiniMode.Text = "STREAM: " + _activePeer.DeviceName;
+                TxtActivePeerSub.Text = "Stream hacia Xbox: suena en tu TV desde " + _activePeer.DeviceName;
+                TxtMiniMode.Text = "STREAM";
+                TxtDacPageMode.Text = "Xbox Audio (Streaming desde " + _activePeer.DeviceName + ")";
+            }
+        }
+
+        // ── PARAMETRIC EQ (DAC & EQ) ──────────────────────────────────────
+        private async void OnRemoteEqPresetClicked(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            string tag = btn != null ? btn.Tag as string : "FLAT";
+            double[] gains = new double[10];
+
+            if (tag == "FLAT")
+            {
+                _eqEnabled = false;
+                _eqPreampDb = 0.0;
+                _eqPresetName = "Flat (Bit-Perfect)";
+            }
+            else if (tag == "HARMAN")
+            {
+                _eqEnabled = true;
+                _eqPreampDb = -2.5;
+                _eqPresetName = "Harman Target";
+                gains = new[] { 3.0, 2.5, 1.0, -0.5, -0.5, 0.5, 1.5, 2.0, 1.5, 1.0 };
+            }
+            else if (tag == "WARM")
+            {
+                _eqEnabled = true;
+                _eqPreampDb = -2.0;
+                _eqPresetName = "Warm Hi-Fi";
+                gains = new[] { 2.5, 2.0, 1.5, 0.5, 0.0, -0.5, -1.0, -1.0, -0.5, 0.0 };
+            }
+            else if (tag == "BASS")
+            {
+                _eqEnabled = true;
+                _eqPreampDb = -3.5;
+                _eqPresetName = "Bass Boost";
+                gains = new[] { 4.5, 4.0, 2.5, 1.0, 0.0, 0.0, 0.5, 1.0, 1.0, 0.5 };
+            }
+            else if (tag == "VOCAL")
+            {
+                _eqEnabled = true;
+                _eqPreampDb = -2.0;
+                _eqPresetName = "Vocal Clarity";
+                gains = new[] { -1.5, -1.0, 0.0, 1.0, 2.5, 3.0, 2.0, 1.0, 0.5, 0.0 };
+            }
+
+            for (int i = 0; i < _eqBands.Count && i < gains.Length; i++)
+            {
+                _eqBands[i].GainDb = gains[i];
+            }
+            await PushEqToPeerAsync();
+        }
+
+        private async void OnEqBandMinusClicked(object sender, RoutedEventArgs e)
+        {
+            EqBandItem b = ((FrameworkElement)sender).Tag as EqBandItem;
+            if (b == null) return;
+            b.GainDb -= 1.0;
+            _eqEnabled = true;
+            _eqPresetName = "Custom";
+            await PushEqToPeerAsync();
+        }
+
+        private async void OnEqBandPlusClicked(object sender, RoutedEventArgs e)
+        {
+            EqBandItem b = ((FrameworkElement)sender).Tag as EqBandItem;
+            if (b == null) return;
+            b.GainDb += 1.0;
+            _eqEnabled = true;
+            _eqPresetName = "Custom";
+            await PushEqToPeerAsync();
+        }
+
+        private async Task PushEqToPeerAsync()
+        {
+            TxtEqPresetName.Text = _eqPresetName;
+            if (_activePeer == null)
+            {
+                TxtEqStatus.Text = "Conecta tu PC o Linux en Dispositivos para enviar este ajuste (" + _eqPresetName + ").";
+                return;
+            }
+            double[] g = new double[_eqBands.Count];
+            for (int i = 0; i < _eqBands.Count; i++) g[i] = _eqBands[i].GainDb;
+
+            bool ok = await _connect.SendRemoteEqAsync(_activePeer, _eqEnabled, _eqPreampDb, g, _eqPresetName);
+            TxtEqStatus.Text = ok
+                ? ("EQ aplicado en " + _activePeer.DeviceName + ": " + _eqPresetName)
+                : ("No se pudo aplicar EQ en " + _activePeer.DeviceName);
+        }
+
+        // ── RIGHT PANEL & NOW PLAYING OVERLAY ─────────────────────────────
+        private void OnRightModeLyricsClicked(object sender, RoutedEventArgs e)
+        {
+            _rightShowQueue = false;
+            BtnRightLyrics.Style = (Style)Application.Current.Resources["KairoPrimaryButtonStyle"];
+            BtnRightQueue.Style = (Style)Application.Current.Resources["KairoActionButtonStyle"];
+            RightLyricsListView.Visibility = Visibility.Visible;
+            RightQueueListView.Visibility = Visibility.Collapsed;
+            TxtRightEmpty.Visibility = _displayedLyrics.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnRightModeQueueClicked(object sender, RoutedEventArgs e)
+        {
+            _rightShowQueue = true;
+            BtnRightLyrics.Style = (Style)Application.Current.Resources["KairoActionButtonStyle"];
+            BtnRightQueue.Style = (Style)Application.Current.Resources["KairoPrimaryButtonStyle"];
+            RightLyricsListView.Visibility = Visibility.Collapsed;
+            RightQueueListView.Visibility = Visibility.Visible;
+            TxtRightEmpty.Visibility = Visibility.Collapsed;
+        }
+
+        private void OnOpenNowPlayingClicked(object sender, RoutedEventArgs e)
+        {
+            OpenNowPlayingOverlay();
+        }
+
+        private void OnCloseNowPlayingClicked(object sender, RoutedEventArgs e)
+        {
+            CloseNowPlayingOverlay();
+        }
+
+        private void OnNpOpenDacEqClicked(object sender, RoutedEventArgs e)
+        {
+            CloseNowPlayingOverlay();
+            SelectTab("DacEq", true);
+        }
+
+        private void OpenNowPlayingOverlay()
+        {
+            OverlayNowPlaying.Visibility = Visibility.Visible;
+            ApplyNpSubMode(_npMode);
+            BtnNpPlayPause.Focus(FocusState.Programmatic);
+        }
+
+        private void CloseNowPlayingOverlay()
+        {
+            OverlayNowPlaying.Visibility = Visibility.Collapsed;
+            BtnPillExpand.Focus(FocusState.Programmatic);
+        }
+
+        private void OnNpModeAlbumClicked(object sender, RoutedEventArgs e) { ApplyNpSubMode("ALBUM"); }
+        private void OnNpModeLyricsClicked(object sender, RoutedEventArgs e) { ApplyNpSubMode("LYRICS"); }
+        private void OnNpModeQueueClicked(object sender, RoutedEventArgs e) { ApplyNpSubMode("QUEUE"); }
+
+        private void ApplyNpSubMode(string mode)
+        {
+            _npMode = mode;
+            BtnNpModeAlbum.Style = (Style)Application.Current.Resources[mode == "ALBUM" ? "KairoPrimaryButtonStyle" : "KairoActionButtonStyle"];
+            BtnNpModeLyrics.Style = (Style)Application.Current.Resources[mode == "LYRICS" ? "KairoPrimaryButtonStyle" : "KairoActionButtonStyle"];
+            BtnNpModeQueue.Style = (Style)Application.Current.Resources[mode == "QUEUE" ? "KairoPrimaryButtonStyle" : "KairoActionButtonStyle"];
+
+            if (mode == "ALBUM")
+            {
+                NpRightPane.Visibility = Visibility.Collapsed;
+                NpRightColumnDef.Width = new GridLength(0);
+            }
+            else
+            {
+                NpRightPane.Visibility = Visibility.Visible;
+                NpRightColumnDef.Width = new GridLength(1, GridUnitType.Star);
+                bool showQueue = (mode == "QUEUE");
+                NpLyricsListView.Visibility = showQueue ? Visibility.Collapsed : Visibility.Visible;
+                NpQueueListView.Visibility = showQueue ? Visibility.Visible : Visibility.Collapsed;
+                TxtNpLyricsEmpty.Visibility = (!showQueue && _displayedLyrics.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private void OnLyricSyncMinusClicked(object sender, RoutedEventArgs e)
+        {
+            _lyricOffsetMs -= 500;
+            TxtNpLyricOffset.Text = (_lyricOffsetMs / 1000.0).ToString("0.0") + "s";
+            _lastActiveLyricIdx = -1;
+        }
+
+        private void OnLyricSyncPlusClicked(object sender, RoutedEventArgs e)
+        {
+            _lyricOffsetMs += 500;
+            TxtNpLyricOffset.Text = (_lyricOffsetMs / 1000.0).ToString("+0.0;-0.0;0.0") + "s";
+            _lastActiveLyricIdx = -1;
+        }
+
+        private async void OnSearchLrclibDialogClicked(object sender, RoutedEventArgs e)
+        {
+            PlaybackSnapshot snap = (_mode == AppPlaybackMode.RemoteControl && _remoteSnapshot != null)
+                ? _remoteSnapshot
+                : _engine.GetSnapshot();
+
+            StackPanel panel = new StackPanel();
+            panel.Spacing = 10;
+
+            TextBox queryBox = new TextBox();
+            queryBox.PlaceholderText = "Artista + Título";
+            queryBox.Text = ((snap.Artist ?? "") + " " + (snap.Title == "Not Playing" ? "" : snap.Title)).Trim();
+            panel.Children.Add(queryBox);
+
+            _isDialogOpen = true;
+            try
+            {
+                ContentDialog dlg = new ContentDialog();
+                dlg.Title = "Buscar letra en LRCLIB";
+                dlg.Content = panel;
+                dlg.PrimaryButtonText = "Buscar";
+                dlg.CloseButtonText = "Cancelar";
+                dlg.DefaultButton = ContentDialogButton.Primary;
+
+                ContentDialogResult res = await dlg.ShowAsync();
+                if (res == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(queryBox.Text))
+                {
+                    LyricsResult lr = await _lyrics.SearchLyricsByQueryAsync(queryBox.Text);
+                    if (lr.Lines.Count > 0)
+                    {
+                        _manualOverrideLyrics = lr.Lines;
+                        _manualOverrideTrackId = snap.TrackId;
+                        _lastLyricsSignature = "";
+                    }
+                }
+            }
+            finally
+            {
+                _isDialogOpen = false;
             }
         }
 
         // ── TRANSPORT ACTIONS ─────────────────────────────────────────────
-        private async void OnPlayPauseClicked(object sender, RoutedEventArgs e)
-        {
-            await TogglePlayPauseAsync();
-        }
-
-        private async void OnPrevClicked(object sender, RoutedEventArgs e)
-        {
-            await PreviousTrackAsync();
-        }
-
-        private async void OnNextClicked(object sender, RoutedEventArgs e)
-        {
-            await NextTrackAsync();
-        }
+        private async void OnPlayPauseClicked(object sender, RoutedEventArgs e) { await TogglePlayPauseAsync(); }
+        private async void OnPrevClicked(object sender, RoutedEventArgs e) { await PreviousTrackAsync(); }
+        private async void OnNextClicked(object sender, RoutedEventArgs e) { await NextTrackAsync(); }
+        private async void OnVolDownClicked(object sender, RoutedEventArgs e) { await StepVolumeAsync(-5); }
+        private async void OnVolUpClicked(object sender, RoutedEventArgs e) { await StepVolumeAsync(5); }
 
         private async void OnShuffleClicked(object sender, RoutedEventArgs e)
         {
@@ -922,20 +1475,37 @@ namespace KAIROPlayer.Xbox
                 _engine.ToggleMute();
         }
 
-        private async void OnVolDownClicked(object sender, RoutedEventArgs e)
+        private async void OnSeekBack10Clicked(object sender, RoutedEventArgs e)
         {
-            await StepVolumeAsync(-5);
+            await SeekRelativeAsync(-10000);
         }
 
-        private async void OnVolUpClicked(object sender, RoutedEventArgs e)
+        private async void OnSeekForward10Clicked(object sender, RoutedEventArgs e)
         {
-            await StepVolumeAsync(5);
+            await SeekRelativeAsync(10000);
         }
 
-        private async void OnSeekSliderChanged(object sender, PointerRoutedEventArgs e)
+        private async Task SeekRelativeAsync(long deltaMs)
         {
-            await ApplySliderSeekAsync();
+            PlaybackSnapshot snap = (_mode == AppPlaybackMode.RemoteControl && _remoteSnapshot != null)
+                ? _remoteSnapshot
+                : _engine.GetSnapshot();
+            long target = Math.Max(0, snap.PositionMs + deltaMs);
+            if (snap.DurationMs > 0 && target > snap.DurationMs) target = snap.DurationMs;
+
+            if (_mode == AppPlaybackMode.RemoteControl && _activePeer != null)
+            {
+                JsonObject extra = new JsonObject();
+                extra["positionMs"] = JsonValue.CreateNumberValue(target);
+                await _connect.SendRemoteCommandAsync(_activePeer, "seek", extra);
+            }
+            else
+            {
+                _engine.SeekMilliseconds(target);
+            }
         }
+
+        private async void OnSeekSliderChanged(object sender, PointerRoutedEventArgs e) { await ApplySliderSeekAsync(); }
 
         private async void OnSeekSliderKeyUp(object sender, KeyRoutedEventArgs e)
         {
@@ -1018,13 +1588,24 @@ namespace KAIROPlayer.Xbox
             }
         }
 
-        // ── RENDER SNAPSHOT TO XAML ───────────────────────────────────────
+        // ── RENDER SNAPSHOT ───────────────────────────────────────────────
         private async void RenderSnapshot(PlaybackSnapshot snap)
         {
             if (snap == null) return;
 
+            if (snap.TrackId != _lastTrackId)
+            {
+                _lastTrackId = snap.TrackId ?? "";
+                if (_manualOverrideTrackId != _lastTrackId)
+                {
+                    _manualOverrideLyrics = null;
+                    _manualOverrideTrackId = "";
+                }
+                UpdateFavoriteButtons(_lastTrackId);
+            }
+
             TxtSrcBadge.Text = string.IsNullOrEmpty(snap.SourceBadge) ? "IDLE" : snap.SourceBadge;
-            TxtDspBadge.Text = string.IsNullOrEmpty(snap.DspBadge) ? "DIRECT" : snap.DspBadge;
+            TxtDspBadge.Text = string.IsNullOrEmpty(snap.DspBadge) ? (_eqEnabled ? _eqPresetName : "BYPASS") : snap.DspBadge;
             TxtOutBadge.Text = string.IsNullOrEmpty(snap.OutBadge) ? "XBOX" : snap.OutBadge;
             TxtDacBadge.Text = string.IsNullOrEmpty(snap.DacName) ? "Xbox Console Audio" : snap.DacName;
 
@@ -1032,26 +1613,35 @@ namespace KAIROPlayer.Xbox
             {
                 TxtStatusBadge.Text = "PLAYING";
                 TxtStatusBadge.Foreground = (Brush)Application.Current.Resources["KairoGreen"];
+                TxtTopStatus.Text = "PLAYING";
+                TxtTopStatus.Foreground = (Brush)Application.Current.Resources["KairoGreen"];
+                LedSrc.Fill = (Brush)Application.Current.Resources["KairoGreen"];
             }
             else if (snap.IsActive)
             {
                 TxtStatusBadge.Text = "PAUSED";
                 TxtStatusBadge.Foreground = (Brush)Application.Current.Resources["KairoGold"];
+                TxtTopStatus.Text = "PAUSED";
+                TxtTopStatus.Foreground = (Brush)Application.Current.Resources["KairoGold"];
+                LedSrc.Fill = (Brush)Application.Current.Resources["KairoGold"];
             }
             else
             {
                 TxtStatusBadge.Text = "STANDBY";
                 TxtStatusBadge.Foreground = (Brush)Application.Current.Resources["KairoText2"];
+                TxtTopStatus.Text = "STANDBY";
+                TxtTopStatus.Foreground = (Brush)Application.Current.Resources["KairoText2"];
+                LedSrc.Fill = (Brush)Application.Current.Resources["KairoTextMuted"];
             }
 
-            string title = string.IsNullOrEmpty(snap.Title) ? "Not Playing" : snap.Title;
+            string title = string.IsNullOrEmpty(snap.Title) || snap.Title == "Not Playing" ? "KAIRO" : snap.Title;
             string artistLine = string.IsNullOrEmpty(snap.Artist)
                 ? snap.TransportLabel
                 : (string.IsNullOrEmpty(snap.Album) ? snap.Artist : (snap.Artist + " — " + snap.Album));
 
             TxtMiniTitle.Text = title;
             TxtMiniArtist.Text = artistLine;
-            TxtNpTitle.Text = title;
+            TxtNpTitle.Text = string.IsNullOrEmpty(snap.Title) ? "Not Playing" : snap.Title;
             TxtNpArtist.Text = artistLine;
             TxtNpQuality.Text = string.IsNullOrEmpty(snap.QualityLabel) ? snap.TransportLabel : (snap.QualityLabel + " • " + snap.TransportLabel);
 
@@ -1060,13 +1650,12 @@ namespace KAIROPlayer.Xbox
             BtnNpPlayPause.Content = playIcon;
 
             BtnNpShuffle.Content = "SHF: " + snap.ShuffleMode;
-            BtnQueueShuffle.Content = "Shuffle: " + snap.ShuffleMode;
             BtnNpRepeat.Content = "RPT: " + snap.RepeatMode;
-            BtnQueueRepeat.Content = "Repeat: " + snap.RepeatMode;
 
             string volText = snap.Muted ? "MUTE" : (snap.VolumePercent + "%");
-            TxtMiniVolume.Text = "VOL " + volText;
+            TxtMiniVolume.Text = volText;
             TxtNpVolume.Text = volText;
+            TxtDacVolume.Text = volText;
             BtnNpMute.Content = snap.Muted ? "🔇" : "🔊";
 
             double pct = (snap.DurationMs > 0)
@@ -1078,20 +1667,19 @@ namespace KAIROPlayer.Xbox
                 NpSeekSlider.Value = pct;
             }
 
-            string timeStr = TrackItem.FormatMs(snap.PositionMs) + " / " + TrackItem.FormatMs(snap.DurationMs);
-            TxtMiniTime.Text = timeStr;
             TxtNpElapsed.Text = TrackItem.FormatMs(snap.PositionMs);
             TxtNpTotal.Text = TrackItem.FormatMs(snap.DurationMs);
 
-            // Queue incremental update
+            // Queue update
             string qSig = snap.TrackId + "|" + snap.Queue.Count + "|" + (snap.Queue.Count > 0 ? snap.Queue[0].TrackId : "");
             if (qSig != _lastQueueSignature)
             {
                 _lastQueueSignature = qSig;
-                QueueListView.ItemsSource = snap.Queue;
+                RightQueueListView.ItemsSource = snap.Queue;
+                NpQueueListView.ItemsSource = snap.Queue;
             }
 
-            // Artwork update (cached by key)
+            // Artwork update
             string artKey = snap.TrackId + "|" + snap.ArtworkUrl;
             if (artKey != _lastArtworkKey)
             {
@@ -1099,26 +1687,30 @@ namespace KAIROPlayer.Xbox
                 await UpdateArtworkImagesAsync(snap);
             }
 
-            // Lyrics update & active line sync
-            string lyrSig = snap.TrackId + "|" + snap.Lyrics.Count;
+            // Lyrics update
+            List<LyricLine> activeLyricsSource = (_manualOverrideLyrics != null && _manualOverrideTrackId == snap.TrackId)
+                ? _manualOverrideLyrics
+                : snap.Lyrics;
+
+            string lyrSig = snap.TrackId + "|" + activeLyricsSource.Count + "|" + (_manualOverrideLyrics != null ? "M" : "A");
             if (lyrSig != _lastLyricsSignature)
             {
                 _lastLyricsSignature = lyrSig;
                 _lastActiveLyricIdx = -1;
-                _displayedLyrics = new List<LyricLine>(snap.Lyrics);
-                LyricsListView.ItemsSource = _displayedLyrics;
-                TxtLyricsEmpty.Visibility = _displayedLyrics.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-                TxtLyricsHeader.Text = snap.LyricsSynced
-                    ? "LETRAS SINCRONIZADAS (LRCLIB)"
-                    : (_displayedLyrics.Count > 0 ? "LETRA DE LA CANCIÓN (LRCLIB)" : "LETRAS SINCRONIZADAS (LRCLIB)");
+                _displayedLyrics = new List<LyricLine>(activeLyricsSource);
+                RightLyricsListView.ItemsSource = _displayedLyrics;
+                NpLyricsListView.ItemsSource = _displayedLyrics;
+                TxtRightEmpty.Visibility = (!_rightShowQueue && _displayedLyrics.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
+                TxtNpLyricsEmpty.Visibility = (_npMode == "LYRICS" && _displayedLyrics.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
             }
 
-            if (snap.LyricsSynced && _displayedLyrics.Count > 0)
+            if (_displayedLyrics.Count > 0 && (snap.LyricsSynced || _manualOverrideLyrics != null))
             {
+                long adjustedPos = snap.PositionMs + _lyricOffsetMs;
                 int activeIdx = -1;
                 for (int i = 0; i < _displayedLyrics.Count; i++)
                 {
-                    if (_displayedLyrics[i].TimeMs <= snap.PositionMs + 250)
+                    if (_displayedLyrics[i].TimeMs <= adjustedPos + 250)
                     {
                         activeIdx = i;
                     }
@@ -1137,7 +1729,11 @@ namespace KAIROPlayer.Xbox
                     }
                     if (activeIdx >= 0 && activeIdx < _displayedLyrics.Count)
                     {
-                        try { LyricsListView.ScrollIntoView(_displayedLyrics[activeIdx], ScrollIntoViewAlignment.Leading); }
+                        try
+                        {
+                            RightLyricsListView.ScrollIntoView(_displayedLyrics[activeIdx], ScrollIntoViewAlignment.Leading);
+                            NpLyricsListView.ScrollIntoView(_displayedLyrics[activeIdx], ScrollIntoViewAlignment.Leading);
+                        }
                         catch { }
                     }
                 }

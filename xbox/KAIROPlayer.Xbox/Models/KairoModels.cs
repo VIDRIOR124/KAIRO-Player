@@ -330,4 +330,95 @@ namespace KAIROPlayer.Xbox.Models
             Lyrics = new List<LyricLine>();
         }
     }
+
+    public sealed class PlaylistEntry
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public List<string> TrackIds { get; set; }
+
+        public PlaylistEntry()
+        {
+            Id = string.Empty;
+            Name = "Playlist";
+            TrackIds = new List<string>();
+        }
+    }
+
+    public sealed class BrowseCardItem
+    {
+        public string Kind { get; set; }
+        public string Key { get; set; }
+        public string Title { get; set; }
+        public string Subtitle { get; set; }
+        public string CountLabel { get; set; }
+        public string TierLabel { get; set; }
+        public string ArtworkUrl { get; set; }
+        public List<TrackItem> Tracks { get; set; }
+
+        public BrowseCardItem()
+        {
+            Kind = "ALBUM";
+            Key = string.Empty;
+            Title = string.Empty;
+            Subtitle = string.Empty;
+            CountLabel = string.Empty;
+            TierLabel = "SQ";
+            ArtworkUrl = string.Empty;
+            Tracks = new List<TrackItem>();
+        }
+
+        public ImageSource ArtworkImage
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(ArtworkUrl)) return null;
+                try { return new BitmapImage(new Uri(ArtworkUrl)); }
+                catch { return null; }
+            }
+        }
+    }
+
+    public sealed class EqBandItem : INotifyPropertyChanged
+    {
+        private double _gainDb;
+
+        public int Index { get; set; }
+        public string FreqLabel { get; set; }
+
+        public EqBandItem()
+        {
+            FreqLabel = "1kHz";
+        }
+
+        public double GainDb
+        {
+            get { return _gainDb; }
+            set
+            {
+                double clamped = Math.Max(-12.0, Math.Min(12.0, Math.Round(value * 2.0) / 2.0));
+                if (Math.Abs(_gainDb - clamped) > 0.01)
+                {
+                    _gainDb = clamped;
+                    PropertyChangedEventHandler h = PropertyChanged;
+                    if (h != null)
+                    {
+                        h(this, new PropertyChangedEventArgs("GainDb"));
+                        h(this, new PropertyChangedEventArgs("DisplayGain"));
+                    }
+                }
+            }
+        }
+
+        public string DisplayGain
+        {
+            get
+            {
+                if (_gainDb > 0.05) return "+" + _gainDb.ToString("0.0") + " dB";
+                return _gainDb.ToString("0.0") + " dB";
+            }
+        }
+
+        public event PropertyChangedEventHandler PropertyChanged;
+    }
 }
