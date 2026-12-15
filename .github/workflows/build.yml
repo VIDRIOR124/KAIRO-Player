@@ -45,7 +45,7 @@ jobs:
             }
             if (-not $ready) { throw "Timeout waiting for KAIROPlayer HTTP backend" }
             $status = (Invoke-WebRequest -Uri "http://127.0.0.1:47821/api/status" -UseBasicParsing).Content
-            if ($status -notmatch '"state"') { throw "Unexpected /api/status payload: $status" }
+            if ($status -notmatch '"isPlaying"' -or $status -notmatch '"platform"') { throw "Unexpected /api/status payload: $status" }
             $devs = Invoke-WebRequest -Uri "http://127.0.0.1:47821/api/devices" -UseBasicParsing
             if ($devs.StatusCode -ne 200) { throw "/api/devices returned $($devs.StatusCode)" }
             $root = (Invoke-WebRequest -Uri "http://127.0.0.1:47821/" -UseBasicParsing).Content
@@ -238,7 +238,8 @@ jobs:
             sleep 0.5
           done
           test "$READY" -eq 1
-          curl -sf http://127.0.0.1:47821/api/status | grep -q '"state"'
+          curl -sf http://127.0.0.1:47821/api/status | grep -q '"isPlaying"'
+          curl -sf http://127.0.0.1:47821/api/status | grep -q '"LINUX"'
           curl -sf http://127.0.0.1:47821/api/devices | grep -q '"ALSA"'
           curl -sf http://127.0.0.1:47821/ | grep -qi 'KAIRO'
           kill "$PID"

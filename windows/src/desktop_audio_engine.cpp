@@ -735,7 +735,7 @@ void DesktopAudioEngine::close_decoder_locked() {
     sacd_reader_raw_ = nullptr;
     cached_sacd_json_.clear();
     if (opened_fd_ >= 0) {
-        _close(opened_fd_);
+        hifi_close_fd(opened_fd_);
         opened_fd_ = -1;
     }
     if (flac_handle_) {
@@ -1071,7 +1071,7 @@ void DesktopAudioEngine::close_dj_deck_b_locked() {
     close_mf_reader(dj_deck_b_.mf.reader);
     dj_deck_b_.dsd_reader.reset();
     if (dj_deck_b_.opened_fd >= 0) {
-        _close(dj_deck_b_.opened_fd);
+        hifi_close_fd(dj_deck_b_.opened_fd);
         dj_deck_b_.opened_fd = -1;
     }
     dj_deck_b_ = {};
@@ -1291,7 +1291,7 @@ bool DesktopAudioEngine::stage_dj_next(const std::string& utf8_path, double cue_
             auto dr = std::make_unique<hifi::dsd::DffReader>();
             if (dr->open(fd)) r = std::move(dr);
         }
-        if (!r) { _close(fd); return false; }
+        if (!r) { hifi_close_fd(fd); return false; }
         const auto& info = r->track_info();
         prep.opened_fd    = fd;
         prep.dsd_rate_hz  = info.dsd_sample_rate;
@@ -1372,7 +1372,7 @@ bool DesktopAudioEngine::stage_dj_next(const std::string& utf8_path, double cue_
         if (prep.flac_handle) drflac_close(static_cast<drflac*>(prep.flac_handle));
         if (prep.wav.fp) std::fclose(prep.wav.fp);
         close_mf_reader(prep.mf.reader);
-        if (prep.opened_fd >= 0) _close(prep.opened_fd);
+        if (prep.opened_fd >= 0) hifi_close_fd(prep.opened_fd);
         return false;
     }
 
@@ -3587,12 +3587,14 @@ bool DesktopAudioEngine::render_wasapi(uint8_t* dst, uint32_t frames, const Wasa
 bool DesktopAudioEngine::render_asio(void* const* ch_bufs, uint32_t frames, const AsioStreamFormat& fmt) {
     if (!ch_bufs || !ch_bufs[0] || !ch_bufs[1] || frames == 0) return false;
 
+#ifdef _WIN32
     // Asegurar COM inicializado en el hilo de callback ASIO (necesario para Media Foundation MP3/AAC)
     thread_local bool tls_com_ready = false;
     if (!tls_com_ready) {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         tls_com_ready = true;
     }
+#endif
 
     auto bytes_per_sample = [](int32_t st) -> size_t {
         switch (st) {
@@ -3843,7 +3845,7 @@ std::string DesktopAudioEngine::probe_sacd_iso_json(const std::string& utf8_path
     if (reader.open(fd)) {
         json = reader.album_metadata().to_json(0);
     }
-    _close(fd);
+    hifi_close_fd(fd);
     return json;
 }
 

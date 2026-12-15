@@ -92,6 +92,10 @@ static inline int hifi_open_rdonly_utf8(const std::string& utf8) {
     return _wopen(hifi_utf8_to_wide(utf8).c_str(), _O_RDONLY | _O_BINARY);
 }
 
+static inline int hifi_close_fd(int fd) {
+    return _close(fd);
+}
+
 static inline void hifi_localtime(const std::time_t* t, std::tm* out) {
     localtime_s(out, t);
 }
@@ -107,9 +111,6 @@ static inline void hifi_localtime(const std::time_t* t, std::tm* out) {
 #endif
 #ifndef _ftelli64
 #define _ftelli64 ftello
-#endif
-#ifndef _close
-#define _close ::close
 #endif
 #ifndef _O_RDONLY
 #define _O_RDONLY O_RDONLY
@@ -132,6 +133,10 @@ static inline FILE* hifi_fopen_utf8(const std::string& utf8, const char* mode) {
 
 static inline int hifi_open_rdonly_utf8(const std::string& utf8) {
     return ::open(utf8.c_str(), O_RDONLY);
+}
+
+static inline int hifi_close_fd(int fd) {
+    return ::close(fd);
 }
 
 static inline void hifi_localtime(const std::time_t* t, std::tm* out) {
