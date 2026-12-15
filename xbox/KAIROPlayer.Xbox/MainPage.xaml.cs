@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using KAIROPlayer.Xbox.Models;
 using KAIROPlayer.Xbox.Services;
@@ -42,6 +43,7 @@ namespace KAIROPlayer.Xbox
         private readonly List<TrackItem> _remoteTracks = new List<TrackItem>();
         private readonly List<TrackItem> _localTracks = new List<TrackItem>();
         private readonly List<EqBandItem> _eqBands = new List<EqBandItem>();
+        private readonly ObservableCollection<PeerDevice> _peersCollection = new ObservableCollection<PeerDevice>();
 
         private DispatcherTimer _uiTimer;
         private DispatcherTimer _gamepadTimer;
@@ -90,6 +92,7 @@ namespace KAIROPlayer.Xbox
 
             BuildSpectrumBars();
             BuildEqBands();
+            PeersItemsControl.ItemsSource = _peersCollection;
             ApplyTvOverscanMargins();
             SelectTab("Home", false);
         }
@@ -980,13 +983,52 @@ namespace KAIROPlayer.Xbox
         private void RefreshPeersList()
         {
             List<PeerDevice> peers = _connect.GetPeersSnapshot();
+            Dictionary<string, PeerDevice> incomingById = new Dictionary<string, PeerDevice>();
             for (int i = 0; i < peers.Count; i++)
             {
                 peers[i].IsConnected = (_activePeer != null && peers[i].DeviceId == _activePeer.DeviceId);
+                incomingById[peers[i].DeviceId] = peers[i];
             }
-            TxtStatPeers.Text = peers.Count.ToString();
-            TxtNoPeersHint.Visibility = peers.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            PeersItemsControl.ItemsSource = peers;
+
+            // Remove peers that went offline
+            for (int i = _peersCollection.Count - 1; i >= 0; i--)
+            {
+                if (!incomingById.ContainsKey(_peersCollection[i].DeviceId))
+                {
+                    _peersCollection.RemoveAt(i);
+                }
+            }
+
+            // Update only when connection/pair status changed (do NOT recreate buttons on 2s UDP heartbeats!)
+            for (int i = 0; i < peers.Count; i++)
+            {
+                PeerDevice p = peers[i];
+                int existingIdx = -1;
+                for (int j = 0; j < _peersCollection.Count; j++)
+                {
+                    if (_peersCollection[j].DeviceId == p.DeviceId)
+                    {
+                        existingIdx = j;
+                        break;
+                    }
+                }
+
+                if (existingIdx < 0)
+                {
+                    _peersCollection.Add(p);
+                }
+                else
+                {
+                    PeerDevice cur = _peersCollection[existingIdx];
+                    if (cur.IsConnected != p.IsConnected || cur.IsPaired != p.IsPaired || cur.Ip != p.Ip || cur.Port != p.Port)
+                    {
+                        _peersCollection[existingIdx] = p;
+                    }
+                }
+            }
+
+            TxtStatPeers.Text = _peersCollection.Count.ToString();
+            TxtNoPeersHint.Visibility = _peersCollection.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void OnRegenPinClicked(object sender, RoutedEventArgs e)
