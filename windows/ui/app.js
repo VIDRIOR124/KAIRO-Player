@@ -2994,7 +2994,7 @@ function renderConnect(root) {
           <div style="font-size:11.5px;color:var(--text-2)">Transfiere canción + segundo exacto o sincroniza Favoritos y Playlists</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          ${st.controllingRemote ? `<button class="pill-btn primary" id="btn-handoff-pull">Continuar aquí en PC</button>` : `<button class="pill-btn primary" id="btn-handoff-push">Pasar al celular</button>`}
+          ${st.controllingRemote ? `<button class="pill-btn primary" id="btn-handoff-pull">Continuar aquí en PC</button>` : `<button class="pill-btn primary" id="btn-handoff-push">Pasar al dispositivo</button>`}
           <button class="pill-btn" id="btn-sync-col">Sincronizar Favoritos &amp; Playlists</button>
         </div>
       </div>` : ''}
@@ -3015,7 +3015,7 @@ function renderConnect(root) {
             <span class="q-badge ${ctrl ? 'green' : ''}">${ctrl ? 'CONTROLANDO' : 'CONECTAR'}</span>
           </div>
         </div>`;
-  }).join('') : '<div class="panel-card" style="color:var(--text-2);font-size:12.5px;">Abre KAIRO Player en tu celular Android en el mismo Wi-Fi o conéctalo manualmente por IP abajo.</div>'}
+  }).join('') : '<div class="panel-card" style="color:var(--text-2);font-size:12.5px;">Abre KAIRO Player en tu Android, Xbox o PC en el mismo Wi-Fi o conéctalo manualmente por IP abajo.</div>'}
 
     ${(st.savedPeers || []).length ? `
       <div class="section-hdr" style="margin-top:16px;">Dispositivos guardados (${st.savedPeers.length})</div>
@@ -3036,7 +3036,7 @@ function renderConnect(root) {
     ` : ''}
 
     <div class="input-row" style="margin-top:14px;">
-      <input class="text-input" id="manual-ip" placeholder="IP del celular (ej. 192.168.0.3)" />
+      <input class="text-input" id="manual-ip" placeholder="IP del dispositivo (ej. 192.168.0.3)" />
       <button class="pill-btn primary" id="btn-manual-ip">Conectar IP</button>
     </div>
 

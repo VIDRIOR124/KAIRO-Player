@@ -267,3 +267,66 @@ jobs:
           name: KAIROPlayer-Linux-${{ matrix.arch }}
           path: KAIROPlayer-Linux-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
+
+  xbox-uwp:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2
+
+      - name: Generate Xbox Dev Cert and Build MSIX (x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $uapDir = "C:\Program Files (x86)\Windows Kits\10\Platforms\UAP"
+          $sdkVer = "10.0.22621.0"
+          if (Test-Path $uapDir) {
+            $foundSdk = Get-ChildItem $uapDir -Directory | Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty Name
+            if ($foundSdk) { $sdkVer = $foundSdk }
+          }
+          Write-Host "Detected UAP SDK: $sdkVer"
+
+          $projDir = "xbox\KAIROPlayer.Xbox"
+          $pfxPath = Join-Path $projDir "KAIROPlayer.Xbox_TemporaryKey.pfx"
+          $cerPath = Join-Path $projDir "KAIROPlayer.Xbox_DevCert.cer"
+
+          $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=VIDRIOR124" -KeyUsage DigitalSignature -FriendlyName "KAIRO Player Xbox Dev" -CertStoreLocation "Cert:\CurrentUser\My" -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+          $pwd = ConvertTo-SecureString -String "kairo-dev-cert" -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $pwd | Out-Null
+          Export-Certificate -Cert $cert -FilePath $cerPath | Out-Null
+
+          msbuild xbox\KAIROPlayer.Xbox.sln /t:Restore /p:Configuration=Release /p:Platform=x64 /p:TargetPlatformVersion=$sdkVer
+          if ($LASTEXITCODE -ne 0) { throw "MSBuild Restore failed" }
+
+          msbuild xbox\KAIROPlayer.Xbox.sln /p:Configuration=Release /p:Platform=x64 /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly /p:GenerateAppxPackageOnBuild=true /p:AppxPackageSigningEnabled=true /p:PackageCertificateKeyFile=KAIROPlayer.Xbox_TemporaryKey.pfx /p:TargetPlatformVersion=$sdkVer
+          if ($LASTEXITCODE -ne 0) { throw "MSBuild Build failed" }
+
+      - name: Stage and Package KAIROPlayer-Xbox-x64.zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pkg = Get-ChildItem -Path "xbox\KAIROPlayer.Xbox\AppPackages" -Recurse -File | Where-Object { $_.Extension -in ".msix", ".appx" } | Select-Object -First 1
+          if (-not $pkg) { throw "No .msix or .appx package was generated!" }
+
+          $pkgDir = $pkg.Directory.FullName
+          $stage = "KAIROPlayer-Xbox-x64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -Path (Join-Path $pkgDir "*") -Destination $stage -Recurse -Force
+          Copy-Item -Path "xbox\KAIROPlayer.Xbox\KAIROPlayer.Xbox_DevCert.cer" -Destination $stage -Force
+          Copy-Item -Path "xbox\INSTALL_XBOX_DEV_MODE.md" -Destination $stage -Force
+
+          Get-ChildItem -Path $stage -Recurse -File | ForEach-Object { Write-Host "Staged: $($_.FullName)" }
+          Compress-Archive -Path "$stage\*" -DestinationPath "KAIROPlayer-Xbox-x64.zip" -Force
+
+      - name: Upload Xbox Dev Mode artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KAIROPlayer-Xbox-x64
+          path: KAIROPlayer-Xbox-x64.zip
+          if-no-files-found: error

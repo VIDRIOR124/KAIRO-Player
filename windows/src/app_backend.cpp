@@ -2544,6 +2544,7 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
 
     size_t content_len = 0;
     std::string req_token;
+    std::string req_range;
     {
         std::istringstream iss(headers);
         std::string ln;
@@ -2556,6 +2557,9 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
             } else if (low.rfind("x-hifi-token:", 0) == 0) {
                 req_token = ln.substr(13);
                 while (!req_token.empty() && (req_token.front() == ' ' || req_token.front() == '\t')) req_token.erase(req_token.begin());
+            } else if (low.rfind("range:", 0) == 0) {
+                req_range = ln.substr(6);
+                while (!req_range.empty() && (req_range.front() == ' ' || req_range.front() == '\t')) req_range.erase(req_range.begin());
             }
         }
     }
@@ -2738,7 +2742,7 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
             }
         }
         send_json(s, {{"ok", true}});
-    } else if (method == "GET" && path == "/api/stream") {
+    } else if ((method == "GET" || method == "HEAD") && path == "/api/stream") {
         TrackRecord tr;
         if (qparams.count("id") && library_.find_track_by_id(qparams["id"], tr)) {
             std::string target_file = tr.filePath;
@@ -2756,26 +2760,95 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
                 else if (tr.extension == "wav") mime = "audio/wav";
                 else if (tr.extension == "mp3") mime = "audio/mpeg";
                 else if (tr.extension == "m4a" || tr.extension == "alac") mime = "audio/mp4";
+                else if (tr.extension == "ogg" || tr.extension == "opus") mime = "audio/ogg";
+                else if (tr.extension == "aac") mime = "audio/aac";
 
-                std::ostringstream hdr;
-                hdr << "HTTP/1.1 200 OK\r\n"
-                    << "Content-Type: " << mime << "\r\n"
-                    << "Content-Length: " << total_len << "\r\n"
-                    << "Access-Control-Allow-Origin: *\r\n"
-                    << "Connection: close\r\n\r\n";
-                std::string hs = hdr.str();
-                send(s, hs.data(), static_cast<int>(hs.size()), kSendFlags);
-                char chunk[65536];
-                while (true) {
-                    size_t n = std::fread(chunk, 1, sizeof(chunk), fp);
-                    if (n == 0) break;
-                    size_t sent = 0;
-                    while (sent < n) {
-                        int k = send(s, chunk + sent, static_cast<int>(n - sent), kSendFlags);
-                        if (k <= 0) { sent = n; n = 0; break; }
-                        sent += static_cast<size_t>(k);
+                bool has_range = false;
+                bool range_invalid = false;
+                int64_t range_start = 0;
+                int64_t range_end = (total_len > 0) ? (total_len - 1) : 0;
+
+                if (!req_range.empty() && total_len > 0) {
+                    std::string rlow = req_range;
+                    for (char& c : rlow) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    if (rlow.rfind("bytes=", 0) == 0) {
+                        std::string spec = req_range.substr(6);
+                        size_t comma = spec.find(',');
+                        if (comma != std::string::npos) spec = spec.substr(0, comma);
+                        size_t dash = spec.find('-');
+                        if (dash != std::string::npos) {
+                            std::string s_part = spec.substr(0, dash);
+                            std::string e_part = spec.substr(dash + 1);
+                            try {
+                                if (s_part.empty() && !e_part.empty()) {
+                                    int64_t suffix = std::stoll(e_part);
+                                    if (suffix > 0) {
+                                        range_start = (suffix >= total_len) ? 0 : (total_len - suffix);
+                                        range_end = total_len - 1;
+                                        has_range = true;
+                                    } else {
+                                        range_invalid = true;
+                                    }
+                                } else if (!s_part.empty()) {
+                                    range_start = std::stoll(s_part);
+                                    range_end = e_part.empty() ? (total_len - 1) : std::stoll(e_part);
+                                    if (range_end >= total_len) range_end = total_len - 1;
+                                    if (range_start < 0 || range_start >= total_len || range_start > range_end) {
+                                        range_invalid = true;
+                                    } else {
+                                        has_range = true;
+                                    }
+                                }
+                            } catch (...) {
+                                has_range = false;
+                            }
+                        }
                     }
-                    if (n == 0) break;
+                }
+
+                if (range_invalid) {
+                    std::ostringstream hdr;
+                    hdr << "HTTP/1.1 416 Range Not Satisfiable\r\n"
+                        << "Content-Range: bytes */" << total_len << "\r\n"
+                        << "Accept-Ranges: bytes\r\n"
+                        << "Content-Length: 0\r\n"
+                        << "Access-Control-Allow-Origin: *\r\n"
+                        << "Connection: close\r\n\r\n";
+                    std::string hs = hdr.str();
+                    send(s, hs.data(), static_cast<int>(hs.size()), kSendFlags);
+                } else {
+                    int64_t content_length = has_range ? (range_end - range_start + 1) : total_len;
+                    std::ostringstream hdr;
+                    hdr << (has_range ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n")
+                        << "Content-Type: " << mime << "\r\n"
+                        << "Accept-Ranges: bytes\r\n"
+                        << "Content-Length: " << content_length << "\r\n";
+                    if (has_range) {
+                        hdr << "Content-Range: bytes " << range_start << "-" << range_end << "/" << total_len << "\r\n";
+                    }
+                    hdr << "Access-Control-Allow-Origin: *\r\n"
+                        << "Connection: close\r\n\r\n";
+                    std::string hs = hdr.str();
+                    send(s, hs.data(), static_cast<int>(hs.size()), kSendFlags);
+
+                    if (method == "GET" && content_length > 0) {
+                        if (has_range && range_start > 0) _fseeki64(fp, range_start, SEEK_SET);
+                        char chunk[65536];
+                        int64_t remaining = content_length;
+                        while (remaining > 0) {
+                            size_t to_read = static_cast<size_t>(std::min<int64_t>(sizeof(chunk), remaining));
+                            size_t n = std::fread(chunk, 1, to_read, fp);
+                            if (n == 0) break;
+                            size_t sent = 0;
+                            while (sent < n) {
+                                int k = send(s, chunk + sent, static_cast<int>(n - sent), kSendFlags);
+                                if (k <= 0) { sent = n; remaining = 0; break; }
+                                sent += static_cast<size_t>(k);
+                            }
+                            if (remaining == 0) break;
+                            remaining -= static_cast<int64_t>(n);
+                        }
+                    }
                 }
                 std::fclose(fp);
             } else send_http(s, 404, "text/plain", "File unavailable", 16);
