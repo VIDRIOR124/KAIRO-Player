@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
-  IgnorableNamespaces="uap uap3">
+  IgnorableNamespaces="uap uap3 mp">
 
   <Identity
     Name="VIDRIOR124.KAIROPlayerXbox"
     Publisher="CN=VIDRIOR124"
     Version="1.0.0.0" />
+
+  <mp:PhoneIdentity PhoneProductId="b8e94a1c-4d7a-4f6e-9a3b-2c1d0e8f5a6b" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 
   <Properties>
     <DisplayName>KAIRO Player</DisplayName>
