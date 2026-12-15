@@ -83,14 +83,14 @@ template <typename Fn>
 auto run_on_gtk_sync(Fn&& fn) -> decltype(fn()) {
     using Ret = decltype(fn());
     struct State {
+        explicit State(Fn&& f) : func(std::forward<Fn>(f)) {}
         std::mutex m;
         std::condition_variable cv;
         bool done = false;
         Ret result{};
         std::decay_t<Fn> func;
     };
-    auto st = std::make_shared<State>();
-    st->func = std::forward<Fn>(fn);
+    auto st = std::make_shared<State>(std::forward<Fn>(fn));
     auto* holder = new std::shared_ptr<State>(st);
     g_idle_add(
         +[](gpointer data) -> gboolean {

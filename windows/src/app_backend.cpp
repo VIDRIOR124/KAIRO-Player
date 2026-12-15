@@ -514,7 +514,7 @@ void AppBackend::load_integrations_config() {
     {
         std::lock_guard<std::mutex> ck(connect_mutex_);
         if (connect_pin_.empty()) {
-            std::mt19937 rng(static_cast<uint32_t>(now_ms() ^ GetCurrentProcessId()));
+            std::mt19937 rng(static_cast<uint32_t>(now_ms() ^ hifi_get_pid()));
             connect_pin_ = std::to_string(100000 + (rng() % 900000));
             generated_pin = true;
         }
@@ -1710,7 +1710,7 @@ bool AppBackend::download_repo_track(const std::string& url, const std::string& 
 
 static std::string random_hex_token() {
     static const char* kHex = "0123456789abcdef";
-    std::mt19937_64 rng(static_cast<uint64_t>(now_ms()) ^ (static_cast<uint64_t>(GetCurrentProcessId()) << 32) ^ reinterpret_cast<uintptr_t>(&kHex));
+    std::mt19937_64 rng(static_cast<uint64_t>(now_ms()) ^ (hifi_get_pid() << 32) ^ reinterpret_cast<uintptr_t>(&kHex));
     std::string out;
     out.reserve(32);
     for (int i = 0; i < 32; ++i) out.push_back(kHex[rng() & 0xF]);
@@ -1835,7 +1835,11 @@ json AppBackend::build_connect_state_json() {
     return {
         {"deviceId", local_device_id_},
         {"deviceName", local_device_name_},
+#ifdef _WIN32
         {"platform", "WINDOWS"},
+#else
+        {"platform", "LINUX"},
+#endif
         {"isPlaying", st.state == hifi::win::PlaybackState::PLAYING},
         {"isActive", st.state == hifi::win::PlaybackState::PLAYING || st.state == hifi::win::PlaybackState::PAUSED},
         {"title", title}, {"artist", artist}, {"album", album},
@@ -1852,7 +1856,11 @@ json AppBackend::build_connect_state_json() {
         {"isDsd", st.is_dsd},
         {"qualityLabel", st.format_label.empty() && has_current_track_ ? current_track_.qualityBadge() : st.format_label},
         {"transportLabel", st.transport_label},
+#ifdef _WIN32
         {"dacName", st.device_name.empty() ? "Windows Audio" : st.device_name},
+#else
+        {"dacName", st.device_name.empty() ? "ALSA Audio" : st.device_name},
+#endif
         {"queue", qarr},
         {"upNextQueue", unarr},
         {"lyrics", larr},
@@ -3255,7 +3263,7 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         json p = parse_body();
         std::string new_pin = p.value("pin", "");
         if (new_pin.empty()) {
-            std::mt19937 rng(static_cast<uint32_t>(now_ms() ^ GetCurrentProcessId()));
+            std::mt19937 rng(static_cast<uint32_t>(now_ms() ^ hifi_get_pid()));
             new_pin = std::to_string(100000 + (rng() % 900000));
         }
         {

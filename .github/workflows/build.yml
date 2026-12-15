@@ -46,8 +46,8 @@ jobs:
             if (-not $ready) { throw "Timeout waiting for KAIROPlayer HTTP backend" }
             $status = (Invoke-WebRequest -Uri "http://127.0.0.1:47821/api/status" -UseBasicParsing).Content
             if ($status -notmatch '"isPlaying"' -or $status -notmatch '"platform"') { throw "Unexpected /api/status payload: $status" }
-            $devs = Invoke-WebRequest -Uri "http://127.0.0.1:47821/api/devices" -UseBasicParsing
-            if ($devs.StatusCode -ne 200) { throw "/api/devices returned $($devs.StatusCode)" }
+            $boot = Invoke-WebRequest -Uri "http://127.0.0.1:47821/api/bootstrap" -UseBasicParsing
+            if ($boot.StatusCode -ne 200 -or $boot.Content -notmatch '"devices"') { throw "/api/bootstrap failed: $($boot.StatusCode)" }
             $root = (Invoke-WebRequest -Uri "http://127.0.0.1:47821/" -UseBasicParsing).Content
             if ($root -notmatch 'KAIRO') { throw "Root UI missing KAIRO title" }
             Write-Host "Windows x64 smoke test PASSED"
@@ -240,7 +240,7 @@ jobs:
           test "$READY" -eq 1
           curl -sf http://127.0.0.1:47821/api/status | grep -q '"isPlaying"'
           curl -sf http://127.0.0.1:47821/api/status | grep -q '"LINUX"'
-          curl -sf http://127.0.0.1:47821/api/devices | grep -q '"ALSA"'
+          curl -sf http://127.0.0.1:47821/api/bootstrap | grep -q '"ALSA"'
           curl -sf http://127.0.0.1:47821/ | grep -qi 'KAIRO'
           kill "$PID"
           wait "$PID" || true

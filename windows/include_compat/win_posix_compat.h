@@ -96,6 +96,10 @@ static inline int hifi_close_fd(int fd) {
     return _close(fd);
 }
 
+static inline uint64_t hifi_get_pid() {
+    return static_cast<uint64_t>(GetCurrentProcessId());
+}
+
 static inline void hifi_localtime(const std::time_t* t, std::tm* out) {
     localtime_s(out, t);
 }
@@ -137,6 +141,10 @@ static inline int hifi_open_rdonly_utf8(const std::string& utf8) {
 
 static inline int hifi_close_fd(int fd) {
     return ::close(fd);
+}
+
+static inline uint64_t hifi_get_pid() {
+    return static_cast<uint64_t>(::getpid());
 }
 
 static inline void hifi_localtime(const std::time_t* t, std::tm* out) {
