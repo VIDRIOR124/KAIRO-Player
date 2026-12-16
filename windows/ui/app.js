@@ -3015,7 +3015,7 @@ function renderConnect(root) {
             <span class="q-badge ${ctrl ? 'green' : ''}">${ctrl ? 'CONTROLANDO' : 'CONECTAR'}</span>
           </div>
         </div>`;
-  }).join('') : '<div class="panel-card" style="color:var(--text-2);font-size:12.5px;">Abre KAIRO Player en tu Android, Xbox o PC en el mismo Wi-Fi o conéctalo manualmente por IP abajo.</div>'}
+  }).join('') : '<div class="panel-card" style="color:var(--text-2);font-size:12.5px;">Abre KAIRO Player en tu Android o PC en el mismo Wi-Fi o conéctalo manualmente por IP abajo.</div>'}
 
     ${(st.savedPeers || []).length ? `
       <div class="section-hdr" style="margin-top:16px;">Dispositivos guardados (${st.savedPeers.length})</div>

@@ -38,15 +38,5 @@ library_cache.json
 Thumbs.db
 ui_backup_liquid_glass/
 
-# Xbox UWP build artifacts & certs
-xbox/**/bin/
-xbox/**/obj/
-xbox/**/AppPackages/
-xbox/**/BundleArtifacts/
-xbox/dist/
-xbox/**/*.pfx
-xbox/**/*.cer
-xbox/**/*.msix
-xbox/**/*.appx
-xbox/**/*.appxbundle
-xbox/**/*.msixbundle
+# Local-only Xbox port (excluded from GitHub)
+xbox/
