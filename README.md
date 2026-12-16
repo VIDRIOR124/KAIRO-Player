@@ -14,7 +14,7 @@
 [![Build Status](https://img.shields.io/github/actions/workflow/status/VIDRIOR124/KAIRO-Player/build.yml?branch=main&style=for-the-badge&label=CI%20Builds)](https://github.com/VIDRIOR124/KAIRO-Player/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
 
-[**Download Latest Release**](https://github.com/VIDRIOR124/KAIRO-Player/releases/latest) · [**Features**](#features) · [**Audio Engine**](#audio-engine--visual-overview) · [**Architecture**](#architecture) · [**Building from Source**](#building-from-source) · [**Windows Guide**](windows/README.md) · [**Android Guide**](android/README.md)
+[**Download Latest Release**](https://github.com/VIDRIOR124/KAIRO-Player/releases/latest) · [**Screenshots**](#screenshots) · [**Features**](#features) · [**Architecture**](#architecture) · [**Building from Source**](#building-from-source) · [**Windows Guide**](windows/README.md) · [**Android Guide**](android/README.md)
 
 </div>
 
@@ -28,19 +28,27 @@
 
 ---
 
-## Audio Engine & Visual Overview
+## Screenshots
+
+*Captured directly from the live application running a copyright-free synthetic test library (16-bit/44.1 kHz to 24-bit/192 kHz WAV):*
 
 <div align="center">
 
-<img src="docs/images/kairo-signal-path.png" alt="KAIRO Bit-Perfect Signal Path and 64-bit Parametric EQ" width="94%" />
+<img src="docs/images/kairo-home.png" alt="KAIRO Player — Main 3-Column Library & Signal Path UI" width="94%" />
 
-*Real-time 4-stage hardware signal path telemetry (`SRC → DSP → OUT → DAC`) and 10-band 64-bit double-precision Parametric EQ with AutoEQ headphone profiles.*
+*Main 3-column interface featuring the live hardware signal path (`SRC → DSP → OUT → DAC`), Hi-Res library grid, floating playback pill, and synced lyrics panel.*
 
 <br />
 
-<img src="docs/images/kairo-ecosystem.png" alt="KAIRO Connect Cross-Platform Lossless LAN Ecosystem" width="94%" />
+<img src="docs/images/kairo-dac-eq.png" alt="KAIRO Player — DAC Bit-Perfect, Output Modes & DSP Settings" width="94%" />
 
-*Cross-platform ecosystem powered by **KAIRO Connect** — seamless LAN discovery, PIN pairing, lossless streaming, handoff, and remote control across Windows, Linux, Raspberry Pi (`--headless`), and Android USB-C DACs.*
+*`DAC Bit-Perfect & EQ 64-bit` view with device selection, Gapless playback, DSD → PCM conversion, ReplayGain, and Bauer/Meier Crossfeed.*
+
+<br />
+
+<img src="docs/images/kairo-now-playing.png" alt="KAIRO Player — Full-Screen Now Playing with Dynamic Cover Aura" width="94%" />
+
+*Full-screen **Now Playing** overlay with dynamic cover aura, real-time audio waveform visualizer, precision scrubber, and active output telemetry.*
 
 </div>
 
