@@ -30,7 +30,9 @@
 
 ## Screenshots
 
-*Captured directly from the live application running a copyright-free synthetic test library (16-bit/44.1 kHz to 24-bit/192 kHz WAV):*
+*Captured directly from the live applications running a copyright-free synthetic test library (16-bit/44.1 kHz to 24-bit/192 kHz WAV):*
+
+### Desktop (Windows & Linux)
 
 <div align="center">
 
@@ -51,6 +53,20 @@
 *Full-screen **Now Playing** overlay with dynamic cover aura, real-time audio waveform visualizer, precision scrubber, and active output telemetry.*
 
 </div>
+
+### Android
+
+<p align="center">
+  <img src="docs/images/kairo-android-home.png" alt="KAIRO Player Android — Hi-Res Library" width="30%" />
+  &nbsp;&nbsp;
+  <img src="docs/images/kairo-android-now-playing.png" alt="KAIRO Player Android — Now Playing" width="30%" />
+  &nbsp;&nbsp;
+  <img src="docs/images/kairo-android-eq.png" alt="KAIRO Player Android — 10-Band Parametric EQ & AutoEQ" width="30%" />
+</p>
+
+<p align="center">
+  <em>Jetpack Compose UI on Android: Hi-Res library browser with <code>HR</code>/<code>SQ</code> format badges, full-screen Now Playing with dynamic cover aura and telemetry pill, and 64-bit 10-band Parametric EQ with AutoEQ headphone/IEM lookup.</em>
+</p>
 
 ---
 
