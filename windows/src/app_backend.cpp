@@ -2545,9 +2545,176 @@ json AppBackend::build_bootstrap_json() {
 
 // ── HiFi Connect 2.0: Handoff, Streaming Lossless y Sync ──────────────
 
+bool AppBackend::resolve_connect_peer(const std::string& peer_id, ConnectPeerInfo& out_peer) const {
+    std::lock_guard<std::mutex> ck(connect_mutex_);
+    if (peer_id.empty()) {
+        if (!controlling_remote_) return false;
+        out_peer = active_remote_;
+        return !out_peer.ip.empty();
+    }
+    if (controlling_remote_ && active_remote_.deviceId == peer_id && !active_remote_.ip.empty()) {
+        out_peer = active_remote_;
+        return true;
+    }
+    auto pit = peers_.find(peer_id);
+    if (pit != peers_.end() && !pit->second.ip.empty()) {
+        out_peer = pit->second;
+        return true;
+    }
+    auto sit = saved_peers_.find(peer_id);
+    if (sit != saved_peers_.end() && !sit->second.ip.empty()) {
+        out_peer.deviceId   = sit->second.deviceId;
+        out_peer.deviceName = sit->second.deviceName;
+        out_peer.platform   = sit->second.platform;
+        out_peer.ip         = sit->second.ip;
+        out_peer.port       = sit->second.port > 0 ? sit->second.port : kHttpPort;
+        out_peer.dacName    = sit->second.dacName;
+        return true;
+    }
+    return false;
+}
+
+std::string AppBackend::detect_audio_ext(const std::vector<uint8_t>& bytes, const std::string& hint) {
+    if (bytes.size() >= 4) {
+        if (std::memcmp(bytes.data(), "fLaC", 4) == 0) return ".flac";
+        if (std::memcmp(bytes.data(), "RIFF", 4) == 0) return ".wav";
+        if (std::memcmp(bytes.data(), "DSD ", 4) == 0) return ".dsf";
+        if (std::memcmp(bytes.data(), "FRM8", 4) == 0) return ".dff";
+        if (std::memcmp(bytes.data(), "OggS", 4) == 0) return ".ogg";
+        if (std::memcmp(bytes.data(), "ID3", 3) == 0 ||
+            (bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0)) return ".mp3";
+    }
+    if (bytes.size() >= 8 && std::memcmp(bytes.data() + 4, "ftyp", 4) == 0) {
+        return ".m4a";
+    }
+    std::string h;
+    for (char c : hint) {
+        unsigned char uc = static_cast<unsigned char>(c);
+        if (uc == '.') continue;
+        if (std::isalnum(uc)) h.push_back(static_cast<char>(std::tolower(uc)));
+    }
+    if (h == "flac" || h == "wav" || h == "dsf" || h == "dff" ||
+        h == "mp3" || h == "m4a" || h == "alac" || h == "aac" ||
+        h == "ogg" || h == "opus" || h == "wma" || h == "wv" || h == "ape") {
+        return "." + h;
+    }
+    return ".flac";
+}
+
+void AppBackend::prune_handoff_cache(const std::string& dir, const std::string& keep_path, uint64_t max_bytes) {
+    std::error_code ec;
+    fs::path root = hifi_fs_path(dir);
+    if (!fs::is_directory(root, ec)) return;
+    struct Entry { fs::path p; uint64_t size; fs::file_time_type mtime; };
+    std::vector<Entry> files;
+    uint64_t total = 0;
+    for (const auto& de : fs::directory_iterator(root, fs::directory_options::skip_permission_denied, ec)) {
+        if (!de.is_regular_file(ec)) continue;
+        uint64_t sz = static_cast<uint64_t>(de.file_size(ec));
+        total += sz;
+        files.push_back({de.path(), sz, de.last_write_time(ec)});
+    }
+    if (total <= max_bytes) return;
+    std::sort(files.begin(), files.end(), [](const Entry& a, const Entry& b) { return a.mtime < b.mtime; });
+    fs::path keep = hifi_fs_path(keep_path);
+    for (const auto& f : files) {
+        if (total <= max_bytes) break;
+        if (f.p == keep) continue;
+        std::error_code rec;
+        if (fs::remove(f.p, rec)) total = (total > f.size) ? (total - f.size) : 0;
+    }
+}
+
+static std::string fnv1a_cache_hex(const std::string& s) {
+    uint64_t h = 14695981039346656037ULL;
+    for (unsigned char c : s) { h ^= c; h *= 1099511628211ULL; }
+    char buf[24];
+    std::snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(h));
+    return std::string(buf);
+}
+
+static std::string sanitize_download_filename(const std::string& raw, const std::string& ext_dot) {
+    std::string clean = raw;
+    for (char& c : clean) {
+        if (c == '\\' || c == '/' || c == ':' || c == '*' || c == '?' ||
+            c == '"' || c == '<' || c == '>' || c == '|' || static_cast<unsigned char>(c) < 0x20) {
+            c = '_';
+        }
+    }
+    while (!clean.empty() && (clean.back() == ' ' || clean.back() == '.')) clean.pop_back();
+    while (!clean.empty() && clean.front() == ' ') clean.erase(clean.begin());
+    if (clean.empty()) clean = "KAIRO_Track_" + std::to_string(now_ms());
+    if (!ext_dot.empty()) {
+        std::string low_clean = clean;
+        for (char& c : low_clean) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        std::string low_ext = ext_dot;
+        for (char& c : low_ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (low_clean.size() < low_ext.size() ||
+            low_clean.compare(low_clean.size() - low_ext.size(), low_ext.size(), low_ext) != 0) {
+            auto dot = clean.rfind('.');
+            if (dot != std::string::npos && dot > 0 && clean.size() - dot <= 5) {
+                clean = clean.substr(0, dot);
+            }
+            clean += ext_dot;
+        }
+    }
+    return clean;
+}
+
+bool AppBackend::download_remote_track(const ConnectPeerInfo& peer, const std::string& remote_track_id,
+                                       const std::string& title, const std::string& artist,
+                                       const std::string& ext_hint, const std::string& file_name_hint,
+                                       std::string& out_path, TrackRecord& out_track) {
+    if (peer.ip.empty() || remote_track_id.empty()) return false;
+    std::string url = "http://" + peer.ip + ":" + std::to_string(peer.port > 0 ? peer.port : kHttpPort) +
+                      "/api/stream?id=" + url_encode(remote_track_id);
+    std::vector<uint8_t> data;
+    int status = 0;
+    if (!winhttp_request("GET", url, "", "", data, status, 90000, peer_auth_header(peer.deviceId)) ||
+        status != 200 || data.size() < 256) {
+        return false;
+    }
+
+    const std::string ext_dot = detect_audio_ext(data, ext_hint);
+    std::string base_name = file_name_hint;
+    if (base_name.empty()) {
+        if (!artist.empty() && !title.empty()) base_name = artist + " - " + title;
+        else if (!title.empty()) base_name = title;
+        else base_name = "kairo_" + remote_track_id;
+    }
+    const std::string clean_name = sanitize_download_filename(base_name, ext_dot);
+    const std::string dir = library_.default_downloads_dir();
+    fs::path out_fs = hifi_fs_path(dir) / hifi_fs_path(clean_name);
+    fs::path tmp_fs = hifi_fs_path(hifi_path_to_utf8(out_fs) + ".tmp");
+    {
+        std::ofstream of(tmp_fs, std::ios::binary | std::ios::trunc);
+        if (!of.is_open()) return false;
+        of.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    }
+    std::error_code ec;
+    fs::rename(tmp_fs, out_fs, ec);
+    if (ec) {
+        ec.clear();
+        fs::remove(out_fs, ec);
+        ec.clear();
+        fs::rename(tmp_fs, out_fs, ec);
+        if (ec) { fs::remove(tmp_fs, ec); return false; }
+    }
+
+    out_path = hifi_path_to_utf8(out_fs);
+    library_.add_folder(dir);
+    out_track = library_.parse_single_file(out_path);
+    if (out_track.title.empty() && !title.empty()) out_track.title = title;
+    if ((out_track.artist.empty() || out_track.artist == "Unknown Artist") && !artist.empty()) out_track.artist = artist;
+    library_.upsert_track(out_track);
+    library_version_.fetch_add(1, std::memory_order_release);
+    return true;
+}
+
 bool AppBackend::play_from_remote_stream(const ConnectPeerInfo& peer, const std::string& remote_track_id,
                                          const std::string& title, const std::string& artist,
-                                         const std::string& album, int64_t seek_ms) {
+                                         const std::string& album, int64_t seek_ms,
+                                         const std::string& ext_hint) {
     // 1. Si tenemos la canción exacta en la biblioteca local de PC, usarla directo Bit-Perfect!
     TrackRecord local_match;
     if (!title.empty() && library_.find_track_by_meta(title, artist, local_match)) {
@@ -2557,34 +2724,49 @@ bool AppBackend::play_from_remote_stream(const ConnectPeerInfo& peer, const std:
         return ok;
     }
 
-    // 2. Si no está local, descargar stream lossless directo por Wi-Fi LAN a caché temporal y reproducir
+    // 2. Reutilizar caché determinista en handoff_cache/ si ya se transmitió antes
     if (remote_track_id.empty()) return false;
-    std::string url = "http://" + peer.ip + ":" + std::to_string(peer.port) + "/api/stream?id=" + url_encode(remote_track_id);
-    std::vector<uint8_t> audio_bytes;
-    int status = 0;
-    if (!winhttp_request("GET", url, "", "", audio_bytes, status, 30000, peer_auth_header(peer.deviceId)) || status != 200 || audio_bytes.size() < 256) {
-        return false;
-    }
-
-    std::string ext = ".flac";
-    if (audio_bytes.size() >= 4) {
-        if (std::memcmp(audio_bytes.data(), "fLaC", 4) == 0) ext = ".flac";
-        else if (std::memcmp(audio_bytes.data(), "RIFF", 4) == 0) ext = ".wav";
-        else if (std::memcmp(audio_bytes.data(), "DSD ", 4) == 0) ext = ".dsf";
-        else if (std::memcmp(audio_bytes.data(), "FRM8", 4) == 0) ext = ".dff";
-        else if (std::memcmp(audio_bytes.data(), "ID3", 3) == 0 || (audio_bytes[0] == 0xFF && (audio_bytes[1] & 0xE0) == 0xE0)) ext = ".mp3";
-        else ext = ".m4a";
-    }
-
     fs::path hdir = hifi_fs_path(library_.data_dir()) / "handoff_cache";
     std::error_code ec;
     fs::create_directories(hdir, ec);
-    std::string fname = "stream_" + std::to_string(now_ms()) + ext;
-    fs::path fpath = hdir / hifi_fs_path(fname);
-    {
-        std::ofstream of(fpath, std::ios::binary);
-        if (!of.is_open()) return false;
-        of.write(reinterpret_cast<const char*>(audio_bytes.data()), static_cast<std::streamsize>(audio_bytes.size()));
+    const std::string cache_key = fnv1a_cache_hex(peer.deviceId + "|" + remote_track_id);
+
+    fs::path fpath;
+    for (const char* cand_ext : {".flac", ".wav", ".dsf", ".dff", ".mp3", ".m4a", ".ogg", ".opus", ".aac"}) {
+        fs::path cand = hdir / hifi_fs_path("lan_" + cache_key + cand_ext);
+        if (fs::is_regular_file(cand, ec) && fs::file_size(cand, ec) > 256) {
+            fpath = cand;
+            break;
+        }
+    }
+
+    if (fpath.empty()) {
+        std::string url = "http://" + peer.ip + ":" + std::to_string(peer.port > 0 ? peer.port : kHttpPort) +
+                          "/api/stream?id=" + url_encode(remote_track_id);
+        std::vector<uint8_t> audio_bytes;
+        int status = 0;
+        if (!winhttp_request("GET", url, "", "", audio_bytes, status, 90000, peer_auth_header(peer.deviceId)) ||
+            status != 200 || audio_bytes.size() < 256) {
+            return false;
+        }
+
+        const std::string ext = detect_audio_ext(audio_bytes, ext_hint);
+        fpath = hdir / hifi_fs_path("lan_" + cache_key + ext);
+        fs::path tmp_path = hifi_fs_path(hifi_path_to_utf8(fpath) + ".tmp");
+        {
+            std::ofstream of(tmp_path, std::ios::binary | std::ios::trunc);
+            if (!of.is_open()) return false;
+            of.write(reinterpret_cast<const char*>(audio_bytes.data()), static_cast<std::streamsize>(audio_bytes.size()));
+        }
+        fs::rename(tmp_path, fpath, ec);
+        if (ec) {
+            ec.clear();
+            fs::remove(fpath, ec);
+            ec.clear();
+            fs::rename(tmp_path, fpath, ec);
+            if (ec) { fs::remove(tmp_path, ec); return false; }
+        }
+        prune_handoff_cache(hifi_path_to_utf8(hdir), hifi_path_to_utf8(fpath));
     }
 
     std::string utf8_fpath = hifi_path_to_utf8(fpath);
@@ -3536,6 +3718,22 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
                 else if (tr.extension == "m4a" || tr.extension == "alac") mime = "audio/mp4";
                 else if (tr.extension == "ogg" || tr.extension == "opus") mime = "audio/ogg";
                 else if (tr.extension == "aac") mime = "audio/aac";
+                else if (tr.extension == "dsf") mime = "audio/x-dsf";
+                else if (tr.extension == "dff") mime = "audio/x-dff";
+
+                std::string stream_ext = tr.extension;
+                if (tr.isCueSheet) {
+                    auto dot = target_file.rfind('.');
+                    if (dot != std::string::npos) {
+                        stream_ext = target_file.substr(dot + 1);
+                        for (char& c : stream_ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    }
+                }
+                std::string safe_disp_name = tr.fileName.empty() ? ("track." + (stream_ext.empty() ? "flac" : stream_ext)) : tr.fileName;
+                for (char& c : safe_disp_name) {
+                    unsigned char uc = static_cast<unsigned char>(c);
+                    if (uc < 0x20 || uc > 0x7E || c == '"' || c == '\\' || c == '/') c = '_';
+                }
 
                 bool has_range = false;
                 bool range_invalid = false;
@@ -3600,7 +3798,11 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
                     if (has_range) {
                         hdr << "Content-Range: bytes " << range_start << "-" << range_end << "/" << total_len << "\r\n";
                     }
-                    hdr << "Access-Control-Allow-Origin: *\r\n"
+                    if (!stream_ext.empty()) {
+                        hdr << "X-Track-Extension: " << stream_ext << "\r\n";
+                    }
+                    hdr << "Content-Disposition: inline; filename=\"" << safe_disp_name << "\"\r\n"
+                        << "Access-Control-Allow-Origin: *\r\n"
                         << "Connection: close\r\n\r\n";
                     std::string hs = hdr.str();
                     send(s, hs.data(), static_cast<int>(hs.size()), kSendFlags);
@@ -3661,8 +3863,9 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         if (!bytes.empty()) send_http(s, 200, "image/jpeg", bytes.data(), bytes.size(), "Cache-Control: no-cache\r\n");
         else send_http(s, 404, "text/plain", "", 0);
     } else if (method == "GET" && path == "/api/connect/remote-track-art") {
-        ConnectPeerInfo peer; bool active = false;
-        { std::lock_guard<std::mutex> ck(connect_mutex_); active = controlling_remote_; peer = active_remote_; }
+        ConnectPeerInfo peer;
+        const std::string req_pid = qparams.count("peerId") ? qparams["peerId"] : "";
+        bool active = resolve_connect_peer(req_pid, peer);
         std::vector<uint8_t> bytes; int stcode = 0;
         if (active && qparams.count("id") && !qparams["id"].empty() &&
             winhttp_request("GET", "http://" + peer.ip + ":" + std::to_string(peer.port) + "/api/track-art?id=" + url_encode(qparams["id"]),
@@ -4248,13 +4451,19 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         }
         send_json(s, {{"ok", ok}, {"requiresPairing", req_pair}, {"deviceId", out_id}, {"deviceName", out_name}});
     } else if (method == "GET" && path == "/api/connect/remote-library") {
-        ConnectPeerInfo peer; bool active = false;
-        { std::lock_guard<std::mutex> ck(connect_mutex_); active = controlling_remote_; peer = active_remote_; }
+        ConnectPeerInfo peer;
+        const std::string req_pid = qparams.count("peerId") ? qparams["peerId"] : "";
+        bool active = resolve_connect_peer(req_pid, peer);
+        int limit = 400;
+        if (qparams.count("limit")) {
+            try { limit = std::clamp(std::stoi(qparams["limit"]), 1, 1000); } catch (...) { limit = 400; }
+        }
         if (!active) { send_json(s, json::array()); }
         else {
             std::vector<uint8_t> resp; int status = 0;
-            std::string url = "http://" + peer.ip + ":" + std::to_string(peer.port) + "/api/library?q=" + url_encode(qparams["q"]) + "&limit=250";
-            if (winhttp_request("GET", url, "", "", resp, status, 3500, peer_auth_header(peer.deviceId)) && status == 200) {
+            std::string url = "http://" + peer.ip + ":" + std::to_string(peer.port) +
+                              "/api/library?q=" + url_encode(qparams["q"]) + "&limit=" + std::to_string(limit);
+            if (winhttp_request("GET", url, "", "", resp, status, 4500, peer_auth_header(peer.deviceId)) && status == 200) {
                 send_http(s, 200, "application/json; charset=utf-8", resp.data(), resp.size());
             } else send_json(s, json::array());
         }
@@ -4287,12 +4496,41 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         send_json(s, {{"ok", ok}, {"merged", merged}, {"collections", library_.get_collections_json()}});
     } else if (method == "POST" && path == "/api/connect/play-remote-locally") {
         json p = parse_body();
-        ConnectPeerInfo peer; bool active = false;
-        { std::lock_guard<std::mutex> ck(connect_mutex_); active = controlling_remote_; peer = active_remote_; }
-        bool ok = active && play_from_remote_stream(
-            peer, p.value("trackId", ""), p.value("title", ""),
-            p.value("artist", ""), p.value("album", ""), 0);
-        send_json(s, {{"ok", ok}});
+        ConnectPeerInfo peer;
+        bool active = resolve_connect_peer(p.value("peerId", ""), peer);
+        if (!active) {
+            send_json(s, {{"ok", false}, {"error", "Dispositivo no disponible"}});
+        } else {
+            bool ok = play_from_remote_stream(
+                peer, p.value("trackId", ""), p.value("title", ""),
+                p.value("artist", ""), p.value("album", ""), 0,
+                p.value("extension", ""));
+            send_json(s, {{"ok", ok}, {"error", ok ? "" : "No se pudo transmitir la pista desde " + peer.deviceName}});
+        }
+    } else if (method == "POST" && path == "/api/connect/download-remote") {
+        json p = parse_body();
+        ConnectPeerInfo peer;
+        bool active = resolve_connect_peer(p.value("peerId", ""), peer);
+        if (!active) {
+            send_json(s, {{"ok", false}, {"error", "Dispositivo no disponible"}});
+        } else {
+            std::string out_path;
+            TrackRecord out_track;
+            bool ok = download_remote_track(
+                peer,
+                p.value("trackId", ""),
+                p.value("title", ""),
+                p.value("artist", ""),
+                p.value("extension", ""),
+                p.value("fileName", ""),
+                out_path,
+                out_track);
+            if (ok) {
+                send_json(s, {{"ok", true}, {"path", out_path}, {"fileName", out_track.fileName}, {"track", out_track.to_json()}});
+            } else {
+                send_json(s, {{"ok", false}, {"error", "No se pudo descargar desde " + peer.deviceName}});
+            }
+        }
     } else if (method == "GET" && path == "/api/autoeq/search") {
         auto http_get = [](const std::string& url, std::string& body_out) -> bool {
             std::vector<uint8_t> r; int sc = 0;

@@ -32,6 +32,8 @@ const SVG = {
   list: '<svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>',
   note: '<svg class="art-note" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
   search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+  download: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
   close: '<svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'
 };
 
@@ -56,6 +58,11 @@ const state = {
   status: null,
   repoItems: [],
   remoteLib: [],
+  browsePeer: null,
+  remoteLibQuery: '',
+  remoteDownloads: {},
+  remoteStreamingId: '',
+  _remoteSearchTimer: 0,
   lastLibraryVersion: -1,
   lastLyricsKey: '',
   lastQueueKey: '',
@@ -244,9 +251,12 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function artUrl(trackId, isRemote = false, fullRes = false) {
+function artUrl(trackId, isRemote = false, fullRes = false, peerId = '') {
   if (!trackId) return '';
-  if (isRemote) return `/api/connect/remote-track-art?id=${encodeURIComponent(trackId)}`;
+  if (isRemote) {
+    const pq = peerId ? `&peerId=${encodeURIComponent(peerId)}` : '';
+    return `/api/connect/remote-track-art?id=${encodeURIComponent(trackId)}${pq}`;
+  }
   return fullRes
     ? `/api/track-art?id=${encodeURIComponent(trackId)}`
     : `/api/track-art?id=${encodeURIComponent(trackId)}&thumb=1`;
@@ -3444,6 +3454,7 @@ function renderConnect(root) {
             <div style="font-size:11.5px;color:var(--text-2)">${esc(p.ip)} · ${esc(p.dacName || p.platform)} ${p.trackTitle ? `· ${esc(p.trackTitle)}` : ''}</div>
           </div>
           <div style="display:flex;align-items:center;gap:6px;">
+            <button class="pill-btn" style="padding:3px 9px;font-size:11px;" data-browse-peer="${esc(p.deviceId)}" title="Explorar biblioteca para streaming o descarga sin cambiar la reproducción">Explorar</button>
             ${p.saved
               ? `<button class="pill-btn" style="padding:3px 9px;font-size:11px;" data-forget-peer="${esc(p.deviceId)}">Olvidar</button>`
               : `<button class="pill-btn" style="padding:3px 9px;font-size:11px;" data-save-peer="${esc(p.deviceId)}">Guardar</button>`}
@@ -3463,6 +3474,7 @@ function renderConnect(root) {
               <div style="font-size:11.5px;color:var(--text-2)">${esc(sp.ip)}:${sp.port || 47821} · ${esc(sp.platform || 'ANDROID')} ${sp.online ? '· En línea' : '· Guardado'}</div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
+              <button class="pill-btn" style="padding:3px 9px;font-size:11px;" data-browse-peer="${esc(sp.deviceId)}" title="Explorar biblioteca para streaming o descarga">Explorar</button>
               <button class="pill-btn" style="padding:3px 9px;font-size:11px;" data-forget-peer="${esc(sp.deviceId)}">Olvidar</button>
               <span class="q-badge ${ctrl ? 'green' : ''}">${ctrl ? 'CONTROLANDO' : 'CONECTAR'}</span>
             </div>
@@ -3475,20 +3487,40 @@ function renderConnect(root) {
       <button class="pill-btn primary" id="btn-manual-ip">Conectar IP</button>
     </div>
 
-    ${st.controllingRemote ? `
-      <div class="row-between" style="margin-top:18px;margin-bottom:8px;">
-        <div class="section-hdr" style="margin:0;">Biblioteca en ${esc(st.activeRemotePeer?.deviceName || 'Android')} (${state.remoteLib.length})</div>
-        ${state.remoteLib.length ? `<button class="pill-btn primary" id="btn-bulk-sync-pc" aria-label="Sincronizar canciones faltantes a PC">Sincronizar faltantes a PC</button>` : ''}
+    ${(() => {
+      const libPeer = st.controllingRemote ? st.activeRemotePeer : state.browsePeer;
+      if (!libPeer) return '';
+      const localKeys = new Set(state.tracks.map((t) => `${(t.title || '').toLowerCase().trim()}|${(t.artist || '').toLowerCase().trim()}`));
+      return `
+      <div class="row-between" style="margin-top:18px;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+        <div class="section-hdr" style="margin:0;">Biblioteca en ${esc(libPeer.deviceName || 'Dispositivo')} (${state.remoteLib.length})</div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          ${!st.controllingRemote ? `<button class="pill-btn" id="btn-close-browse" style="padding:4px 10px;font-size:11px;">Cerrar</button>` : ''}
+          ${state.remoteLib.length ? `<button class="pill-btn primary" id="btn-bulk-sync-pc" aria-label="Descargar canciones faltantes a PC">Descargar faltantes a PC</button>` : ''}
+        </div>
       </div>
-      <div class="track-list">${state.remoteLib.slice(0, 200).map((it, idx) => `
+      <div class="folder-search-bar" style="margin-bottom:10px;">
+        ${SVG.search}
+        <input id="remote-lib-search" type="text" placeholder="Buscar en ${esc(libPeer.deviceName || 'dispositivo')} (título, artista, álbum)..." value="${esc(state.remoteLibQuery || '')}" autocomplete="off" />
+        <button id="remote-lib-search-clear" class="folder-search-clear ${state.remoteLibQuery ? '' : 'hidden'}" title="Limpiar">${SVG.close}</button>
+      </div>
+      <div class="track-list" id="remote-lib-list">${state.remoteLib.length ? state.remoteLib.slice(0, 400).map((it, idx) => {
+        const badgeTxt = it.qualityBadge || it.quality || (it.extension || '').toUpperCase();
+        const badgeCls = /dsd|sacd/i.test(badgeTxt) ? 'dsd' : (/hr|hi.?res|24b/i.test(badgeTxt) ? 'hr' : (/sq|flac|wav|alac/i.test(badgeTxt) ? 'sq' : ''));
+        const dlSt = state.remoteDownloads[it.id] || '';
+        const alreadyLocal = localKeys.has(`${(it.title || '').toLowerCase().trim()}|${(it.artist || '').toLowerCase().trim()}`);
+        const isStreaming = state.remoteStreamingId === it.id;
+        return `
         <div class="track-row" data-rplay="${esc(it.id)}">
-          <div class="track-thumb"><img loading="lazy" src="${artUrl(it.id, true)}" onerror="this.style.display='none'" alt="" />${SVG.note}</div>
-          <div class="track-main"><div class="track-title">${esc(it.title)}</div><div class="track-sub">${esc(it.artist)} · ${esc(it.album)}</div></div>
-          <span class="q-badge ${it.quality === 'HR' ? 'hr' : (it.quality === 'SQ' ? 'sq' : (it.quality === 'DSD' ? 'dsd' : ''))}">${esc(it.quality || '')}</span>
-          <button class="pill-btn" style="padding:4px 10px;font-size:11px;" data-rstream="${idx}" title="Escuchar en el DAC de este PC (Lossless LAN)">En PC</button>
-          <button class="tiny-btn" data-rq="${esc(it.id)}" title="Añadir a cola remota">${SVG.queueAdd}</button>
-        </div>`).join('')}</div>
-    ` : ''}`;
+          <div class="track-thumb"><img loading="lazy" src="${artUrl(it.id, true, false, libPeer.deviceId)}" onerror="this.style.display='none'" alt="" />${SVG.note}</div>
+          <div class="track-main"><div class="track-title">${esc(it.title)}</div><div class="track-sub">${esc(it.artist)}${it.album ? ` · ${esc(it.album)}` : ''}</div></div>
+          ${badgeTxt ? `<span class="q-badge ${badgeCls}">${esc(badgeTxt)}</span>` : ''}
+          <button class="pill-btn" style="padding:4px 10px;font-size:11px;" data-rstream="${idx}" ${isStreaming ? 'disabled' : ''} title="Escuchar en el DAC de este PC (Lossless LAN)">${isStreaming ? 'Cargando...' : 'En PC'}</button>
+          <button class="tiny-btn ${dlSt === 'done' || alreadyLocal ? 'fav' : ''}" data-rdownload="${idx}" ${dlSt === 'downloading' ? 'disabled' : ''} title="${dlSt === 'done' || alreadyLocal ? 'Descargada en tu biblioteca' : 'Descargar a tu PC'}">${dlSt === 'done' || alreadyLocal ? SVG.check : (dlSt === 'downloading' ? '…' : SVG.download)}</button>
+          ${st.controllingRemote ? `<button class="tiny-btn" data-rq="${esc(it.id)}" title="Añadir a cola remota">${SVG.queueAdd}</button>` : ''}
+        </div>`;
+      }).join('') : '<div class="panel-card" style="color:var(--text-2);font-size:12.5px;">Sin resultados en el dispositivo remoto.</div>'}</div>`;
+    })()}`;
 
   $('btn-handoff-pull')?.addEventListener('click', async () => {
     toast('Transfiriendo reproducción a este PC...');
@@ -3509,24 +3541,60 @@ function renderConnect(root) {
       toast(`Sincronización completa (${r.merged || 0} elementos fusionados)`);
     } else toast('No se encontró dispositivo para sincronizar');
   });
+  const activeLibPeer = st.controllingRemote ? st.activeRemotePeer : state.browsePeer;
+  $('btn-close-browse')?.addEventListener('click', () => {
+    state.browsePeer = null;
+    state.remoteLib = [];
+    state.remoteLibQuery = '';
+    renderMain();
+  });
+  const rSearch = $('remote-lib-search');
+  if (rSearch && activeLibPeer) {
+    rSearch.oninput = () => {
+      state.remoteLibQuery = rSearch.value;
+      $('remote-lib-search-clear')?.classList.toggle('hidden', !rSearch.value);
+      clearTimeout(state._remoteSearchTimer);
+      state._remoteSearchTimer = setTimeout(async () => {
+        await loadRemoteLibrary(activeLibPeer, state.remoteLibQuery);
+        if (state.view === 'connect') {
+          const caret = rSearch.selectionStart;
+          renderMain();
+          const ni = $('remote-lib-search');
+          if (ni) { ni.focus(); try { ni.setSelectionRange(caret, caret); } catch (_) {} }
+        }
+      }, 220);
+    };
+  }
+  $('remote-lib-search-clear')?.addEventListener('click', async () => {
+    state.remoteLibQuery = '';
+    await loadRemoteLibrary(activeLibPeer, '');
+    renderMain();
+  });
   $('btn-bulk-sync-pc')?.addEventListener('click', async () => {
-    const peer = st.activeRemotePeer;
+    const peer = activeLibPeer;
     if (!peer || !state.remoteLib.length) return;
     const localKeys = new Set(state.tracks.map((t) => `${(t.title || '').toLowerCase().trim()}|${(t.artist || '').toLowerCase().trim()}`));
     const missing = state.remoteLib.filter((it) => !localKeys.has(`${(it.title || '').toLowerCase().trim()}|${(it.artist || '').toLowerCase().trim()}`));
-    if (!missing.length) { toast('Tu PC ya tiene todas las pistas del celular'); return; }
-    toast(`Sincronizando ${missing.length} pistas desde ${peer.deviceName}...`);
+    if (!missing.length) { toast('Tu PC ya tiene todas las pistas mostradas'); return; }
+    toast(`Descargando ${missing.length} pistas desde ${peer.deviceName}...`);
     let okCount = 0;
     for (let i = 0; i < missing.length; i++) {
       const it = missing[i];
-      const ext = (it.quality || '').toUpperCase().includes('DSD') ? 'dsf' : 'flac';
-      const url = `http://${peer.ip}:${peer.port}/api/stream?id=${encodeURIComponent(it.id)}`;
-      const fname = `${it.artist || 'Unknown'} - ${it.title || 'Track'}.${ext}`;
-      const r = await api('/api/repos/download', 'POST', { downloadUrl: url, fileName: fname, peerDeviceId: peer.deviceId });
-      if (r.ok) okCount++;
+      state.remoteDownloads[it.id] = 'downloading';
+      const r = await api('/api/connect/download-remote', 'POST', {
+        peerId: peer.deviceId,
+        trackId: it.id,
+        title: it.title || '',
+        artist: it.artist || '',
+        album: it.album || '',
+        extension: it.extension || '',
+        fileName: it.fileName || ''
+      });
+      if (r.ok) { okCount++; state.remoteDownloads[it.id] = 'done'; }
+      else state.remoteDownloads[it.id] = 'error';
     }
-    toast(`Sync LAN listo: ${okCount}/${missing.length} pistas copiadas a tu biblioteca`);
-    await loadLibrary();
+    toast(`Descarga LAN lista: ${okCount}/${missing.length} pistas guardadas en tu biblioteca`);
+    await loadAllData();
     renderMain();
   });
   $('btn-regen-pin')?.addEventListener('click', async () => {
@@ -3585,6 +3653,20 @@ function renderConnect(root) {
       setTimeout(renderMain, 200);
     };
   });
+  root.querySelectorAll('[data-browse-peer]').forEach((btn) => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      const pid = btn.dataset.browsePeer;
+      const peerObj = peers.find((x) => x.deviceId === pid) || (st.savedPeers || []).find((x) => x.deviceId === pid);
+      if (!peerObj) return;
+      state.browsePeer = peerObj;
+      state.remoteLibQuery = '';
+      toast(`Cargando biblioteca de ${peerObj.deviceName}...`);
+      await loadRemoteLibrary(peerObj, '');
+      if (!state.remoteLib.length) toast(`Sin pistas o requiere emparejar con ${peerObj.deviceName}`);
+      renderMain();
+    };
+  });
   root.querySelectorAll('[data-peer]').forEach((el) => {
     el.onclick = async () => {
       const pid = el.dataset.peer;
@@ -3601,7 +3683,9 @@ function renderConnect(root) {
         toast(r.error || 'Dispositivo sin conexión en la red');
         return;
       }
-      await loadRemoteLibrary();
+      state.browsePeer = peerObj || null;
+      state.remoteLibQuery = '';
+      await loadRemoteLibrary(peerObj, '');
       toast('Conectado al dispositivo remoto');
       renderQueuePanels(true);
       renderMain();
@@ -3622,18 +3706,71 @@ function renderConnect(root) {
     else toast(`No se pudo conectar a ${ip}:47821`);
   };
   root.querySelectorAll('[data-rplay]').forEach((el) => {
-    el.onclick = () => api('/api/connect/remote-play', 'POST', { trackId: el.dataset.rplay });
+    el.onclick = () => {
+      if (!st.controllingRemote) {
+        const it = state.remoteLib.find((x) => x.id === el.dataset.rplay);
+        if (it && activeLibPeer) {
+          toast(`Streaming Lossless en PC: ${it.title}...`);
+          state.remoteStreamingId = it.id;
+          renderMain();
+          api('/api/connect/play-remote-locally', 'POST', {
+            peerId: activeLibPeer.deviceId,
+            trackId: it.id, title: it.title, artist: it.artist, album: it.album, extension: it.extension || ''
+          }).then((r) => {
+            state.remoteStreamingId = '';
+            if (!r.ok) toast(r.error || 'No se pudo reproducir el stream');
+            renderMain();
+          });
+        }
+        return;
+      }
+      api('/api/connect/remote-play', 'POST', { trackId: el.dataset.rplay });
+    };
   });
   root.querySelectorAll('[data-rstream]').forEach((el) => {
     el.onclick = async (e) => {
       e.stopPropagation();
       const it = state.remoteLib[Number(el.dataset.rstream)];
+      if (!it || !activeLibPeer) return;
+      state.browsePeer = activeLibPeer;
+      state.remoteStreamingId = it.id;
+      renderMain();
       toast(`Streaming Lossless en PC: ${it.title}...`);
       const r = await api('/api/connect/play-remote-locally', 'POST', {
-        trackId: it.id, title: it.title, artist: it.artist, album: it.album
+        peerId: activeLibPeer.deviceId,
+        trackId: it.id, title: it.title, artist: it.artist, album: it.album, extension: it.extension || ''
       });
-      if (!r.ok) toast('No se pudo reproducir el stream desde el celular');
-      else setTimeout(renderMain, 300);
+      state.remoteStreamingId = '';
+      if (!r.ok) toast(r.error || 'No se pudo reproducir el stream desde el dispositivo');
+      renderMain();
+    };
+  });
+  root.querySelectorAll('[data-rdownload]').forEach((el) => {
+    el.onclick = async (e) => {
+      e.stopPropagation();
+      const it = state.remoteLib[Number(el.dataset.rdownload)];
+      if (!it || !activeLibPeer || state.remoteDownloads[it.id] === 'downloading') return;
+      state.remoteDownloads[it.id] = 'downloading';
+      renderMain();
+      toast(`Descargando: ${it.title}...`);
+      const r = await api('/api/connect/download-remote', 'POST', {
+        peerId: activeLibPeer.deviceId,
+        trackId: it.id,
+        title: it.title || '',
+        artist: it.artist || '',
+        album: it.album || '',
+        extension: it.extension || '',
+        fileName: it.fileName || ''
+      });
+      if (r.ok) {
+        state.remoteDownloads[it.id] = 'done';
+        toast(`Guardada en tu PC: ${r.fileName || it.title}`);
+        await loadAllData();
+      } else {
+        state.remoteDownloads[it.id] = 'error';
+        toast(r.error || 'Error descargando pista');
+      }
+      renderMain();
     };
   });
   root.querySelectorAll('[data-rq]').forEach((el) => {
@@ -3667,8 +3804,15 @@ function openAutoEqTxtModal() {
   };
 }
 
-async function loadRemoteLibrary() {
-  state.remoteLib = await api('/api/connect/remote-library');
+async function loadRemoteLibrary(peer = null, query = '') {
+  const p = peer || state.browsePeer || state.status?.activeRemotePeer || null;
+  const params = new URLSearchParams();
+  if (p?.deviceId) params.set('peerId', p.deviceId);
+  if (query) params.set('q', query);
+  params.set('limit', '400');
+  const res = await api(`/api/connect/remote-library?${params.toString()}`);
+  state.remoteLib = Array.isArray(res) ? res : [];
+  if (p) state.browsePeer = p;
 }
 
 async function pickFolderAction() {

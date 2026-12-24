@@ -58,7 +58,25 @@ data class RemoteLibraryItem(
     val artist: String,
     val album: String,
     val quality: String,
-    val durationMs: Long
+    val durationMs: Long,
+    val extension: String = "",
+    val fileName: String = "",
+    val sampleRateHz: Int = 0
+)
+
+data class OpenedTrackStream(
+    val inputStream: java.io.InputStream,
+    val sizeBytes: Long,
+    val mimeType: String,
+    val extension: String,
+    val fileName: String
+)
+
+data class DownloadedStreamResult(
+    val ok: Boolean,
+    val extension: String = "",
+    val contentType: String = "",
+    val sizeBytes: Long = 0L
 )
 
 data class RemoteQueueItem(
@@ -113,7 +131,7 @@ interface ConnectHostBridge {
     fun getTrackArtworkJpeg(trackId: String): ByteArray?
     fun buildLibraryJson(query: String, limit: Int): JSONArray
     fun handleRemoteCommand(action: String, payload: JSONObject)
-    fun openTrackStream(trackId: String): Triple<java.io.InputStream, Long, String>? = null
+    fun openTrackStream(trackId: String): OpenedTrackStream? = null
     fun buildSyncCollectionsJson(): JSONObject = JSONObject()
     fun mergeSyncCollections(payload: JSONObject): Int = 0
 }
@@ -705,6 +723,7 @@ class HiFiConnectService(
 
             var contentLength = 0
             var reqToken = ""
+            var reqRange = ""
             lines.drop(1).forEach { l ->
                 val idx = l.indexOf(':')
                 if (idx > 0) {
@@ -714,6 +733,8 @@ class HiFiConnectService(
                         contentLength = v.toIntOrNull() ?: 0
                     } else if (k.equals("X-HiFi-Token", ignoreCase = true)) {
                         reqToken = v
+                    } else if (k.equals("Range", ignoreCase = true)) {
+                        reqRange = v
                     }
                 }
             }
@@ -793,27 +814,104 @@ class HiFiConnectService(
                     val arr = hostBridge.buildLibraryJson(q, limit)
                     sendResponse(out, 200, "application/json; charset=utf-8", arr.toString().toByteArray(Charsets.UTF_8))
                 }
-                method == "GET" && path == "/api/stream" -> {
+                (method == "GET" || method == "HEAD") && path == "/api/stream" -> {
                     val params = parseQueryParams(queryStr)
                     val tid = params["id"].orEmpty()
                     val opened = if (tid.isNotBlank()) hostBridge.openTrackStream(tid) else null
                     if (opened != null) {
-                        val (stream, size, mime) = opened
-                        stream.use { inp ->
-                            val hdr = buildString {
-                                append("HTTP/1.1 200 OK\r\n")
-                                append("Content-Type: $mime\r\n")
-                                if (size > 0) append("Content-Length: $size\r\n")
-                                append("Connection: close\r\n\r\n")
+                        val totalLen = opened.sizeBytes
+                        val safeExt = opened.extension.lowercase().filter { it.isLetterOrDigit() }.ifBlank { "flac" }
+                        val safeDisp = opened.fileName.replace(Regex("""[^\x20-\x7E]|["\\/]"""), "_").ifBlank { "track.$safeExt" }
+                        var hasRange = false
+                        var rangeStart = 0L
+                        var rangeEnd = if (totalLen > 0L) totalLen - 1L else -1L
+                        var rangeInvalid = false
+
+                        if (reqRange.startsWith("bytes=", ignoreCase = true) && totalLen > 0L) {
+                            val spec = reqRange.substring(6).substringBefore(',').trim()
+                            val dash = spec.indexOf('-')
+                            if (dash >= 0) {
+                                val sPart = spec.substring(0, dash).trim()
+                                val ePart = spec.substring(dash + 1).trim()
+                                if (sPart.isEmpty() && ePart.isNotEmpty()) {
+                                    val suffix = ePart.toLongOrNull() ?: 0L
+                                    if (suffix > 0L) {
+                                        rangeStart = (totalLen - suffix).coerceAtLeast(0L)
+                                        rangeEnd = totalLen - 1L
+                                        hasRange = true
+                                    } else rangeInvalid = true
+                                } else if (sPart.isNotEmpty()) {
+                                    val st = sPart.toLongOrNull()
+                                    val en = if (ePart.isEmpty()) totalLen - 1L else ePart.toLongOrNull()
+                                    if (st == null || en == null || st < 0L || st >= totalLen || st > en) {
+                                        rangeInvalid = true
+                                    } else {
+                                        rangeStart = st
+                                        rangeEnd = en.coerceAtMost(totalLen - 1L)
+                                        hasRange = true
+                                    }
+                                }
                             }
-                            out.write(hdr.toByteArray(Charsets.US_ASCII))
-                            val chunk = ByteArray(65536)
-                            while (true) {
-                                val n = inp.read(chunk)
-                                if (n <= 0) break
-                                out.write(chunk, 0, n)
+                        }
+
+                        opened.inputStream.use { inp ->
+                            if (rangeInvalid) {
+                                val hdr = "HTTP/1.1 416 Range Not Satisfiable\r\n" +
+                                    "Content-Range: bytes */$totalLen\r\n" +
+                                    "Accept-Ranges: bytes\r\n" +
+                                    "Content-Length: 0\r\n" +
+                                    "Connection: close\r\n\r\n"
+                                out.write(hdr.toByteArray(Charsets.US_ASCII))
+                                out.flush()
+                            } else {
+                                var sendStart = rangeStart
+                                var usePartial = hasRange
+                                if (method == "GET" && hasRange && rangeStart > 0L) {
+                                    var skipped = 0L
+                                    while (skipped < rangeStart) {
+                                        val s = inp.skip(rangeStart - skipped)
+                                        if (s > 0L) {
+                                            skipped += s
+                                        } else {
+                                            val b = inp.read()
+                                            if (b == -1) break
+                                            skipped++
+                                        }
+                                    }
+                                    if (skipped != rangeStart) {
+                                        usePartial = false
+                                        sendStart = 0L
+                                    }
+                                }
+                                val contentLen = when {
+                                    usePartial -> (rangeEnd - sendStart + 1L)
+                                    totalLen > 0L -> totalLen
+                                    else -> -1L
+                                }
+                                val hdr = buildString {
+                                    append(if (usePartial) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
+                                    append("Content-Type: ${opened.mimeType}\r\n")
+                                    append("Accept-Ranges: bytes\r\n")
+                                    append("X-Track-Extension: $safeExt\r\n")
+                                    append("Content-Disposition: inline; filename=\"$safeDisp\"\r\n")
+                                    if (contentLen >= 0L) append("Content-Length: $contentLen\r\n")
+                                    if (usePartial) append("Content-Range: bytes $sendStart-$rangeEnd/$totalLen\r\n")
+                                    append("Connection: close\r\n\r\n")
+                                }
+                                out.write(hdr.toByteArray(Charsets.US_ASCII))
+                                if (method == "GET") {
+                                    val chunk = ByteArray(65536)
+                                    var remaining = if (usePartial) contentLen else Long.MAX_VALUE
+                                    while (remaining > 0L) {
+                                        val toRead = minOf(chunk.size.toLong(), remaining).toInt()
+                                        val n = inp.read(chunk, 0, toRead)
+                                        if (n <= 0) break
+                                        out.write(chunk, 0, n)
+                                        if (usePartial) remaining -= n.toLong()
+                                    }
+                                }
+                                out.flush()
                             }
-                            out.flush()
                         }
                     } else {
                         sendResponse(out, 404, "text/plain", ByteArray(0))
@@ -985,26 +1083,45 @@ class HiFiConnectService(
         }.getOrNull()
     }
 
-    suspend fun fetchRemoteLibrary(ip: String, port: Int, query: String = ""): List<RemoteLibraryItem> = withContext(Dispatchers.IO) {
+    suspend fun fetchRemoteLibrary(
+        ip: String,
+        port: Int,
+        query: String = "",
+        limit: Int = 500
+    ): List<RemoteLibraryItem> = withContext(Dispatchers.IO) {
         runCatching {
             val enc = URLEncoder.encode(query, "UTF-8")
-            val conn = (URL("http://$ip:$port/api/library?q=$enc&limit=200").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 3000
-                readTimeout = 4000
+            val safeLimit = limit.coerceIn(1, 1000)
+            val conn = (URL("http://$ip:$port/api/library?q=$enc&limit=$safeLimit").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 3500
+                readTimeout = 5000
                 attachAuth(this, ip)
             }
             try {
                 if (conn.responseCode != 200) return@withContext emptyList()
-                val arr = JSONArray(conn.inputStream.bufferedReader(Charsets.UTF_8).readText())
+                val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).readText().trim()
+                val arr = if (raw.startsWith("{")) {
+                    JSONObject(raw).optJSONArray("items") ?: JSONArray()
+                } else {
+                    JSONArray(raw)
+                }
                 List(arr.length()) { i ->
                     val o = arr.getJSONObject(i)
+                    val ext = o.optString("extension").lowercase().trim()
+                    val q = o.optString("quality")
+                        .ifBlank { o.optString("qualityBadge") }
+                        .ifBlank { o.optString("qualityTier") }
+                        .ifBlank { ext.uppercase() }
                     RemoteLibraryItem(
                         id = o.optString("id"),
                         title = o.optString("title"),
                         artist = o.optString("artist"),
                         album = o.optString("album"),
-                        quality = o.optString("quality"),
-                        durationMs = o.optLong("durationMs", 0L)
+                        quality = q,
+                        durationMs = o.optLong("durationMs", 0L),
+                        extension = ext,
+                        fileName = o.optString("fileName"),
+                        sampleRateHz = o.optInt("sampleRateHz", 0)
                     )
                 }
             } finally {
@@ -1071,26 +1188,99 @@ class HiFiConnectService(
         }.getOrDefault(false)
     }
 
-    suspend fun downloadRemoteStreamToFile(ip: String, port: Int, trackId: String, destFile: java.io.File): Boolean =
+    private fun detectAudioExtension(head: ByteArray, headLen: Int, headerExt: String, contentType: String): String {
+        if (headLen >= 4) {
+            val b0 = head[0].toInt() and 0xFF
+            val b1 = head[1].toInt() and 0xFF
+            val b2 = head[2].toInt() and 0xFF
+            val b3 = head[3].toInt() and 0xFF
+            when {
+                b0 == 'f'.code && b1 == 'L'.code && b2 == 'a'.code && b3 == 'C'.code -> return "flac"
+                b0 == 'R'.code && b1 == 'I'.code && b2 == 'F'.code && b3 == 'F'.code -> return "wav"
+                b0 == 'D'.code && b1 == 'S'.code && b2 == 'D'.code && b3 == ' '.code -> return "dsf"
+                b0 == 'F'.code && b1 == 'R'.code && b2 == 'M'.code && b3 == '8'.code -> return "dff"
+                b0 == 'O'.code && b1 == 'g'.code && b2 == 'g'.code && b3 == 'S'.code -> return "ogg"
+                (b0 == 'I'.code && b1 == 'D'.code && b2 == '3'.code) || (b0 == 0xFF && (b1 and 0xE0) == 0xE0) -> return "mp3"
+            }
+        }
+        if (headLen >= 8 &&
+            head[4].toInt() == 'f'.code && head[5].toInt() == 't'.code &&
+            head[6].toInt() == 'y'.code && head[7].toInt() == 'p'.code
+        ) return "m4a"
+
+        val h = headerExt.lowercase().filter { it.isLetterOrDigit() }
+        if (h in setOf("flac", "wav", "dsf", "dff", "mp3", "m4a", "alac", "aac", "ogg", "opus", "wma")) return h
+
+        val ct = contentType.lowercase()
+        return when {
+            "flac" in ct -> "flac"
+            "wav" in ct -> "wav"
+            "dsf" in ct -> "dsf"
+            "dff" in ct -> "dff"
+            "mpeg" in ct || "mp3" in ct -> "mp3"
+            "mp4" in ct || "m4a" in ct -> "m4a"
+            "ogg" in ct -> "ogg"
+            "aac" in ct -> "aac"
+            else -> "flac"
+        }
+    }
+
+    suspend fun downloadRemoteStreamToFile(
+        ip: String,
+        port: Int,
+        trackId: String,
+        destFile: java.io.File,
+        onProgress: ((Float) -> Unit)? = null
+    ): DownloadedStreamResult =
         withContext(Dispatchers.IO) {
             runCatching {
                 val enc = URLEncoder.encode(trackId, "UTF-8")
                 val conn = (URL("http://$ip:$port/api/stream?id=$enc").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 5000
-                    readTimeout = 30000
+                    readTimeout = 90000
                     attachAuth(this, ip)
                 }
                 try {
-                    if (conn.responseCode != 200) return@withContext false
+                    if (conn.responseCode != 200) return@withContext DownloadedStreamResult(ok = false)
+                    val total = conn.contentLengthLong
+                    val headerExt = conn.getHeaderField("X-Track-Extension").orEmpty()
+                    val cType = conn.contentType.orEmpty()
+                    val head = ByteArray(16)
+                    var headLen = 0
+                    var written = 0L
+                    var lastProg = -1f
                     conn.inputStream.use { inp ->
                         destFile.outputStream().use { out ->
-                            inp.copyTo(out, 65536)
+                            val buf = ByteArray(65536)
+                            while (true) {
+                                val n = inp.read(buf)
+                                if (n <= 0) break
+                                if (headLen < head.size) {
+                                    val copy = minOf(n, head.size - headLen)
+                                    System.arraycopy(buf, 0, head, headLen, copy)
+                                    headLen += copy
+                                }
+                                out.write(buf, 0, n)
+                                written += n
+                                if (onProgress != null && total > 0L) {
+                                    val p = (written.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                                    if (p - lastProg >= 0.02f || p >= 1f) {
+                                        lastProg = p
+                                        onProgress(p)
+                                    }
+                                }
+                            }
                         }
                     }
-                    destFile.length() > 256L
+                    if (written <= 256L) {
+                        DownloadedStreamResult(ok = false)
+                    } else {
+                        val ext = detectAudioExtension(head, headLen, headerExt, cType)
+                        DownloadedStreamResult(ok = true, extension = ext, contentType = cType, sizeBytes = written)
+                    }
                 } finally {
                     conn.disconnect()
                 }
-            }.getOrDefault(false)
+            }.getOrDefault(DownloadedStreamResult(ok = false))
         }
 }

@@ -107,7 +107,7 @@ public:
     static constexpr int kHttpPort      = 47821;
     static constexpr size_t kHttpWorkerCount = 12;
     static constexpr int kMaxSseClients = 4;
-    static constexpr const char* kAppVersion = "0.3.0-alpha";
+    static constexpr const char* kAppVersion = "0.3.1-alpha";
     static constexpr const char* kGithubRepo = "VIDRIOR124/KAIRO-Player";
 
     AppBackend(std::string ui_dir, WindowHooks hooks);
@@ -139,11 +139,19 @@ private:
     void update_discord_presence_now();
     void load_integrations_config();
     void save_integrations_config();
+    bool resolve_connect_peer(const std::string& peer_id, ConnectPeerInfo& out_peer) const;
+    static std::string detect_audio_ext(const std::vector<uint8_t>& bytes, const std::string& hint);
+    static void prune_handoff_cache(const std::string& dir, const std::string& keep_path, uint64_t max_bytes = 512ULL * 1024 * 1024);
     bool handoff_pull_from_peer(std::string& out_msg);
     bool handoff_push_to_peer(std::string& out_msg);
     bool play_from_remote_stream(const ConnectPeerInfo& peer, const std::string& remote_track_id,
                                  const std::string& title, const std::string& artist,
-                                 const std::string& album, int64_t seek_ms);
+                                 const std::string& album, int64_t seek_ms,
+                                 const std::string& ext_hint = "");
+    bool download_remote_track(const ConnectPeerInfo& peer, const std::string& remote_track_id,
+                               const std::string& title, const std::string& artist,
+                               const std::string& ext_hint, const std::string& file_name_hint,
+                               std::string& out_path, TrackRecord& out_track);
     bool sync_collections_with_peer(int& out_merged);
     void toggle_play_pause();
     void skip_next();

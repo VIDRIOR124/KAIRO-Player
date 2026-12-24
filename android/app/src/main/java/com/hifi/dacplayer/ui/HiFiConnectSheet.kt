@@ -579,12 +579,16 @@ fun HiFiConnectDialog(
                         }
                     }
 
-                    // 4. Biblioteca remota de la PC para elegir canciones desde el celular
-                    if (uiState.isControllingRemote && uiState.remoteLibrary.isNotEmpty()) {
+                    // 4. Biblioteca remota de la PC para escuchar (stream LAN) o descargar canciones desde el celular
+                    val libraryPeer = uiState.activeRemotePeer ?: uiState.browsedRemotePeer
+                    if (libraryPeer != null && (uiState.remoteLibrary.isNotEmpty() || remoteQuery.isNotBlank())) {
                         item {
+                            LaunchedEffect(remoteQuery, libraryPeer.deviceId) {
+                                if (remoteQuery.isNotBlank()) controller.searchRemoteLibrary(remoteQuery)
+                            }
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                AppI18n.trf("connect_library_on", uiState.activeRemotePeer?.deviceName?.uppercase() ?: "PC", uiState.remoteLibrary.size),
+                                AppI18n.trf("connect_library_on", libraryPeer.deviceName.uppercase(), uiState.remoteLibrary.size),
                                 color = HiFiColors.TextMuted,
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -593,7 +597,10 @@ fun HiFiConnectDialog(
                             Spacer(Modifier.height(6.dp))
                             OutlinedTextField(
                                 value = remoteQuery,
-                                onValueChange = { remoteQuery = it },
+                                onValueChange = {
+                                    remoteQuery = it
+                                    if (it.isBlank()) controller.searchRemoteLibrary("")
+                                },
                                 placeholder = { Text(AppI18n.tr("connect_search_pc"), fontSize = 12.sp) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
@@ -603,6 +610,9 @@ fun HiFiConnectDialog(
                             remoteQuery.isBlank() || it.title.contains(remoteQuery, true) ||
                                 it.artist.contains(remoteQuery, true) || it.album.contains(remoteQuery, true)
                         }
+                        val localKeys = uiState.libraryTracks.map {
+                            "${it.title.lowercase().trim()}|${it.artist.lowercase().trim()}"
+                        }.toSet()
                         item {
                             if (uiState.bulkSyncStatus != null) {
                                 Column(
@@ -641,12 +651,20 @@ fun HiFiConnectDialog(
                             }
                         }
                         items(filtered, key = { "rpc_${it.id}" }) { item ->
+                            val badgeText = item.quality.ifBlank { item.extension.uppercase() }
+                            val isStreaming = uiState.streamingRemoteTrackId == item.id
+                            val dlState = uiState.lanDownloads[item.id]
+                            val isDownloaded = dlState?.status == com.hifi.dacplayer.repo.DownloadStatus.COMPLETED ||
+                                "${item.title.lowercase().trim()}|${item.artist.lowercase().trim()}" in localKeys
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(HiFiColors.Surface)
-                                    .clickable { controller.playRemoteTrack(item.id) }
+                                    .clickable {
+                                        if (uiState.isControllingRemote) controller.playRemoteTrack(item.id)
+                                        else controller.playRemoteTrackLocally(item, filtered)
+                                    }
                                     .padding(horizontal = 12.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -654,22 +672,63 @@ fun HiFiConnectDialog(
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(item.title, color = HiFiColors.TextPrimary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${item.artist} · ${item.quality}", color = HiFiColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        if (badgeText.isNotBlank()) "${item.artist} · $badgeText" else item.artist,
+                                        color = HiFiColors.TextSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Text(
-                                    text = AppI18n.tr("connect_on_phone"),
-                                    color = HiFiColors.AccentPcm,
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
+                                Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(HiFiColors.AccentPcm.copy(alpha = 0.14f))
-                                        .clickable { controller.playRemoteTrackLocally(item) }
-                                        .padding(horizontal = 7.dp, vertical = 4.dp)
-                                )
-                                IconButton(onClick = { controller.addRemoteTrackToQueue(item.id) }, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Cola", tint = HiFiColors.TextMuted, modifier = Modifier.size(18.dp))
+                                        .clickable(enabled = !isStreaming) { controller.playRemoteTrackLocally(item, filtered) }
+                                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isStreaming) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(12.dp),
+                                            strokeWidth = 1.6.dp,
+                                            color = HiFiColors.AccentPcm
+                                        )
+                                    } else {
+                                        Text(
+                                            text = AppI18n.tr("connect_on_phone"),
+                                            color = HiFiColors.AccentPcm,
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { if (dlState?.status != com.hifi.dacplayer.repo.DownloadStatus.DOWNLOADING) controller.downloadRemotePeerTrack(item) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    when {
+                                        dlState?.status == com.hifi.dacplayer.repo.DownloadStatus.DOWNLOADING -> {
+                                            CircularProgressIndicator(
+                                                progress = { dlState.progress.coerceIn(0f, 1f) },
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = HiFiColors.AccentBitPerfect
+                                            )
+                                        }
+                                        isDownloaded -> {
+                                            Icon(Icons.Rounded.CheckCircle, "Descargada", tint = HiFiColors.AccentBitPerfect, modifier = Modifier.size(18.dp))
+                                        }
+                                        else -> {
+                                            Icon(Icons.Rounded.Download, "Descargar al teléfono", tint = HiFiColors.TextSecondary, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                                if (uiState.isControllingRemote) {
+                                    IconButton(onClick = { controller.addRemoteTrackToQueue(item.id) }, modifier = Modifier.size(32.dp)) {
+                                        Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Cola", tint = HiFiColors.TextMuted, modifier = Modifier.size(18.dp))
+                                    }
                                 }
                             }
                         }
