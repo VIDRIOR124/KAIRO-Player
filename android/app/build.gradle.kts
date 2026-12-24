@@ -16,11 +16,6 @@ android {
         versionName = "0.2.1-alpha"
         base.archivesName.set("KAIROPlayer")
 
-        ndk {
-            // arm64 para dispositivos reales, x86_64 para emulador
-            abiFilters += listOf("arm64-v8a", "x86_64")
-        }
-
         externalNativeBuild {
             cmake {
                 cppFlags("-std=c++20", "-fno-exceptions", "-fno-rtti")
@@ -40,13 +35,44 @@ android {
         }
     }
 
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+
+    signingConfigs {
+        val ksPath = System.getenv("KAIRO_KEYSTORE_PATH")
+        if (!ksPath.isNullOrBlank()) {
+            create("releaseEnv") {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("KAIRO_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KAIRO_KEY_ALIAS")
+                keyPassword = System.getenv("KAIRO_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            isDebuggable = false
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = signingConfigs.findByName("releaseEnv")
+                ?: signingConfigs.getByName("debug")
         }
         debug {
             isDebuggable = true

@@ -110,18 +110,28 @@ class AppUpdateManager(private val context: Context) {
                 var sha256 = ""
 
                 if (assets != null) {
+                    val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty().lowercase()
+                    var bestScore = -1
                     for (i in 0 until assets.length()) {
                         val a = assets.optJSONObject(i) ?: continue
                         val name = a.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
+                        if (!name.endsWith(".apk", ignoreCase = true)) continue
+                        val low = name.lowercase()
+                        val score = when {
+                            primaryAbi.isNotBlank() && low.contains("-$primaryAbi-release") -> 4
+                            low.contains("-universal-release") -> 3
+                            low.contains("-release") -> 2
+                            else -> 1
+                        }
+                        if (score > bestScore) {
+                            bestScore = score
                             apkName = name
                             apkUrl = a.optString("browser_download_url", "")
                             apkSize = a.optLong("size", 0L)
                             val digest = a.optString("digest", "")
-                            if (digest.startsWith("sha256:", ignoreCase = true)) {
-                                sha256 = digest.substringAfter(":").lowercase()
-                            }
-                            break
+                            sha256 = if (digest.startsWith("sha256:", ignoreCase = true)) {
+                                digest.substringAfter(":").lowercase()
+                            } else ""
                         }
                     }
                 }

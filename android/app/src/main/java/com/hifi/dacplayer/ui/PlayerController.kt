@@ -302,7 +302,20 @@ class PlayerController(
     private var cachedLocalArtTrackId: String? = null
     @Volatile
     private var cachedLocalArtJpeg: ByteArray? = null
-    private val remoteTrackArtCache = android.util.LruCache<String, Bitmap>(64)
+    private val remoteTrackArtCacheMaxKb: Int =
+        ((Runtime.getRuntime().maxMemory() / 1024L) / 8L).toInt().coerceIn(8192, 24576)
+    private val remoteTrackArtCache = object : android.util.LruCache<String, Bitmap>(remoteTrackArtCacheMaxKb) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            (value.allocationByteCount / 1024).coerceAtLeast(1)
+    }
+
+    fun onTrimMemory(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            remoteTrackArtCache.evictAll()
+        } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            remoteTrackArtCache.trimToSize(remoteTrackArtCacheMaxKb / 2)
+        }
+    }
 
     private val connectService: HiFiConnectService = HiFiConnectService(
         context = context,

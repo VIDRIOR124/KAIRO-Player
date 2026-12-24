@@ -111,6 +111,11 @@ target_compile_options(hifi_native PRIVATE
     $<$<CONFIG:Release>:-O3>
     $<$<CONFIG:Release>:-flto>
     $<$<CONFIG:Release>:-DNDEBUG>
+    $<$<CONFIG:RelWithDebInfo>:-O3>
+    $<$<CONFIG:RelWithDebInfo>:-flto>
+    $<$<CONFIG:RelWithDebInfo>:-DNDEBUG>
+    $<$<CONFIG:RelWithDebInfo>:-fno-math-errno>
+    $<$<CONFIG:RelWithDebInfo>:-fno-trapping-math>
     $<$<CONFIG:Debug>:-O0>
     $<$<CONFIG:Debug>:-g>
 )

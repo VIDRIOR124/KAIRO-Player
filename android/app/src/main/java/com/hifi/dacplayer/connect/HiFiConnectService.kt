@@ -127,7 +127,7 @@ class HiFiConnectService(
         const val DISCOVERY_PORT = 47820
         const val HTTP_PORT = 47821
         const val MDNS_SERVICE_TYPE = "_kairo._tcp."
-        private const val PEER_TIMEOUT_MS = 10_000L
+        private const val PEER_TIMEOUT_MS = 18_000L
     }
 
     private val authPrefs = context.getSharedPreferences("hifi_connect_auth", Context.MODE_PRIVATE)
@@ -371,11 +371,14 @@ class HiFiConnectService(
     fun start() {
         if (running) return
         running = true
-        runCatching {
-            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            multicastLock = wm?.createMulticastLock("HiFiConnectLock")?.apply {
-                setReferenceCounted(false)
-                acquire()
+        // En Android 13+ (API 33+) NsdManager gestiona multicast en primer plano sin MulticastLock permanente
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                multicastLock = wm?.createMulticastLock("HiFiConnectLock")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
             }
         }
         startHttpServer()
@@ -604,7 +607,7 @@ class HiFiConnectService(
                         }
                     }
                     if (changed) publishPeers()
-                    delay(2000L)
+                    delay(5000L)
                 }
             } finally {
                 runCatching { sock.close() }
@@ -925,6 +928,23 @@ class HiFiConnectService(
         }.getOrNull()
     }
 
+    private fun decodeBoundedBitmap(bytes: ByteArray, maxDimPx: Int): Bitmap? {
+        if (bytes.isEmpty()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val maxOrig = maxOf(bounds.outWidth, bounds.outHeight)
+        if (maxOrig <= 0) return null
+        var sample = 1
+        while ((maxOrig / sample) > maxDimPx * 2) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
     suspend fun fetchRemoteArtwork(ip: String, port: Int): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
             val conn = (URL("http://$ip:$port/api/artwork").openConnection() as HttpURLConnection).apply {
@@ -936,7 +956,7 @@ class HiFiConnectService(
                 if (conn.responseCode != 200) null
                 else {
                     val bytes = conn.inputStream.readBytes()
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    decodeBoundedBitmap(bytes, 640)
                 }
             } finally {
                 conn.disconnect()
@@ -957,7 +977,7 @@ class HiFiConnectService(
                 if (conn.responseCode != 200) null
                 else {
                     val bytes = conn.inputStream.readBytes()
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    decodeBoundedBitmap(bytes, 256)
                 }
             } finally {
                 conn.disconnect()
