@@ -80,7 +80,9 @@ const state = {
   dynC2: '80, 120, 200',
   waveSettled: false,
   lyricCache: new WeakMap(),
-  lyricRO: null
+  lyricRO: null,
+  sseConnected: false,
+  sseSource: null
 };
 
 function applyVisualPrefs() {
@@ -261,7 +263,45 @@ async function init() {
   await loadAllData();
   renderMain();
   await pollStatus();
-  setInterval(pollStatus, 260);
+  connectEventStream();
+  // Fallback ligero solo si SSE no está conectado (0 req/s en operación normal)
+  setInterval(() => { if (!state.sseConnected) pollStatus(); }, 500);
+}
+
+function connectEventStream() {
+  if (typeof EventSource === 'undefined' || state.sseSource) return;
+  try {
+    const es = new EventSource('/api/events');
+    state.sseSource = es;
+    es.onopen = () => {
+      state.sseConnected = true;
+      const overlayOpen = !$('now-playing-overlay').classList.contains('np-closed');
+      const want = !!state.waveformEnabled && overlayOpen && !document.hidden;
+      api('/api/events/wave', 'POST', { enabled: want }).catch(() => {});
+    };
+    es.onerror = () => {
+      state.sseConnected = false;
+    };
+    es.addEventListener('status', (e) => {
+      try {
+        const st = JSON.parse(e.data);
+        applyStatusUpdate(st);
+      } catch (_) {}
+    });
+    es.addEventListener('wave', (e) => {
+      try {
+        const w = JSON.parse(e.data);
+        if (w && w.active && Array.isArray(w.samples)) {
+          for (let i = 0; i < 64; i++) state.waveTarget[i] = w.samples[i] || 0;
+          state.waveSettled = false;
+        } else {
+          state.waveTarget.fill(0);
+        }
+      } catch (_) {}
+    });
+  } catch (_) {
+    state.sseConnected = false;
+  }
 }
 
 async function loadAllData() {
@@ -655,6 +695,10 @@ function updateWaveformLifecycle() {
   const overlayOpen = !$('now-playing-overlay').classList.contains('np-closed');
   const shouldRun = !!state.waveformEnabled && overlayOpen && !document.hidden;
 
+  if (state.sseConnected) {
+    api('/api/events/wave', 'POST', { enabled: shouldRun }).catch(() => {});
+  }
+
   if (!shouldRun) {
     if (cvs) cvs.classList.add('hidden');
     if (state.waveRaf) { cancelAnimationFrame(state.waveRaf); state.waveRaf = 0; }
@@ -673,7 +717,8 @@ function updateWaveformLifecycle() {
 
   if (!state.wavePollTimer) {
     state.wavePollTimer = setInterval(async () => {
-      if (state.waveFetching) return;
+      if (state.sseConnected || state.waveFetching) return;
+      state.waveFetching = true;
       state.waveFetching = true;
       try {
         const w = await api('/api/waveform');
@@ -792,6 +837,16 @@ async function pollStatus() {
   state.polling = true;
   try {
     const st = await api('/api/status');
+    await applyStatusUpdate(st);
+  } catch (_) {
+  } finally {
+    state.polling = false;
+  }
+}
+
+async function applyStatusUpdate(st) {
+  if (!st) return;
+  {
     const prevTrack = state.status?.trackId;
     state.status = st;
     window.__kairoStageData = { status: st };
@@ -953,9 +1008,6 @@ async function pollStatus() {
         row.classList.toggle('playing', row.dataset.id === st.trackId);
       });
     }
-  } catch (_) {
-  } finally {
-    state.polling = false;
   }
 }
 

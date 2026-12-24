@@ -206,26 +206,92 @@ std::string safe_cache_filename(const std::string& key) {
     return out;
 }
 
+thread_local bool t_http_keep_alive = false;
+thread_local std::string t_http_cors_origin;
+
+bool is_rfc1918_or_local_ipv4(const std::string& ip) {
+    unsigned a = 0, b = 0, c = 0, d = 0;
+    char extra = 0;
+    if (std::sscanf(ip.c_str(), "%u.%u.%u.%u%c", &a, &b, &c, &d, &extra) != 4) return false;
+    if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+    if (a == 127) return true;
+    if (a == 10) return true;
+    if (a == 192 && b == 168) return true;
+    if (a == 172 && b >= 16 && b <= 31) return true;
+    if (a == 169 && b == 254) return true;
+    return false;
+}
+
+std::string strip_host_port(std::string h) {
+    while (!h.empty() && (h.front() == ' ' || h.front() == '\t')) h.erase(h.begin());
+    while (!h.empty() && (h.back() == ' ' || h.back() == '\t' || h.back() == '\r')) h.pop_back();
+    if (!h.empty() && h.front() == '[') {
+        auto rb = h.find(']');
+        if (rb != std::string::npos) h = h.substr(1, rb - 1);
+    } else {
+        auto colon = h.rfind(':');
+        if (colon != std::string::npos && h.find(':') == colon) h = h.substr(0, colon);
+    }
+    for (char& ch : h) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return h;
+}
+
+std::string extract_origin_host(const std::string& origin) {
+    auto scheme_end = origin.find("://");
+    if (scheme_end == std::string::npos) return "";
+    std::string rest = origin.substr(scheme_end + 3);
+    auto slash = rest.find('/');
+    if (slash != std::string::npos) rest = rest.substr(0, slash);
+    return strip_host_port(rest);
+}
+
+const char* http_status_text(int code) {
+    switch (code) {
+        case 200: return "OK";
+        case 206: return "Partial Content";
+        case 400: return "Bad Request";
+        case 401: return "Unauthorized";
+        case 403: return "Forbidden";
+        case 404: return "Not Found";
+        case 416: return "Range Not Satisfiable";
+        case 429: return "Too Many Requests";
+        case 500: return "Internal Server Error";
+        case 503: return "Service Unavailable";
+        default:  return "OK";
+    }
+}
+
+bool send_all(SOCKET s, const char* p, size_t len) {
+    size_t sent = 0;
+    while (sent < len) {
+        int chunk = static_cast<int>(std::min<size_t>(65536, len - sent));
+        int n = send(s, p + sent, chunk, kSendFlags);
+        if (n <= 0) return false;
+        sent += static_cast<size_t>(n);
+    }
+    return true;
+}
+
 void send_http(SOCKET s, int code, const std::string& mime, const void* data, size_t len, const std::string& extra_hdr = "") {
-    const char* status = (code == 200) ? "OK" : (code == 404 ? "Not Found" : "Bad Request");
+    const bool ka = t_http_keep_alive && (code < 400 || code == 401 || code == 404 || code == 429);
     std::ostringstream hdr;
-    hdr << "HTTP/1.1 " << code << " " << status << "\r\n"
+    hdr << "HTTP/1.1 " << code << " " << http_status_text(code) << "\r\n"
         << "Content-Type: " << mime << "\r\n"
-        << "Content-Length: " << len << "\r\n"
-        << "Access-Control-Allow-Origin: *\r\n"
-        << extra_hdr
-        << "Connection: close\r\n\r\n";
+        << "Content-Length: " << len << "\r\n";
+    if (!t_http_cors_origin.empty()) {
+        hdr << "Access-Control-Allow-Origin: " << t_http_cors_origin << "\r\n"
+            << "Vary: Origin\r\n";
+    }
+    hdr << extra_hdr;
+    if (ka) {
+        hdr << "Connection: keep-alive\r\nKeep-Alive: timeout=15, max=1000\r\n\r\n";
+    } else {
+        hdr << "Connection: close\r\n\r\n";
+    }
     std::string h = hdr.str();
-    send(s, h.data(), static_cast<int>(h.size()), kSendFlags);
+    if (!send_all(s, h.data(), h.size())) return;
     if (len > 0 && data) {
-        const char* p = static_cast<const char*>(data);
-        size_t sent = 0;
-        while (sent < len) {
-            int chunk = static_cast<int>(std::min<size_t>(65536, len - sent));
-            int n = send(s, p + sent, chunk, kSendFlags);
-            if (n <= 0) break;
-            sent += static_cast<size_t>(n);
-        }
+        send_all(s, static_cast<const char*>(data), len);
     }
 }
 
@@ -314,9 +380,15 @@ bool AppBackend::start() {
     listen_sock_ = static_cast<uintptr_t>(ls);
 
     running_.store(true, std::memory_order_release);
-    http_thread_    = std::thread(&AppBackend::http_server_loop, this);
-    udp_rx_thread_  = std::thread(&AppBackend::udp_listener_loop, this);
-    udp_tx_thread_  = std::thread(&AppBackend::udp_broadcaster_loop, this);
+    if (net_ok) {
+        http_workers_.reserve(kHttpWorkerCount);
+        for (size_t i = 0; i < kHttpWorkerCount; ++i) {
+            http_workers_.emplace_back(&AppBackend::http_worker_loop, this);
+        }
+        http_thread_    = std::thread(&AppBackend::http_server_loop, this);
+        udp_rx_thread_  = std::thread(&AppBackend::udp_listener_loop, this);
+        udp_tx_thread_  = std::thread(&AppBackend::udp_broadcaster_loop, this);
+    }
     monitor_thread_ = std::thread(&AppBackend::monitor_loop, this);
 
     // Escaneo incremental en segundo plano si la biblioteca está vacía o para detectar archivos nuevos
@@ -362,6 +434,21 @@ void AppBackend::stop() {
         udp_sock_ = static_cast<uintptr_t>(~0ULL);
     }
     if (http_thread_.joinable()) http_thread_.join();
+    {
+        std::lock_guard<std::mutex> qlk(http_queue_mtx_);
+        http_queue_cv_.notify_all();
+    }
+    for (auto& w : http_workers_) {
+        if (w.joinable()) w.join();
+    }
+    http_workers_.clear();
+    {
+        std::lock_guard<std::mutex> qlk(http_queue_mtx_);
+        while (!http_queue_.empty()) {
+            closesocket(static_cast<SOCKET>(http_queue_.front()));
+            http_queue_.pop_front();
+        }
+    }
     if (udp_rx_thread_.joinable()) udp_rx_thread_.join();
     if (udp_tx_thread_.joinable()) udp_tx_thread_.join();
     if (monitor_thread_.joinable()) monitor_thread_.join();
@@ -2925,6 +3012,15 @@ void AppBackend::udp_listener_loop() {
     closesocket(s);
 }
 
+bool AppBackend::is_allowed_host(const std::string& host_header) const {
+    if (host_header.empty()) return true; // HTTP/1.0 sin Host (clientes locales simples)
+    std::string h = strip_host_port(host_header);
+    if (h == "127.0.0.1" || h == "localhost" || h == "::1") return true;
+    if (!local_ip_.empty() && h == strip_host_port(local_ip_)) return true;
+    if (is_rfc1918_or_local_ipv4(h)) return true;
+    return false;
+}
+
 void AppBackend::http_server_loop() {
     SOCKET ls = static_cast<SOCKET>(listen_sock_);
     while (running_.load(std::memory_order_acquire)) {
@@ -2940,12 +3036,128 @@ void AppBackend::http_server_loop() {
 #endif
         SOCKET c = accept(ls, nullptr, nullptr);
         if (c == INVALID_SOCKET) break;
-        std::thread(&AppBackend::handle_client_socket, this, static_cast<uintptr_t>(c)).detach();
+        {
+            std::lock_guard<std::mutex> qlk(http_queue_mtx_);
+            if (http_queue_.size() >= 128) {
+                closesocket(c);
+                continue;
+            }
+            http_queue_.push_back(static_cast<uintptr_t>(c));
+        }
+        http_queue_cv_.notify_one();
+    }
+}
+
+void AppBackend::http_worker_loop() {
+    while (true) {
+        uintptr_t sock_raw = static_cast<uintptr_t>(INVALID_SOCKET);
+        {
+            std::unique_lock<std::mutex> ulk(http_queue_mtx_);
+            http_queue_cv_.wait(ulk, [this]() {
+                return !http_queue_.empty() || !running_.load(std::memory_order_acquire);
+            });
+            if (http_queue_.empty() && !running_.load(std::memory_order_acquire)) {
+                break;
+            }
+            sock_raw = http_queue_.front();
+            http_queue_.pop_front();
+        }
+        if (sock_raw != static_cast<uintptr_t>(INVALID_SOCKET)) {
+            handle_client_socket(sock_raw);
+        }
+    }
+}
+
+void AppBackend::handle_sse_stream(uintptr_t sock_raw, const std::string& cors_origin) {
+    SOCKET s = static_cast<SOCKET>(sock_raw);
+    struct SseGuard {
+        std::atomic<int>& counter;
+        explicit SseGuard(std::atomic<int>& c) : counter(c) { counter.fetch_add(1, std::memory_order_relaxed); }
+        ~SseGuard() { counter.fetch_sub(1, std::memory_order_relaxed); }
+    } guard(active_sse_clients_);
+
+    std::ostringstream hdr;
+    hdr << "HTTP/1.1 200 OK\r\n"
+        << "Content-Type: text/event-stream; charset=utf-8\r\n"
+        << "Cache-Control: no-cache\r\n"
+        << "X-Accel-Buffering: no\r\n";
+    if (!cors_origin.empty()) {
+        hdr << "Access-Control-Allow-Origin: " << cors_origin << "\r\n"
+            << "Vary: Origin\r\n";
+    }
+    hdr << "Connection: keep-alive\r\n\r\n";
+    std::string hs = hdr.str();
+    if (!send_all(s, hs.data(), hs.size())) return;
+
+    std::string last_status_dump;
+    bool last_wave_active = false;
+    int status_tick = 0;
+    int keepalive_tick = 0;
+
+    // Empujar estado inicial de inmediato
+    {
+        json stj = build_ui_status_json();
+        last_status_dump = stj.dump(-1, ' ', false, json::error_handler_t::replace);
+        std::string ev = "event: status\ndata: " + last_status_dump + "\n\n";
+        if (!send_all(s, ev.data(), ev.size())) return;
+    }
+
+    while (running_.load(std::memory_order_acquire)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        bool sent_anything = false;
+
+        // 1. Waveform compacto a ~25 Hz solo mientras reproduce y la UI lo pide
+        auto est = engine_.get_status();
+        bool playing = (est.state == hifi::win::PlaybackState::PLAYING);
+        bool want_wave = sse_wave_wanted_.load(std::memory_order_acquire) && playing;
+        if (want_wave) {
+            auto wf = engine_.get_waveform();
+            std::ostringstream ws;
+            ws << "event: wave\ndata: {\"active\":true,\"samples\":[";
+            for (size_t i = 0; i < wf.size(); ++i) {
+                if (i > 0) ws << ',';
+                ws << (std::round(wf[i] * 1000.0f) / 1000.0f);
+            }
+            ws << "]}\n\n";
+            std::string ev = ws.str();
+            if (!send_all(s, ev.data(), ev.size())) return;
+            last_wave_active = true;
+            sent_anything = true;
+        } else if (last_wave_active) {
+            static const char kInactive[] = "event: wave\ndata: {\"active\":false}\n\n";
+            if (!send_all(s, kInactive, sizeof(kInactive) - 1)) return;
+            last_wave_active = false;
+            sent_anything = true;
+        }
+
+        // 2. Estado JSON cada ~240 ms solo cuando cambia (cero tráfico en pausa)
+        if (++status_tick >= 6) {
+            status_tick = 0;
+            json stj = build_ui_status_json();
+            std::string dump = stj.dump(-1, ' ', false, json::error_handler_t::replace);
+            if (dump != last_status_dump) {
+                last_status_dump = std::move(dump);
+                std::string ev = "event: status\ndata: " + last_status_dump + "\n\n";
+                if (!send_all(s, ev.data(), ev.size())) return;
+                sent_anything = true;
+            }
+        }
+
+        // 3. Heartbeat cada 10 s para detectar cierres silenciosos
+        if (sent_anything) {
+            keepalive_tick = 0;
+        } else if (++keepalive_tick >= 250) {
+            keepalive_tick = 0;
+            static const char kKa[] = ": keepalive\n\n";
+            if (!send_all(s, kKa, sizeof(kKa) - 1)) return;
+        }
     }
 }
 
 void AppBackend::handle_client_socket(uintptr_t sock_raw) {
     SOCKET s = static_cast<SOCKET>(sock_raw);
+    int nodelay = 1;
+    setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof(nodelay));
 #ifdef _WIN32
     DWORD timeout = 8000;
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
@@ -2954,140 +3166,254 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&tv), sizeof(tv));
 #endif
 
-    std::string req;
-    req.reserve(2048);
-    char tmp[4096];
-    size_t hdr_end = std::string::npos;
-    while (req.size() < 32768) {
-        int n = recv(s, tmp, sizeof(tmp), 0);
-        if (n <= 0) break;
-        req.append(tmp, static_cast<size_t>(n));
-        hdr_end = req.find("\r\n\r\n");
-        if (hdr_end != std::string::npos) break;
-    }
-    if (hdr_end == std::string::npos) { closesocket(s); return; }
-
-    std::string headers = req.substr(0, hdr_end);
-    std::string body = req.substr(hdr_end + 4);
-
-    size_t content_len = 0;
-    std::string req_token;
-    std::string req_range;
-    {
-        std::istringstream iss(headers);
-        std::string ln;
-        while (std::getline(iss, ln)) {
-            if (!ln.empty() && ln.back() == '\r') ln.pop_back();
-            std::string low = ln;
-            for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (low.rfind("content-length:", 0) == 0) {
-                content_len = std::stoull(ln.substr(15));
-            } else if (low.rfind("x-hifi-token:", 0) == 0) {
-                req_token = ln.substr(13);
-                while (!req_token.empty() && (req_token.front() == ' ' || req_token.front() == '\t')) req_token.erase(req_token.begin());
-            } else if (low.rfind("range:", 0) == 0) {
-                req_range = ln.substr(6);
-                while (!req_range.empty() && (req_range.front() == ' ' || req_range.front() == '\t')) req_range.erase(req_range.begin());
-            }
-        }
-    }
     bool is_local_client = false;
+    std::string peer_ip;
     {
         sockaddr_in sa{};
         socklen_t slen = sizeof(sa);
         if (getpeername(s, reinterpret_cast<sockaddr*>(&sa), &slen) == 0) {
             char ipbuf[64]{};
             inet_ntop(AF_INET, &sa.sin_addr, ipbuf, sizeof(ipbuf));
-            if (std::string(ipbuf) == "127.0.0.1") is_local_client = true;
+            peer_ip = ipbuf;
+            if (peer_ip == "127.0.0.1") is_local_client = true;
         }
     }
-    while (body.size() < content_len && body.size() < 4 * 1024 * 1024) {
-        int n = recv(s, tmp, sizeof(tmp), 0);
-        if (n <= 0) break;
-        body.append(tmp, static_cast<size_t>(n));
-    }
 
-    // Parse request line
-    size_t sp1 = headers.find(' ');
-    size_t sp2 = (sp1 != std::string::npos) ? headers.find(' ', sp1 + 1) : std::string::npos;
-    if (sp1 == std::string::npos || sp2 == std::string::npos) { closesocket(s); return; }
+    std::string rx_buf;
+    rx_buf.reserve(4096);
+    char tmp[4096];
 
-    std::string method   = headers.substr(0, sp1);
-    std::string fullpath = headers.substr(sp1 + 1, sp2 - sp1 - 1);
-    std::string path     = fullpath.substr(0, fullpath.find('?'));
-    std::string qstr     = (fullpath.find('?') != std::string::npos) ? fullpath.substr(fullpath.find('?') + 1) : "";
-    auto qparams         = parse_query(qstr);
+    for (int req_idx = 0; req_idx < 1000 && running_.load(std::memory_order_acquire); ++req_idx) {
+        size_t hdr_end = rx_buf.find("\r\n\r\n");
+        while (hdr_end == std::string::npos && rx_buf.size() < 32768) {
+#ifdef _WIN32
+            WSAPOLLFD pfd{};
+            pfd.fd = s;
+            pfd.events = POLLIN;
+            int pr = WSAPoll(&pfd, 1, 15000);
+#else
+            struct pollfd pfd{s, POLLIN, 0};
+            int pr = ::poll(&pfd, 1, 15000);
+#endif
+            if (pr <= 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) {
+                closesocket(s);
+                return;
+            }
+            int n = recv(s, tmp, sizeof(tmp), 0);
+            if (n <= 0) {
+                closesocket(s);
+                return;
+            }
+            rx_buf.append(tmp, static_cast<size_t>(n));
+            hdr_end = rx_buf.find("\r\n\r\n");
+        }
+        if (hdr_end == std::string::npos) { closesocket(s); return; }
 
-    auto parse_body = [&]() -> json {
-        if (body.empty()) return json::object();
-        try { return json::parse(body); } catch (...) { return json::object(); }
-    };
+        std::string headers = rx_buf.substr(0, hdr_end);
+        size_t body_offset = hdr_end + 4;
 
-    if (method == "OPTIONS") {
-        send_http(s, 200, "text/plain", "", 0, "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, X-HiFi-Token\r\n");
-        closesocket(s);
-        return;
-    }
-
-    if (req_token.empty() && qparams.count("token")) req_token = qparams["token"];
-
-    try {
-    // ── Emparejamiento LAN por PIN (público en red local) ──────────────
-    if (method == "POST" && path == "/api/connect/pair") {
-        json p = parse_body();
-        std::string pin = p.value("pin", "");
-        std::string dev_id = p.value("deviceId", "");
-        std::string dev_name = p.value("deviceName", "Dispositivo");
-        bool ok = false;
-        std::string issued_token;
+        size_t content_len = 0;
+        std::string req_token;
+        std::string req_range;
+        std::string req_host;
+        std::string req_origin;
+        std::string req_conn;
         {
-            std::lock_guard<std::mutex> ck(connect_mutex_);
-            if (!pin.empty() && pin == connect_pin_ && !dev_id.empty()) {
-                auto it = trusted_incoming_.find(dev_id);
-                if (it != trusted_incoming_.end() && !it->second.token.empty()) {
-                    issued_token = it->second.token;
-                    it->second.deviceName = dev_name;
-                } else {
-                    issued_token = random_hex_token();
-                    trusted_incoming_[dev_id] = TrustedDeviceEntry{dev_id, dev_name, issued_token};
+            std::istringstream iss(headers);
+            std::string ln;
+            while (std::getline(iss, ln)) {
+                if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+                std::string low = ln;
+                for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (low.rfind("content-length:", 0) == 0) {
+                    try { content_len = std::stoull(ln.substr(15)); } catch (...) { content_len = 0; }
+                } else if (low.rfind("x-hifi-token:", 0) == 0) {
+                    req_token = ln.substr(13);
+                    while (!req_token.empty() && (req_token.front() == ' ' || req_token.front() == '\t')) req_token.erase(req_token.begin());
+                } else if (low.rfind("range:", 0) == 0) {
+                    req_range = ln.substr(6);
+                    while (!req_range.empty() && (req_range.front() == ' ' || req_range.front() == '\t')) req_range.erase(req_range.begin());
+                } else if (low.rfind("host:", 0) == 0) {
+                    req_host = ln.substr(5);
+                } else if (low.rfind("origin:", 0) == 0) {
+                    req_origin = ln.substr(7);
+                    while (!req_origin.empty() && (req_origin.front() == ' ' || req_origin.front() == '\t')) req_origin.erase(req_origin.begin());
+                } else if (low.rfind("connection:", 0) == 0) {
+                    req_conn = low.substr(11);
                 }
-                ok = true;
             }
         }
-        if (ok) {
-            save_integrations_config();
-            send_json(s, {{"ok", true}, {"token", issued_token}, {"deviceId", local_device_id_}, {"deviceName", local_device_name_}});
-        } else {
-            send_json(s, {{"ok", false}, {"error", "PIN incorrecto"}}, 403);
+
+        if (content_len > 4 * 1024 * 1024) {
+            t_http_keep_alive = false;
+            t_http_cors_origin.clear();
+            send_http(s, 400, "text/plain", "Payload too large", 17);
+            closesocket(s);
+            return;
         }
-        closesocket(s);
-        return;
-    }
 
-    // ── Bloqueo de seguridad para IPs externas sin emparejar ───────────
-    if (!is_local_client && path != "/api/state" && !is_valid_incoming_token(req_token)) {
-        send_json(s, {{"ok", false}, {"error", "PAIRING_REQUIRED"}}, 401);
-        closesocket(s);
-        return;
-    }
-
-    // ── Archivos estáticos de la UI (WebView2) ─────────────────────────
-    if (method == "GET" && (path == "/" || path == "/index.html" || path == "/style.css" || path == "/app.js" || path == "/i18n.js")) {
-        std::string fname = (path == "/") ? "index.html" : path.substr(1);
-        std::string mime = "text/html; charset=utf-8";
-        if (fname.ends_with(".css")) mime = "text/css; charset=utf-8";
-        else if (fname.ends_with(".js")) mime = "application/javascript; charset=utf-8";
-
-        std::ifstream f(hifi_fs_path(ui_dir_) / hifi_fs_path(fname), std::ios::binary);
-        if (f.is_open()) {
-            std::string data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-            send_http(s, 200, mime, data.data(), data.size(), "Cache-Control: no-cache\r\n");
-        } else {
-            send_http(s, 404, "text/plain", "UI file missing", 15);
+        while (rx_buf.size() - body_offset < content_len) {
+            int n = recv(s, tmp, sizeof(tmp), 0);
+            if (n <= 0) { closesocket(s); return; }
+            rx_buf.append(tmp, static_cast<size_t>(n));
         }
-        closesocket(s);
-        return;
-    }
+
+        std::string body = (content_len > 0) ? rx_buf.substr(body_offset, content_len) : std::string();
+        rx_buf.erase(0, body_offset + content_len);
+
+        // Parse request line
+        size_t sp1 = headers.find(' ');
+        size_t sp2 = (sp1 != std::string::npos) ? headers.find(' ', sp1 + 1) : std::string::npos;
+        size_t line_end = headers.find("\r\n");
+        if (sp1 == std::string::npos || sp2 == std::string::npos) { closesocket(s); return; }
+
+        std::string method   = headers.substr(0, sp1);
+        std::string fullpath = headers.substr(sp1 + 1, sp2 - sp1 - 1);
+        std::string version  = (line_end != std::string::npos) ? headers.substr(sp2 + 1, line_end - sp2 - 1) : headers.substr(sp2 + 1);
+        std::string path     = fullpath.substr(0, fullpath.find('?'));
+        std::string qstr     = (fullpath.find('?') != std::string::npos) ? fullpath.substr(fullpath.find('?') + 1) : "";
+        auto qparams         = parse_query(qstr);
+
+        const bool is_http10 = (version.find("1.0") != std::string::npos);
+        const bool client_wants_close = (req_conn.find("close") != std::string::npos);
+        const bool client_wants_ka = (req_conn.find("keep-alive") != std::string::npos);
+        bool keep_alive = (!client_wants_close) && (!is_http10 || client_wants_ka);
+
+        // ── Defensa Anti-DNS Rebinding y Anti-CSRF ─────────────────────
+        t_http_keep_alive = false;
+        t_http_cors_origin.clear();
+        if (!is_allowed_host(req_host)) {
+            send_http(s, 403, "text/plain", "Forbidden Host", 14);
+            closesocket(s);
+            return;
+        }
+        std::string validated_origin;
+        if (!req_origin.empty()) {
+            std::string ohost = extract_origin_host(req_origin);
+            if (!ohost.empty() && is_allowed_host(ohost)) {
+                validated_origin = req_origin;
+            } else {
+                send_http(s, 403, "text/plain", "Forbidden Origin", 16);
+                closesocket(s);
+                return;
+            }
+        }
+        t_http_cors_origin = validated_origin;
+        t_http_keep_alive = keep_alive && (path != "/api/stream") && (path != "/api/events");
+
+        auto parse_body = [&]() -> json {
+            if (body.empty()) return json::object();
+            try { return json::parse(body); } catch (...) { return json::object(); }
+        };
+
+        if (method == "OPTIONS") {
+            send_http(s, 200, "text/plain", "", 0, "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, X-HiFi-Token\r\n");
+            if (!keep_alive) { closesocket(s); return; }
+            continue;
+        }
+
+        if (req_token.empty() && qparams.count("token")) req_token = qparams["token"];
+
+        // ── SSE push para UI (cero polling HTTP) ───────────────────────
+        if (method == "GET" && path == "/api/events") {
+            if (!is_local_client && !is_valid_incoming_token(req_token)) {
+                t_http_keep_alive = false;
+                send_json(s, {{"ok", false}, {"error", "PAIRING_REQUIRED"}}, 401);
+                closesocket(s);
+                return;
+            }
+            if (active_sse_clients_.load(std::memory_order_relaxed) >= kMaxSseClients) {
+                t_http_keep_alive = false;
+                send_http(s, 503, "text/plain", "Too many event streams", 22);
+                closesocket(s);
+                return;
+            }
+            handle_sse_stream(static_cast<uintptr_t>(s), validated_origin);
+            closesocket(s);
+            return;
+        }
+
+        try {
+        // ── Emparejamiento LAN por PIN con rate limiting (5 / 60s) ─────
+        if (method == "POST" && path == "/api/connect/pair") {
+            const int64_t now = now_ms();
+            {
+                std::lock_guard<std::mutex> rk(pair_rate_mtx_);
+                auto it = pair_failures_.find(peer_ip);
+                if (it != pair_failures_.end()) {
+                    if (now - it->second.second > 60000) {
+                        pair_failures_.erase(it);
+                    } else if (it->second.first >= 5) {
+                        send_json(s, {{"ok", false}, {"error", "RATE_LIMITED"}}, 429);
+                        if (!t_http_keep_alive) { closesocket(s); return; }
+                        continue;
+                    }
+                }
+            }
+            json p = parse_body();
+            std::string pin = p.value("pin", "");
+            std::string dev_id = p.value("deviceId", "");
+            std::string dev_name = p.value("deviceName", "Dispositivo");
+            bool ok = false;
+            std::string issued_token;
+            {
+                std::lock_guard<std::mutex> ck(connect_mutex_);
+                if (!pin.empty() && pin == connect_pin_ && !dev_id.empty()) {
+                    auto it = trusted_incoming_.find(dev_id);
+                    if (it != trusted_incoming_.end() && !it->second.token.empty()) {
+                        issued_token = it->second.token;
+                        it->second.deviceName = dev_name;
+                    } else {
+                        issued_token = random_hex_token();
+                        trusted_incoming_[dev_id] = TrustedDeviceEntry{dev_id, dev_name, issued_token};
+                    }
+                    ok = true;
+                }
+            }
+            if (ok) {
+                {
+                    std::lock_guard<std::mutex> rk(pair_rate_mtx_);
+                    pair_failures_.erase(peer_ip);
+                }
+                save_integrations_config();
+                send_json(s, {{"ok", true}, {"token", issued_token}, {"deviceId", local_device_id_}, {"deviceName", local_device_name_}});
+            } else {
+                {
+                    std::lock_guard<std::mutex> rk(pair_rate_mtx_);
+                    auto& e = pair_failures_[peer_ip];
+                    if (now - e.second > 60000) { e = {1, now}; }
+                    else { e.first++; }
+                }
+                send_json(s, {{"ok", false}, {"error", "PIN incorrecto"}}, 403);
+            }
+            if (!t_http_keep_alive) { closesocket(s); return; }
+            continue;
+        }
+
+        // ── Bloqueo de seguridad para IPs externas sin emparejar ───────
+        if (!is_local_client && path != "/api/state" && !is_valid_incoming_token(req_token)) {
+            send_json(s, {{"ok", false}, {"error", "PAIRING_REQUIRED"}}, 401);
+            if (!t_http_keep_alive) { closesocket(s); return; }
+            continue;
+        }
+
+        // ── Archivos estáticos de la UI (WebView2) ─────────────────────
+        if (method == "GET" && (path == "/" || path == "/index.html" || path == "/style.css" || path == "/app.js" || path == "/i18n.js")) {
+            std::string fname = (path == "/") ? "index.html" : path.substr(1);
+            std::string mime = "text/html; charset=utf-8";
+            if (fname.ends_with(".css")) mime = "text/css; charset=utf-8";
+            else if (fname.ends_with(".js")) mime = "application/javascript; charset=utf-8";
+
+            std::ifstream f(hifi_fs_path(ui_dir_) / hifi_fs_path(fname), std::ios::binary);
+            if (f.is_open()) {
+                std::string data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                send_http(s, 200, mime, data.data(), data.size(), "Cache-Control: no-cache\r\n");
+            } else {
+                send_http(s, 404, "text/plain", "UI file missing", 15);
+            }
+            if (!t_http_keep_alive) { closesocket(s); return; }
+            continue;
+        }
 
     // ── Endpoints HiFi Connect (100% compatibles con Android) ──────────
     if (method == "GET" && path == "/api/state") {
@@ -3299,6 +3625,10 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         json arr = json::array();
         for (float v : wf) arr.push_back(std::round(v * 1000.0f) / 1000.0f);
         send_json(s, {{"active", st.state == hifi::win::PlaybackState::PLAYING}, {"samples", arr}});
+    } else if (method == "POST" && path == "/api/events/wave") {
+        json p = parse_body();
+        sse_wave_wanted_.store(p.value("enabled", false), std::memory_order_release);
+        send_json(s, {{"ok", true}});
     } else if (method == "GET" && path == "/api/track-art") {
         std::vector<uint8_t> bytes; std::string mime;
         if (qparams.count("id") && library_.get_artwork_bytes(qparams["id"], bytes, mime)) {
@@ -4156,10 +4486,18 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
     } else {
         send_http(s, 404, "text/plain", "Not Found", 9);
     }
-    } catch (const std::exception& e) {
-        send_json(s, {{"ok", false}, {"error", e.what()}}, 500);
-    } catch (...) {
-        send_json(s, {{"ok", false}, {"error", "internal error"}}, 500);
+        } catch (const std::exception& e) {
+            t_http_keep_alive = false;
+            send_json(s, {{"ok", false}, {"error", e.what()}}, 500);
+        } catch (...) {
+            t_http_keep_alive = false;
+            send_json(s, {{"ok", false}, {"error", "internal error"}}, 500);
+        }
+
+        if (!t_http_keep_alive) {
+            closesocket(s);
+            return;
+        }
     }
 
     closesocket(s);

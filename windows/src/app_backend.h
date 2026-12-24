@@ -11,7 +11,9 @@
 #include "lastfm_scrobbler.h"
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -103,6 +105,8 @@ class AppBackend {
 public:
     static constexpr int kDiscoveryPort = 47820;
     static constexpr int kHttpPort      = 47821;
+    static constexpr size_t kHttpWorkerCount = 12;
+    static constexpr int kMaxSseClients = 4;
     static constexpr const char* kAppVersion = "0.2.1-alpha";
     static constexpr const char* kGithubRepo = "VIDRIOR124/KAIRO-Player";
 
@@ -119,7 +123,10 @@ public:
 private:
     // Hilos del servidor y descubrimiento
     void http_server_loop();
+    void http_worker_loop();
     void handle_client_socket(uintptr_t sock_raw);
+    void handle_sse_stream(uintptr_t sock_raw, const std::string& cors_origin);
+    bool is_allowed_host(const std::string& host_header) const;
     void udp_listener_loop();
     void udp_broadcaster_loop();
     void monitor_loop();
@@ -213,6 +220,14 @@ private:
     uintptr_t udp_sock_    = static_cast<uintptr_t>(~0ULL);
 
     std::thread http_thread_;
+    std::vector<std::thread> http_workers_;
+    std::mutex http_queue_mtx_;
+    std::condition_variable http_queue_cv_;
+    std::deque<uintptr_t> http_queue_;
+    std::atomic<int> active_sse_clients_{0};
+    std::atomic<bool> sse_wave_wanted_{false};
+    std::mutex pair_rate_mtx_;
+    std::unordered_map<std::string, std::pair<int, int64_t>> pair_failures_;
     std::thread udp_rx_thread_;
     std::thread udp_tx_thread_;
     std::thread monitor_thread_;
