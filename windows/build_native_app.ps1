@@ -128,7 +128,7 @@ Write-Host "LD  [$Arch] KAIROPlayer.exe"
 & $gppExe -mwindows -municode -o $outExe $objs `
     -static -static-libgcc -static-libstdc++ `
     -lole32 -loleaut32 -luuid -lmfplat -lmfreadwrite -lmfuuid -lpropsys `
-    -ladvapi32 -luser32 -lgdi32 -ldwmapi -lshell32 -lws2_32 -liphlpapi -lwinhttp
+    -ladvapi32 -luser32 -lgdi32 -ldwmapi -lshell32 -lws2_32 -liphlpapi -lwinhttp -lbcrypt
 if ($LASTEXITCODE -ne 0) { throw "Failed linking KAIROPlayer.exe ($Arch)" }
 
 Copy-Item "$nativeRoot\third_party\webview2\build\native\$Arch\WebView2Loader.dll" "$distDir\WebView2Loader.dll" -Force

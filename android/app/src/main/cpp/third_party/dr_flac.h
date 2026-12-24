@@ -12703,11 +12703,32 @@ static type* drflac__full_read_and_close_ ## extension (drflac* pFlac, unsigned 
     }                                                                                                                                                               \
                                                                                                                                                                     \
     while ((pcmFramesRead = (drflac_uint64)drflac_read_pcm_frames_##extension(pFlac, sizeof(buffer)/sizeof(buffer[0])/pFlac->channels, buffer)) > 0) {              \
-        if (((totalPCMFrameCount + pcmFramesRead) * pFlac->channels * sizeof(type)) > sampleDataBufferSize) {                                                       \
+        drflac_uint64 newTotalFrames;                                                                                                                               \
+        drflac_uint64 bytesPerFrame;                                                                                                                                \
+        drflac_uint64 requiredBytes;                                                                                                                                \
+        if (pFlac->channels == 0 || pcmFramesRead > ((drflac_uint64)DRFLAC_SIZE_MAX - totalPCMFrameCount)) {                                                        \
+            drflac__free_from_callbacks(pSampleData, &pFlac->allocationCallbacks);                                                                                  \
+            goto on_error;                                                                                                                                          \
+        }                                                                                                                                                           \
+        newTotalFrames = totalPCMFrameCount + pcmFramesRead;                                                                                                        \
+        bytesPerFrame = (drflac_uint64)pFlac->channels * (drflac_uint64)sizeof(type);                                                                               \
+        if (bytesPerFrame == 0 || newTotalFrames > ((drflac_uint64)DRFLAC_SIZE_MAX / bytesPerFrame)) {                                                              \
+            drflac__free_from_callbacks(pSampleData, &pFlac->allocationCallbacks);                                                                                  \
+            goto on_error;                                                                                                                                          \
+        }                                                                                                                                                           \
+        requiredBytes = newTotalFrames * bytesPerFrame;                                                                                                             \
+        if (requiredBytes > (drflac_uint64)sampleDataBufferSize) {                                                                                                  \
             type* pNewSampleData;                                                                                                                                   \
             size_t newSampleDataBufferSize;                                                                                                                         \
                                                                                                                                                                     \
+            if (sampleDataBufferSize > ((size_t)DRFLAC_SIZE_MAX / 2)) {                                                                                             \
+                drflac__free_from_callbacks(pSampleData, &pFlac->allocationCallbacks);                                                                              \
+                goto on_error;                                                                                                                                      \
+            }                                                                                                                                                       \
             newSampleDataBufferSize = sampleDataBufferSize * 2;                                                                                                     \
+            if ((drflac_uint64)newSampleDataBufferSize < requiredBytes) {                                                                                           \
+                newSampleDataBufferSize = (size_t)requiredBytes;                                                                                                    \
+            }                                                                                                                                                       \
             pNewSampleData = (type*)drflac__realloc_from_callbacks(pSampleData, newSampleDataBufferSize, sampleDataBufferSize, &pFlac->allocationCallbacks);        \
             if (pNewSampleData == NULL) {                                                                                                                           \
                 drflac__free_from_callbacks(pSampleData, &pFlac->allocationCallbacks);                                                                              \
@@ -12719,7 +12740,7 @@ static type* drflac__full_read_and_close_ ## extension (drflac* pFlac, unsigned 
         }                                                                                                                                                           \
                                                                                                                                                                     \
         DRFLAC_COPY_MEMORY(pSampleData + (totalPCMFrameCount*pFlac->channels), buffer, (size_t)(pcmFramesRead*pFlac->channels*sizeof(type)));                       \
-        totalPCMFrameCount += pcmFramesRead;                                                                                                                        \
+        totalPCMFrameCount = newTotalFrames;                                                                                                                        \
     }                                                                                                                                                               \
                                                                                                                                                                     \
     /* At this point everything should be decoded, but we just want to fill the unused part buffer with silence - need to                                           \

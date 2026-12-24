@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+        Dominios externos (GitHub Releases, LRCLIB, Last.fm, Archive.org):
+        exigen HTTPS estricto (TLS).
+    -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">api.github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="true">lrclib.net</domain>
+        <domain includeSubdomains="true">audioscrobbler.com</domain>
+        <domain includeSubdomains="true">archive.org</domain>
+    </domain-config>
+
+    <!--
+        Tráfico LAN local (KAIRO Connect HIFI_CONNECT_V1 en IPs privadas)
+        sigue permitido hasta la migración completa a SPAKE2+ / mTLS en v2.
+    -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

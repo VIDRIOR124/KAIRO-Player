@@ -14,6 +14,7 @@
 #include <iphlpapi.h>
 #include <winhttp.h>
 #include <windows.h>
+#include <bcrypt.h>
 #else
 #include <arpa/inet.h>
 #include <curl/curl.h>
@@ -789,6 +790,433 @@ bool AppBackend::winhttp_request(
     curl_easy_cleanup(curl);
     return res == CURLE_OK;
 #endif
+}
+
+namespace {
+
+struct ParsedSemver {
+    int major = 0;
+    int minor = 0;
+    int patch = 0;
+    std::string pre;
+};
+
+ParsedSemver parse_semver(std::string raw) {
+    while (!raw.empty() && (raw.front() == 'v' || raw.front() == 'V' || raw.front() == ' ')) {
+        raw.erase(raw.begin());
+    }
+    ParsedSemver p;
+    auto dash = raw.find('-');
+    std::string core = (dash == std::string::npos) ? raw : raw.substr(0, dash);
+    if (dash != std::string::npos) p.pre = raw.substr(dash + 1);
+    std::stringstream ss(core);
+    std::string part;
+    int idx = 0;
+    while (std::getline(ss, part, '.') && idx < 3) {
+        int val = 0;
+        try { val = std::stoi(part); } catch (...) { val = 0; }
+        if (idx == 0) p.major = val;
+        else if (idx == 1) p.minor = val;
+        else if (idx == 2) p.patch = val;
+        idx++;
+    }
+    return p;
+}
+
+bool is_newer_semver(const std::string& latest, const std::string& current) {
+    if (latest.empty()) return false;
+    auto l = parse_semver(latest);
+    auto c = parse_semver(current);
+    if (l.major != c.major) return l.major > c.major;
+    if (l.minor != c.minor) return l.minor > c.minor;
+    if (l.patch != c.patch) return l.patch > c.patch;
+    if (l.pre.empty() && !c.pre.empty()) return true;
+    if (!l.pre.empty() && c.pre.empty()) return false;
+    return l.pre > c.pre;
+}
+
+std::string to_lower_ascii(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+std::string expected_platform_asset_name() {
+#ifdef _WIN32
+#if defined(_M_ARM64) || defined(__aarch64__)
+    return "KAIROPlayer-Setup-arm64.exe";
+#else
+    return "KAIROPlayer-Setup-x64.exe";
+#endif
+#else
+#if defined(__aarch64__)
+    return "KAIROPlayer-Linux-arm64.tar.gz";
+#else
+    return "KAIROPlayer-Linux-x64.tar.gz";
+#endif
+#endif
+}
+
+} // namespace
+
+bool AppBackend::download_url_to_file(
+    const std::string& full_url,
+    const std::string& dest_path,
+    std::string& out_sha256,
+    std::string& out_error,
+    const std::function<void(int64_t, int64_t)>& progress_cb
+) {
+    out_sha256.clear();
+    out_error.clear();
+
+#ifdef _WIN32
+    std::string cur_url = full_url;
+    const std::wstring wdest = hifi_utf8_to_wide(dest_path);
+    std::ofstream ofs(fs::path(wdest), std::ios::binary | std::ios::trunc);
+    if (!ofs.is_open()) {
+        out_error = "No se pudo crear archivo temporal";
+        return false;
+    }
+
+    BCRYPT_ALG_HANDLE hAlg = nullptr;
+    BCRYPT_HASH_HANDLE hHash = nullptr;
+    bool hash_ok = (BCryptOpenAlgorithmProvider(&hAlg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0);
+    if (hash_ok) {
+        hash_ok = (BCryptCreateHash(hAlg, &hHash, nullptr, 0, nullptr, 0, 0) == 0);
+    }
+
+    auto cleanup_hash = [&]() {
+        if (hHash) { BCryptDestroyHash(hHash); hHash = nullptr; }
+        if (hAlg) { BCryptCloseAlgorithmProvider(hAlg, 0); hAlg = nullptr; }
+    };
+
+    HINTERNET hSession = WinHttpOpen(L"KAIROPlayer/0.2.0-alpha", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!hSession) {
+        cleanup_hash();
+        out_error = "WinHttpOpen fallo";
+        return false;
+    }
+    WinHttpSetTimeouts(hSession, 10000, 10000, 15000, 60000);
+
+    bool success = false;
+    for (int hop = 0; hop < 6; ++hop) {
+        std::wstring wurl = hifi_utf8_to_wide(cur_url);
+        URL_COMPONENTS uc{};
+        uc.dwStructSize = sizeof(uc);
+        wchar_t host[256]{};
+        wchar_t path[4096]{};
+        uc.lpszHostName     = host;
+        uc.dwHostNameLength = 256;
+        uc.lpszUrlPath      = path;
+        uc.dwUrlPathLength  = 4096;
+        if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &uc)) {
+            out_error = "URL invalida";
+            break;
+        }
+
+        HINTERNET hConnect = WinHttpConnect(hSession, host, uc.nPort, 0);
+        if (!hConnect) { out_error = "No se pudo conectar"; break; }
+
+        DWORD flags = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
+        HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", path, nullptr,
+                                                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+        if (!hRequest) { WinHttpCloseHandle(hConnect); out_error = "WinHttpOpenRequest fallo"; break; }
+
+        DWORD disable_redir = WINHTTP_DISABLE_REDIRECTS;
+        WinHttpSetOption(hRequest, WINHTTP_OPTION_DISABLE_FEATURE, &disable_redir, sizeof(disable_redir));
+
+        BOOL ok = WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
+        if (ok) ok = WinHttpReceiveResponse(hRequest, nullptr);
+        if (!ok) {
+            WinHttpCloseHandle(hRequest);
+            WinHttpCloseHandle(hConnect);
+            out_error = "Error de red descargando actualizacion";
+            break;
+        }
+
+        DWORD status = 0, slen = sizeof(status);
+        WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &status, &slen, WINHTTP_NO_HEADER_INDEX);
+
+        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+            DWORD llen = 0;
+            WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX, nullptr, &llen, WINHTTP_NO_HEADER_INDEX);
+            std::wstring wloc(llen / sizeof(wchar_t), L'\0');
+            if (llen > 0 && WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX, &wloc[0], &llen, WINHTTP_NO_HEADER_INDEX)) {
+                while (!wloc.empty() && wloc.back() == L'\0') wloc.pop_back();
+                cur_url = hifi_wide_to_utf8(wloc);
+                WinHttpCloseHandle(hRequest);
+                WinHttpCloseHandle(hConnect);
+                continue;
+            }
+            WinHttpCloseHandle(hRequest);
+            WinHttpCloseHandle(hConnect);
+            out_error = "Redireccion sin Location";
+            break;
+        }
+
+        if (status != 200) {
+            WinHttpCloseHandle(hRequest);
+            WinHttpCloseHandle(hConnect);
+            out_error = "HTTP " + std::to_string(status);
+            break;
+        }
+
+        DWORD content_len = 0, cl_sz = sizeof(content_len);
+        WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &content_len, &cl_sz, WINHTTP_NO_HEADER_INDEX);
+
+        int64_t total = static_cast<int64_t>(content_len);
+        int64_t got = 0;
+        std::vector<uint8_t> buf(32768);
+        DWORD rd = 0;
+        while (WinHttpReadData(hRequest, buf.data(), static_cast<DWORD>(buf.size()), &rd) && rd > 0) {
+            ofs.write(reinterpret_cast<const char*>(buf.data()), rd);
+            if (hash_ok) {
+                BCryptHashData(hHash, buf.data(), rd, 0);
+            }
+            got += static_cast<int64_t>(rd);
+            if (progress_cb) progress_cb(got, total);
+        }
+        ofs.close();
+        success = (got > 0);
+        WinHttpCloseHandle(hRequest);
+        WinHttpCloseHandle(hConnect);
+        break;
+    }
+
+    WinHttpCloseHandle(hSession);
+    if (success && hash_ok) {
+        uint8_t digest[32]{};
+        if (BCryptFinishHash(hHash, digest, sizeof(digest), 0) == 0) {
+            char hex[65]{};
+            for (int i = 0; i < 32; ++i) std::snprintf(hex + i * 2, 3, "%02x", digest[i]);
+            out_sha256 = hex;
+        }
+    }
+    cleanup_hash();
+    if (!success) {
+        std::error_code ec;
+        fs::remove(dest_path, ec);
+        if (out_error.empty()) out_error = "Descarga vacia o interrumpida";
+    }
+    return success;
+#else
+    CURL* curl = curl_easy_init();
+    if (!curl) { out_error = "curl_easy_init fallo"; return false; }
+    FILE* fp = std::fopen(dest_path.c_str(), "wb");
+    if (!fp) { curl_easy_cleanup(curl); out_error = "No se pudo abrir archivo destino"; return false; }
+    struct WriteCtx {
+        FILE* fp;
+        int64_t got;
+        const std::function<void(int64_t, int64_t)>* cb;
+    } wctx{fp, 0, &progress_cb};
+    auto wcb = +[](char* ptr, size_t size, size_t nmemb, void* ud) -> size_t {
+        auto* c = static_cast<WriteCtx*>(ud);
+        size_t n = std::fwrite(ptr, size, nmemb, c->fp);
+        c->got += static_cast<int64_t>(n * size);
+        if (c->cb && *c->cb) (*c->cb)(c->got, 0);
+        return n * size;
+    };
+    curl_easy_setopt(curl, CURLOPT_URL, full_url.c_str());
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "KAIROPlayer/0.2.0-alpha");
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 120000L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, wcb);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &wctx);
+    CURLcode res = curl_easy_perform(curl);
+    long code = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+    std::fclose(fp);
+    curl_easy_cleanup(curl);
+    if (res != CURLE_OK || code != 200 || wctx.got <= 0) {
+        std::error_code ec;
+        fs::remove(dest_path, ec);
+        out_error = (res != CURLE_OK) ? curl_easy_strerror(res) : ("HTTP " + std::to_string(code));
+        return false;
+    }
+    return true;
+#endif
+}
+
+json AppBackend::build_update_status_json() const {
+    std::lock_guard<std::mutex> lk(update_mutex_);
+    double progress = 0.0;
+    if (update_state_.assetSizeBytes > 0) {
+        progress = std::clamp(static_cast<double>(update_state_.downloadedBytes) / static_cast<double>(update_state_.assetSizeBytes), 0.0, 1.0);
+    }
+    return {
+        {"currentVersion", update_state_.currentVersion},
+        {"latestVersion", update_state_.latestVersion},
+        {"hasUpdate", update_state_.hasUpdate},
+        {"checking", update_state_.checking},
+        {"downloading", update_state_.downloading},
+        {"progress", progress},
+        {"assetName", update_state_.assetName},
+        {"assetUrl", update_state_.assetUrl},
+        {"expectedSha256", update_state_.expectedSha256},
+        {"assetSizeBytes", update_state_.assetSizeBytes},
+        {"downloadedBytes", update_state_.downloadedBytes},
+        {"downloadedPath", update_state_.downloadedPath},
+        {"releasePageUrl", update_state_.releasePageUrl},
+        {"statusMessage", update_state_.statusMessage},
+        {"error", update_state_.error}
+    };
+}
+
+void AppBackend::start_update_check() {
+    {
+        std::lock_guard<std::mutex> lk(update_mutex_);
+        if (update_state_.checking || update_state_.downloading) return;
+        update_state_.checking = true;
+        update_state_.error.clear();
+        update_state_.statusMessage = "Comprobando GitHub Releases...";
+    }
+
+    std::thread([this]() {
+        const std::string latest_url = std::string("https://api.github.com/repos/") + kGithubRepo + "/releases/latest";
+        const std::string list_url   = std::string("https://api.github.com/repos/") + kGithubRepo + "/releases?per_page=3";
+        std::vector<uint8_t> resp;
+        int status = 0;
+        const std::string hdr = "Accept: application/vnd.github+json\r\n";
+        bool ok = winhttp_request("GET", latest_url, "", "", resp, status, 8000, hdr);
+        json rel;
+        if (ok && status == 200) {
+            rel = json::parse(resp.begin(), resp.end(), nullptr, false);
+        }
+        if (rel.is_discarded() || !rel.is_object() || !rel.contains("tag_name")) {
+            resp.clear(); status = 0;
+            ok = winhttp_request("GET", list_url, "", "", resp, status, 8000, hdr);
+            if (ok && status == 200) {
+                json arr = json::parse(resp.begin(), resp.end(), nullptr, false);
+                if (arr.is_array() && !arr.empty() && arr[0].is_object()) {
+                    rel = arr[0];
+                }
+            }
+        }
+
+        std::lock_guard<std::mutex> lk(update_mutex_);
+        update_state_.checking = false;
+        if (!rel.is_object() || !rel.contains("tag_name")) {
+            update_state_.error = "No se pudo consultar GitHub Releases (HTTP " + std::to_string(status) + ")";
+            update_state_.statusMessage = "Error comprobando actualizaciones";
+            return;
+        }
+
+        std::string tag = rel.value("tag_name", "");
+        std::string latest = tag;
+        if (!latest.empty() && (latest[0] == 'v' || latest[0] == 'V')) latest.erase(latest.begin());
+        update_state_.latestVersion = latest;
+        update_state_.releasePageUrl = rel.value("html_url", std::string("https://github.com/") + kGithubRepo + "/releases");
+
+        const std::string wanted = expected_platform_asset_name();
+        std::string found_name, found_url, found_sha;
+        int64_t found_size = 0;
+        if (rel.contains("assets") && rel["assets"].is_array()) {
+            for (const auto& a : rel["assets"]) {
+                std::string nm = a.value("name", "");
+                if (to_lower_ascii(nm) == to_lower_ascii(wanted)) {
+                    found_name = nm;
+                    found_url  = a.value("browser_download_url", "");
+                    found_size = a.value("size", int64_t(0));
+                    std::string digest = a.value("digest", "");
+                    if (digest.rfind("sha256:", 0) == 0) {
+                        found_sha = to_lower_ascii(digest.substr(7));
+                    }
+                    break;
+                }
+            }
+        }
+
+        update_state_.assetName = found_name;
+        update_state_.assetUrl = found_url;
+        update_state_.assetSizeBytes = found_size;
+        update_state_.expectedSha256 = found_sha;
+        update_state_.hasUpdate = is_newer_semver(latest, kAppVersion) && !found_url.empty();
+
+        if (update_state_.hasUpdate) {
+            update_state_.statusMessage = "Nueva version disponible: v" + latest + " (" + found_name + ")";
+        } else if (!latest.empty()) {
+            update_state_.statusMessage = "Estas al dia (v" + std::string(kAppVersion) + ")";
+        } else {
+            update_state_.statusMessage = "No hay paquete para esta plataforma en la release";
+        }
+    }).detach();
+}
+
+void AppBackend::start_update_install() {
+    std::string url, name, expected_sha;
+    {
+        std::lock_guard<std::mutex> lk(update_mutex_);
+        if (update_state_.downloading || update_state_.assetUrl.empty() || update_state_.assetName.empty()) return;
+        url = update_state_.assetUrl;
+        name = update_state_.assetName;
+        expected_sha = update_state_.expectedSha256;
+        update_state_.downloading = true;
+        update_state_.downloadedBytes = 0;
+        update_state_.error.clear();
+        update_state_.statusMessage = "Descargando " + name + "...";
+    }
+
+    std::thread([this, url, name, expected_sha]() {
+#ifdef _WIN32
+        fs::path dir = fs::temp_directory_path() / "kairo_updates";
+#else
+        const char* home = std::getenv("HOME");
+        fs::path dir = fs::path(home ? home : "/tmp") / "Downloads";
+#endif
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        std::string safe = safe_cache_filename(name);
+        if (safe.empty()) safe = "KAIROPlayer-update";
+        fs::path dest = dir / safe;
+
+        std::string actual_sha, err;
+        bool ok = download_url_to_file(
+            url, dest.string(), actual_sha, err,
+            [this](int64_t got, int64_t total) {
+                std::lock_guard<std::mutex> lk(update_mutex_);
+                update_state_.downloadedBytes = got;
+                if (total > 0) update_state_.assetSizeBytes = total;
+                update_state_.statusMessage = "Descargando... " + std::to_string(got / 1024) + " KB";
+            }
+        );
+
+        bool sha_mismatch = false;
+        if (ok && !expected_sha.empty() && !actual_sha.empty() && to_lower_ascii(actual_sha) != to_lower_ascii(expected_sha)) {
+            sha_mismatch = true;
+            ok = false;
+            err = "SHA-256 invalido (archivo descartado por seguridad)";
+            fs::remove(dest, ec);
+        }
+
+        std::string path_str = dest.string();
+        bool launched = false;
+        if (ok) {
+#ifdef _WIN32
+            if (hooks_.on_launch_installer) {
+                launched = hooks_.on_launch_installer(path_str, "/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS");
+            }
+#endif
+        }
+
+        std::lock_guard<std::mutex> lk(update_mutex_);
+        update_state_.downloading = false;
+        if (!ok) {
+            update_state_.error = err.empty() ? (sha_mismatch ? "SHA-256 invalido" : "Error descargando") : err;
+            update_state_.statusMessage = "Fallo en la actualizacion";
+            return;
+        }
+        update_state_.downloadedPath = path_str;
+#ifdef _WIN32
+        update_state_.statusMessage = launched
+            ? "Instalador verificado (SHA-256 OK). Actualizando..."
+            : "Descarga verificada en: " + path_str;
+#else
+        update_state_.statusMessage = "Descargado en " + path_str + " (extrae el .tar.gz para actualizar)";
+#endif
+    }).detach();
 }
 
 // ── Reproducción local + delegación HiFi Connect ──────────────────────
@@ -3652,6 +4080,14 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         send_json(s, {{"ok", ok}, {"error", err}, {"lastfm", lastfm_.status_json()}});
     } else if (method == "GET" && path == "/api/logs") {
         send_json(s, {{"ok", true}, {"logFile", hifi::log::log_file_path()}, {"logs", LibraryManager::sanitize_utf8(hifi::log::dump_recent_logs())}});
+    } else if (method == "GET" && path == "/api/update/status") {
+        send_json(s, build_update_status_json());
+    } else if (method == "POST" && path == "/api/update/check") {
+        start_update_check();
+        send_json(s, build_update_status_json());
+    } else if (method == "POST" && path == "/api/update/install") {
+        start_update_install();
+        send_json(s, build_update_status_json());
     } else if (method == "POST" && path == "/api/integrations/lastfm-config") {
         json p = parse_body();
         lastfm_.configure(p.value("enabled", false), "", "", "", "");

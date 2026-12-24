@@ -2410,6 +2410,24 @@ function renderDacEq(root) {
       </div>
     </div>
 
+    <div class="section-hdr" style="margin-top:22px;">Actualizaciones (GitHub Releases)</div>
+    <div class="panel-card" id="update-card">
+      <div class="row-between" style="margin-bottom:8px;">
+        <div>
+          <div style="font-size:13.5px;font-weight:600">KAIRO Player <span id="upd-cur-ver" style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);margin-left:6px;">v0.2.0-alpha</span></div>
+          <div id="upd-status-txt" style="font-size:11.5px;color:var(--text-2)">Comprueba si hay una nueva versión oficial verificada por SHA-256</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="pill-btn" id="btn-upd-check">Buscar actualización</button>
+          <button class="pill-btn primary" id="btn-upd-install" style="display:none">Descargar e instalar</button>
+        </div>
+      </div>
+      <div id="upd-sha-txt" style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);display:none;margin-bottom:6px;"></div>
+      <div id="upd-prog-wrap" style="height:6px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden;display:none;">
+        <div id="upd-prog-bar" style="height:100%;width:0%;background:var(--accent);transition:width .2s;"></div>
+      </div>
+    </div>
+
     <div class="section-hdr" style="margin-top:22px;">Atajos Globales (Windows)</div>
     <div class="panel-card">
       <div style="font-size:12px;color:var(--text-2);margin-bottom:10px;">Funcionan incluso con la app minimizada o en segundo plano. Haz clic en un botón y presiona la nueva combinación (Esc para cancelar):</div>
@@ -2434,6 +2452,68 @@ function renderDacEq(root) {
     </div>`;
 
   $('btn-ref-dac').onclick = async () => { state.bootstrap = await api('/api/bootstrap'); renderMain(); };
+
+  const renderUpdateStatus = (u) => {
+    const verEl = $('upd-cur-ver');
+    const txtEl = $('upd-status-txt');
+    const shaEl = $('upd-sha-txt');
+    const chkBtn = $('btn-upd-check');
+    const insBtn = $('btn-upd-install');
+    const pWrap = $('upd-prog-wrap');
+    const pBar = $('upd-prog-bar');
+    if (!verEl || !u) return;
+    verEl.textContent = `v${u.currentVersion || '0.2.0-alpha'}`;
+    txtEl.textContent = u.error || u.statusMessage || 'Sin comprobar';
+    txtEl.style.color = u.error ? '#ff6b6b' : 'var(--text-2)';
+    if (u.expectedSha256) {
+      shaEl.style.display = '';
+      shaEl.textContent = `SHA-256: ${u.expectedSha256.slice(0, 24)}…`;
+    } else {
+      shaEl.style.display = 'none';
+    }
+    chkBtn.disabled = !!(u.checking || u.downloading);
+    chkBtn.textContent = u.checking ? 'Buscando…' : 'Buscar actualización';
+    if (u.hasUpdate && !u.downloadedPath) {
+      insBtn.style.display = '';
+      insBtn.disabled = !!u.downloading;
+      insBtn.textContent = u.downloading ? 'Descargando…' : `Actualizar a v${u.latestVersion}`;
+    } else {
+      insBtn.style.display = 'none';
+    }
+    if (u.downloading) {
+      pWrap.style.display = '';
+      pBar.style.width = `${Math.round((u.progress || 0) * 100)}%`;
+    } else {
+      pWrap.style.display = 'none';
+    }
+  };
+  let updPollTimer = null;
+  const pollUpdate = async () => {
+    try {
+      const u = await api('/api/update/status');
+      renderUpdateStatus(u);
+      if (u.checking || u.downloading) {
+        updPollTimer = setTimeout(pollUpdate, 450);
+      } else {
+        updPollTimer = null;
+      }
+    } catch (_) {
+      updPollTimer = null;
+    }
+  };
+  if ($('btn-upd-check')) {
+    pollUpdate();
+    $('btn-upd-check').onclick = async () => {
+      const u = await api('/api/update/check', 'POST');
+      renderUpdateStatus(u);
+      if (!updPollTimer) updPollTimer = setTimeout(pollUpdate, 350);
+    };
+    $('btn-upd-install').onclick = async () => {
+      const u = await api('/api/update/install', 'POST');
+      renderUpdateStatus(u);
+      if (!updPollTimer) updPollTimer = setTimeout(pollUpdate, 350);
+    };
+  }
   const syncAudioPrefs = (r) => {
     state.bootstrap.audioPrefs = {
       gapless: r.gapless,

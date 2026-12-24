@@ -33,6 +33,24 @@ struct WindowHooks {
     std::function<void(bool, bool, const std::string&, const std::string&, const std::string&, const std::string&)> on_smtc_update;
     std::function<std::string()> on_pick_folder;
     std::function<std::string()> on_pick_file;
+    std::function<bool(const std::string&, const std::string&)> on_launch_installer;
+};
+
+struct AppUpdateState {
+    bool        checking        = false;
+    bool        downloading     = false;
+    bool        hasUpdate       = false;
+    std::string currentVersion;
+    std::string latestVersion;
+    std::string assetName;
+    std::string assetUrl;
+    std::string expectedSha256;
+    int64_t     assetSizeBytes  = 0;
+    int64_t     downloadedBytes = 0;
+    std::string downloadedPath;
+    std::string releasePageUrl;
+    std::string statusMessage   = "Sin comprobar";
+    std::string error;
 };
 
 struct TrustedDeviceEntry {
@@ -85,6 +103,8 @@ class AppBackend {
 public:
     static constexpr int kDiscoveryPort = 47820;
     static constexpr int kHttpPort      = 47821;
+    static constexpr const char* kAppVersion = "0.2.0-alpha";
+    static constexpr const char* kGithubRepo = "VIDRIOR124/KAIRO-Player";
 
     AppBackend(std::string ui_dir, WindowHooks hooks);
     ~AppBackend();
@@ -162,6 +182,19 @@ private:
         int timeout_ms = 5000,
         const std::string& extra_headers = ""
     );
+
+    static bool download_url_to_file(
+        const std::string& full_url,
+        const std::string& dest_path,
+        std::string& out_sha256,
+        std::string& out_error,
+        const std::function<void(int64_t, int64_t)>& progress_cb = nullptr
+    );
+
+    // Actualizaciones automáticas vía GitHub Releases
+    nlohmann::json build_update_status_json() const;
+    void start_update_check();
+    void start_update_install();
 
     std::string ui_dir_;
     WindowHooks hooks_;
@@ -256,6 +289,10 @@ private:
     std::unordered_map<std::string, TrustedDeviceEntry> trusted_incoming_;
     std::unordered_map<std::string, std::string> saved_peer_tokens_;
     std::unordered_map<std::string, SavedPeerEntry> saved_peers_;
+
+    // Estado de actualización automática (GitHub Releases)
+    mutable std::mutex update_mutex_;
+    AppUpdateState update_state_{.currentVersion = kAppVersion};
 };
 
 } // namespace hifi::native

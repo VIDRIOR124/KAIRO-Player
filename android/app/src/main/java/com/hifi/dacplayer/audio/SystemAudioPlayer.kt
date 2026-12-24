@@ -1,25 +1,25 @@
 package com.hifi.dacplayer.audio
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioMixerAttributes
 import android.media.AudioTrack
+import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaPlayer
-import android.media.audiofx.DynamicsProcessing
-import android.media.audiofx.Visualizer
 import android.net.Uri
 import android.os.Build
-import androidx.core.content.ContextCompat
 import com.hifi.dacplayer.nativeaudio.DsdPlaybackStatus
 import com.hifi.dacplayer.nativeaudio.NativeUsbBridge
 import com.hifi.dacplayer.util.DiagnosticLog
+import java.nio.ByteOrder
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Información del dispositivo de salida del sistema (Bluetooth, audífonos, altavoz).
@@ -31,13 +31,27 @@ data class SystemOutputInfo(
 )
 
 /**
+ * Resultado de sondear soporte híbrido bit-perfect en Android 14+ (API 34+).
+ */
+data class Api34BitPerfectProbe(
+    val supported: Boolean = false,
+    val detail: String = "No disponible",
+    val device: AudioDeviceInfo? = null,
+    val mixerAttributes: AudioMixerAttributes? = null
+)
+
+/**
  * ════════════════════════════════════════════════════════════════════════════
- * SystemAudioPlayer — Reproductor estándar para Bluetooth / Bocinas / Jack
+ * SystemAudioPlayer — Reproductor nativo AudioTrack + EQ C++20 ZDF SVF 64-bit
  * ════════════════════════════════════════════════════════════════════════════
  *
- * Se utiliza ÚNICAMENTE cuando NO hay un DAC USB externo en modo exclusivo.
- * Permite reproducir archivos .flac, .wav, .mp3, .m4a, .ogg a través de
- * audífonos Bluetooth (LDAC/aptX/AAC) o la salida del teléfono.
+ * - Para archivos locales: decodifica con MediaExtractor + MediaCodec hacia
+ *   PCM float32, aplica el mismo EQ paramétrico 64-bit ZDF SVF nativo
+ *   (sin DynamicsProcessing), genera el waveform interno de 64 bins
+ *   (CERO permiso RECORD_AUDIO, CERO Visualizer) y entrega a AudioTrack.
+ * - Para DSD/DFF/SACD ISO: decodificación nativa DSD->PCM float32 + EQ 64-bit.
+ * - Para streams remotos HTTP/HTTPS LAN: fallback a MediaPlayer sin Visualizer.
+ * - Android 14+ (API 34+): modo híbrido opt-in MIXER_BEHAVIOR_BIT_PERFECT.
  */
 class SystemAudioPlayer(private val context: Context) {
 
@@ -48,15 +62,22 @@ class SystemAudioPlayer(private val context: Context) {
     private val playerLock = Any()
 
     private var mediaPlayer: MediaPlayer? = null
+    private var pcmAudioTrack: AudioTrack? = null
+    private var pcmThread: Thread? = null
+    private val pcmRunning = AtomicBoolean(false)
+    private val pcmSeekTargetMs = AtomicLong(-1L)
+    @Volatile private var pcmPositionSeconds: Double = 0.0
+    @Volatile private var negotiatedSampleRate: Int = 0
+    @Volatile private var negotiatedEncoding: Int = 0
+
     private var dsdAudioTrack: AudioTrack? = null
     private var dsdHandle: Long = 0L
     private var dsdThread: Thread? = null
     private val dsdRunning = AtomicBoolean(false)
     @Volatile private var dsdPositionSeconds: Double = 0.0
     @Volatile private var dsdSourceRateHz: Int = 0
+
     private val liveWaveform = FloatArray(64)
-    private var visualizer: Visualizer? = null
-    private var dynamicsProcessing: DynamicsProcessing? = null
     private var currentEqState: EqState = EqState()
     private var currentContainer: String = "PCM"
     private var currentSampleRate: Int = 0
@@ -66,18 +87,133 @@ class SystemAudioPlayer(private val context: Context) {
     @Volatile private var isPausedState: Boolean = false
     @Volatile private var isEndedState: Boolean = false
 
+    @Volatile private var hybridUsbApi34Enabled: Boolean = false
+    private var activeApi34Device: AudioDeviceInfo? = null
+    private var activeApi34Attrs: AudioAttributes? = null
+
     val isActive: Boolean
-        get() = synchronized(playerLock) { (mediaPlayer != null || dsdAudioTrack != null) && !isEndedState }
+        get() = synchronized(playerLock) {
+            (mediaPlayer != null || pcmAudioTrack != null || dsdAudioTrack != null) && !isEndedState
+        }
+
+    fun setHybridUsbApi34Enabled(enabled: Boolean) {
+        synchronized(playerLock) {
+            hybridUsbApi34Enabled = enabled
+            if (!enabled) {
+                clearApi34BitPerfectLocked()
+            } else if (currentSampleRate > 0) {
+                tryApplyApi34BitPerfectLocked(currentSampleRate, currentChannels)
+            }
+        }
+    }
+
+    fun probeApi34BitPerfectUsb(): Api34BitPerfectProbe {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Api34BitPerfectProbe(
+                supported = false,
+                detail = "Requiere Android 14+ (API 34)"
+            )
+        }
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return Api34BitPerfectProbe(false, "AudioManager no disponible")
+        val usbDevice = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { d ->
+            d.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                d.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                d.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+        } ?: return Api34BitPerfectProbe(
+            supported = false,
+            detail = "Conecta un DAC USB para comprobar soporte bit-perfect API 34+"
+        )
+
+        return try {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            val list = am.getSupportedMixerAttributes(usbDevice)
+            val bp = list.firstOrNull {
+                it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
+            }
+            if (bp != null) {
+                val fmt = bp.format
+                Api34BitPerfectProbe(
+                    supported = true,
+                    detail = "Soportado en ${usbDevice.productName}: ${fmt.sampleRate} Hz · ${fmt.channelCount}ch",
+                    device = usbDevice,
+                    mixerAttributes = bp
+                )
+            } else {
+                Api34BitPerfectProbe(
+                    supported = false,
+                    detail = "El fabricante/ROM no expone MIXER_BEHAVIOR_BIT_PERFECT para ${usbDevice.productName} (usa usbdevfs nativo)",
+                    device = usbDevice
+                )
+            }
+        } catch (e: Exception) {
+            Api34BitPerfectProbe(false, "Error consultando AudioMixerAttributes: ${e.message}")
+        }
+    }
+
+    private fun tryApplyApi34BitPerfectLocked(sampleRate: Int, channels: Int) {
+        if (!hybridUsbApi34Enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val probe = probeApi34BitPerfectUsb()
+        val dev = probe.device ?: return
+        val list = runCatching { am.getSupportedMixerAttributes(dev) }.getOrNull().orEmpty()
+        val match = list.firstOrNull {
+            it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT &&
+                it.format.sampleRate == sampleRate &&
+                it.format.channelCount == channels.coerceIn(1, 2)
+        } ?: list.firstOrNull {
+            it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
+        } ?: return
+
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        runCatching {
+            val ok = am.setPreferredMixerAttributes(attrs, dev, match)
+            if (ok) {
+                activeApi34Device = dev
+                activeApi34Attrs = attrs
+                DiagnosticLog.i(TAG, "API 34+ MIXER_BEHAVIOR_BIT_PERFECT applied: ${match.format.sampleRate} Hz on ${dev.productName}")
+            }
+        }.onFailure {
+            DiagnosticLog.w(TAG, "setPreferredMixerAttributes failed: ${it.message}")
+        }
+    }
+
+    private fun clearApi34BitPerfectLocked() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val dev = activeApi34Device ?: return
+        val attrs = activeApi34Attrs ?: return
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        runCatching { am?.clearPreferredMixerAttributes(attrs, dev) }
+        activeApi34Device = null
+        activeApi34Attrs = null
+    }
 
     /**
      * Detecta el dispositivo de salida de audio activo en Android
-     * (Bluetooth A2DP / BLE Audio, audífonos cableados o altavoz).
+     * (Bluetooth A2DP / BLE Audio, USB híbrido, audífonos cableados o altavoz).
      */
     fun detectActiveOutput(): SystemOutputInfo {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return SystemOutputInfo(false, "SYSTEM OUTPUT", "Phone Speaker")
 
         val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+
+        if (hybridUsbApi34Enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val usb = devices.firstOrNull { d ->
+                d.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                    d.type == AudioDeviceInfo.TYPE_USB_HEADSET
+            }
+            if (usb != null) {
+                val name = usb.productName?.toString()?.takeIf { it.isNotBlank() } ?: "USB DAC"
+                return SystemOutputInfo(false, "HYBRID USB · API 34+", name)
+            }
+        }
 
         val btDevice = devices.firstOrNull { d ->
             d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
@@ -102,8 +238,7 @@ class SystemAudioPlayer(private val context: Context) {
     }
 
     /**
-     * Abre y reproduce un archivo de audio (FLAC, WAV, MP3, M4A, OGG) por la
-     * salida de audio del sistema (Bluetooth / audífonos / altavoz).
+     * Abre y reproduce un archivo de audio por la salida de audio del sistema.
      */
     fun play(uri: Uri, displayName: String, sacdTrackIndex: Int = 0): DsdPlaybackStatus? = synchronized(playerLock) {
         stopLocked()
@@ -121,6 +256,363 @@ class SystemAudioPlayer(private val context: Context) {
 
         extractTrackMetadata(uri, displayName)
 
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        val isRemoteStream = scheme == "http" || scheme == "https"
+        if (!isRemoteStream) {
+            val nativeOk = playDecodedPcmLocked(uri, displayName)
+            if (nativeOk != null) return nativeOk
+            DiagnosticLog.w(TAG, "Falling back to MediaPlayer for $displayName")
+        }
+
+        return playViaMediaPlayerLocked(uri, displayName)
+    }
+
+    private fun playDecodedPcmLocked(uri: Uri, displayName: String): DsdPlaybackStatus? {
+        val extractor = MediaExtractor()
+        var audioTrackIndex = -1
+        var format: MediaFormat? = null
+        try {
+            extractor.setDataSource(context, uri, null)
+            for (i in 0 until extractor.trackCount) {
+                val fmt = extractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) {
+                    audioTrackIndex = i
+                    format = fmt
+                    break
+                }
+            }
+            if (audioTrackIndex < 0 || format == null) {
+                runCatching { extractor.release() }
+                return null
+            }
+            extractor.selectTrack(audioTrackIndex)
+        } catch (e: Exception) {
+            runCatching { extractor.release() }
+            DiagnosticLog.w(TAG, "MediaExtractor failed for $displayName: ${e.message}")
+            return null
+        }
+
+        val mime = format.getString(MediaFormat.KEY_MIME) ?: run {
+            runCatching { extractor.release() }
+            return null
+        }
+        val sampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+            format.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceIn(8000, 384000)
+        } else 44100
+        val channels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+            format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 2)
+        } else 2
+        val durUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+            format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(0L)
+        } else 0L
+
+        // Pedimos PCM float si el decodificador lo soporta; de lo contrario manejamos 16-bit LE
+        val isRaw = mime == MediaFormat.MIMETYPE_AUDIO_RAW
+        var codec: MediaCodec? = null
+        if (!isRaw) {
+            codec = try {
+                val c = MediaCodec.createDecoderByType(mime)
+                c.configure(format, null, null, 0)
+                c.start()
+                c
+            } catch (e: Exception) {
+                runCatching { extractor.release() }
+                DiagnosticLog.w(TAG, "MediaCodec init failed for $mime: ${e.message}")
+                return null
+            }
+        }
+
+        tryApplyApi34BitPerfectLocked(sampleRate, channels)
+
+        val channelMask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
+        val minBuf = AudioTrack.getMinBufferSize(
+            sampleRate,
+            channelMask,
+            AudioFormat.ENCODING_PCM_FLOAT
+        ).coerceAtLeast(16384)
+        val bufBytes = (minBuf * 3).coerceAtLeast(32768)
+
+        val track = try {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(channelMask)
+                        .build()
+                )
+                .setBufferSizeInBytes(bufBytes)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        } catch (e: Exception) {
+            runCatching { codec?.stop(); codec?.release() }
+            runCatching { extractor.release() }
+            DiagnosticLog.w(TAG, "AudioTrack init failed at $sampleRate Hz: ${e.message}")
+            return null
+        }
+
+        negotiatedSampleRate = track.sampleRate
+        negotiatedEncoding = track.audioFormat
+        syncEqToNative(sampleRate)
+        NativeUsbBridge.sysEqReset()
+
+        pcmAudioTrack = track
+        currentSampleRate = sampleRate
+        currentChannels = channels
+        durationSeconds = durUs / 1_000_000.0
+        pcmPositionSeconds = 0.0
+        pcmSeekTargetMs.set(-1L)
+        isPausedState = false
+        isEndedState = false
+        pcmRunning.set(true)
+
+        track.play()
+
+        val rawPcmEncoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+            format.getInteger(MediaFormat.KEY_PCM_ENCODING)
+        } else AudioFormat.ENCODING_PCM_16BIT
+
+        val worker = Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+            try {
+                if (isRaw) {
+                    runRawPcmLoop(extractor, track, channels, rawPcmEncoding)
+                } else if (codec != null) {
+                    runMediaCodecLoop(extractor, codec, track, channels, rawPcmEncoding)
+                }
+            } catch (e: Exception) {
+                DiagnosticLog.e(TAG, "PCM decode loop error for $displayName", e)
+            } finally {
+                runCatching { codec?.stop() }
+                runCatching { codec?.release() }
+                runCatching { extractor.release() }
+            }
+        }, "HiFi-SysPCM-DSP")
+        pcmThread = worker
+        worker.start()
+
+        DiagnosticLog.i(
+            TAG,
+            "Native AudioTrack+DSP started: $displayName ($currentContainer ${sampleRate} Hz -> HAL ${negotiatedSampleRate} Hz / ${channels}ch, EQ ZDF SVF 64-bit)"
+        )
+        return getStatusLocked()
+    }
+
+    private fun runRawPcmLoop(
+        extractor: MediaExtractor,
+        track: AudioTrack,
+        channels: Int,
+        pcmEncoding: Int
+    ) {
+        val byteBuf = java.nio.ByteBuffer.allocateDirect(32768).order(ByteOrder.LITTLE_ENDIAN)
+        var floatBuf = FloatArray(8192)
+        while (pcmRunning.get()) {
+            if (isPausedState) {
+                try { Thread.sleep(20) } catch (_: InterruptedException) { break }
+                continue
+            }
+            val seekMs = pcmSeekTargetMs.getAndSet(-1L)
+            if (seekMs >= 0L) {
+                extractor.seekTo(seekMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                NativeUsbBridge.sysEqReset()
+                runCatching { track.flush() }
+                pcmPositionSeconds = seekMs / 1000.0
+            }
+            byteBuf.clear()
+            val n = extractor.readSampleData(byteBuf, 0)
+            if (n < 0) {
+                isEndedState = true
+                break
+            }
+            if (n > 0) {
+                val timeUs = extractor.sampleTime
+                if (timeUs >= 0L) pcmPositionSeconds = timeUs / 1_000_000.0
+                byteBuf.limit(n)
+                val samples = pcmBytesToFloat(byteBuf, pcmEncoding) { needed ->
+                    if (floatBuf.size < needed) floatBuf = FloatArray(needed)
+                    floatBuf
+                }
+                if (samples > 0) {
+                    val frames = samples / channels
+                    NativeUsbBridge.sysEqProcessFloat(floatBuf, frames, channels)
+                    updateInternalWaveform(floatBuf, frames, channels)
+                    val written = track.write(floatBuf, 0, frames * channels, AudioTrack.WRITE_BLOCKING)
+                    if (written < 0) break
+                }
+            }
+            extractor.advance()
+        }
+    }
+
+    private fun runMediaCodecLoop(
+        extractor: MediaExtractor,
+        codec: MediaCodec,
+        track: AudioTrack,
+        initialChannels: Int,
+        initialEncoding: Int
+    ) {
+        val info = MediaCodec.BufferInfo()
+        var sawInputEos = false
+        var sawOutputEos = false
+        var outChannels = initialChannels
+        var outEncoding = initialEncoding
+        var floatBuf = FloatArray(16384)
+
+        while (pcmRunning.get() && !sawOutputEos) {
+            if (isPausedState) {
+                try { Thread.sleep(20) } catch (_: InterruptedException) { break }
+                continue
+            }
+
+            val seekMs = pcmSeekTargetMs.getAndSet(-1L)
+            if (seekMs >= 0L) {
+                extractor.seekTo(seekMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                codec.flush()
+                NativeUsbBridge.sysEqReset()
+                runCatching { track.flush() }
+                sawInputEos = false
+                sawOutputEos = false
+                pcmPositionSeconds = seekMs / 1000.0
+            }
+
+            if (!sawInputEos) {
+                val inIdx = codec.dequeueInputBuffer(5000)
+                if (inIdx >= 0) {
+                    val inBuf = codec.getInputBuffer(inIdx)
+                    if (inBuf != null) {
+                        val size = extractor.readSampleData(inBuf, 0)
+                        if (size < 0) {
+                            codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            sawInputEos = true
+                        } else {
+                            codec.queueInputBuffer(inIdx, 0, size, extractor.sampleTime.coerceAtLeast(0L), 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+            }
+
+            val outIdx = codec.dequeueOutputBuffer(info, 5000)
+            when {
+                outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    val outFmt = codec.outputFormat
+                    if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                        outChannels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 2)
+                    }
+                    if (outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                        outEncoding = outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                    }
+                    if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        val sr = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        if (sr > 0 && sr != currentSampleRate) {
+                            currentSampleRate = sr
+                            syncEqToNative(sr)
+                        }
+                    }
+                }
+                outIdx >= 0 -> {
+                    val outBuf = codec.getOutputBuffer(outIdx)
+                    if (outBuf != null && info.size > 0) {
+                        outBuf.position(info.offset)
+                        outBuf.limit(info.offset + info.size)
+                        outBuf.order(ByteOrder.LITTLE_ENDIAN)
+                        val samples = pcmBytesToFloat(outBuf, outEncoding) { needed ->
+                            if (floatBuf.size < needed) floatBuf = FloatArray(needed)
+                            floatBuf
+                        }
+                        if (samples > 0 && outChannels > 0) {
+                            val frames = samples / outChannels
+                            NativeUsbBridge.sysEqProcessFloat(floatBuf, frames, outChannels)
+                            updateInternalWaveform(floatBuf, frames, outChannels)
+                            val written = track.write(floatBuf, 0, frames * outChannels, AudioTrack.WRITE_BLOCKING)
+                            if (written < 0) {
+                                codec.releaseOutputBuffer(outIdx, false)
+                                break
+                            }
+                        }
+                        if (info.presentationTimeUs >= 0L) {
+                            pcmPositionSeconds = info.presentationTimeUs / 1_000_000.0
+                        }
+                    }
+                    codec.releaseOutputBuffer(outIdx, false)
+                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        sawOutputEos = true
+                        isEndedState = true
+                    }
+                }
+            }
+        }
+    }
+
+    private fun pcmBytesToFloat(
+        buf: java.nio.ByteBuffer,
+        encoding: Int,
+        ensureBuf: (Int) -> FloatArray
+    ): Int {
+        val remaining = buf.remaining()
+        return when (encoding) {
+            AudioFormat.ENCODING_PCM_FLOAT -> {
+                val count = remaining / 4
+                val dst = ensureBuf(count)
+                for (i in 0 until count) {
+                    dst[i] = buf.getFloat()
+                }
+                count
+            }
+            AudioFormat.ENCODING_PCM_24BIT_PACKED -> {
+                val count = remaining / 3
+                val dst = ensureBuf(count)
+                for (i in 0 until count) {
+                    val b0 = buf.get().toInt() and 0xFF
+                    val b1 = buf.get().toInt() and 0xFF
+                    val b2 = buf.get().toInt() // sign-extended MSB
+                    val sample = (b2 shl 16) or (b1 shl 8) or b0
+                    dst[i] = sample / 8388608f
+                }
+                count
+            }
+            AudioFormat.ENCODING_PCM_32BIT -> {
+                val count = remaining / 4
+                val dst = ensureBuf(count)
+                for (i in 0 until count) {
+                    dst[i] = buf.getInt() / 2147483648f
+                }
+                count
+            }
+            else -> {
+                val count = remaining / 2
+                val dst = ensureBuf(count)
+                for (i in 0 until count) {
+                    dst[i] = buf.getShort() / 32768f
+                }
+                count
+            }
+        }
+    }
+
+    private fun updateInternalWaveform(pcm: FloatArray, frames: Int, channels: Int) {
+        if (frames <= 0 || channels <= 0) return
+        val bins = 64
+        for (b in 0 until bins) {
+            val f = ((b * frames) / bins).coerceIn(0, frames - 1)
+            val base = f * channels
+            val s = if (channels >= 2 && base + 1 < pcm.size) {
+                (pcm[base] + pcm[base + 1]) * 0.5f
+            } else {
+                pcm[base.coerceIn(0, pcm.lastIndex)]
+            }
+            liveWaveform[b] = s.coerceIn(-1f, 1f)
+        }
+    }
+
+    private fun playViaMediaPlayerLocked(uri: Uri, displayName: String): DsdPlaybackStatus? {
         return try {
             val mp = MediaPlayer()
             mp.setAudioAttributes(
@@ -156,16 +648,13 @@ class SystemAudioPlayer(private val context: Context) {
             isPausedState = false
             isEndedState = false
 
-            attachAndApplyEq(mp.audioSessionId)
-            attachVisualizerLocked(mp.audioSessionId)
-
             DiagnosticLog.i(
                 TAG,
-                "System playback started: $displayName ($currentContainer ${currentSampleRate} Hz / ${currentChannels}ch)"
+                "MediaPlayer stream fallback started: $displayName ($currentContainer ${currentSampleRate} Hz / ${currentChannels}ch)"
             )
             getStatusLocked()
         } catch (e: Exception) {
-            DiagnosticLog.e(TAG, "SystemAudioPlayer failed for $displayName", e)
+            DiagnosticLog.e(TAG, "MediaPlayer fallback failed for $displayName", e)
             stopLocked()
             null
         }
@@ -193,6 +682,8 @@ class SystemAudioPlayer(private val context: Context) {
         val outRate = info.getOrNull(0)?.toInt()?.coerceIn(44100, 192000) ?: 88200
         val durSec = info.getOrNull(2) ?: 0.0
         val dsdRate = info.getOrNull(3)?.toInt() ?: 2822400
+
+        tryApplyApi34BitPerfectLocked(outRate, 2)
 
         val minBuf = AudioTrack.getMinBufferSize(
             outRate,
@@ -225,6 +716,11 @@ class SystemAudioPlayer(private val context: Context) {
             return null
         }
 
+        negotiatedSampleRate = track.sampleRate
+        negotiatedEncoding = track.audioFormat
+        syncEqToNative(outRate)
+        NativeUsbBridge.sysEqReset()
+
         dsdHandle = handle
         dsdAudioTrack = track
         currentContainer = "DSD→PCM (${ext.uppercase()})"
@@ -239,7 +735,6 @@ class SystemAudioPlayer(private val context: Context) {
         dsdRunning.set(true)
 
         track.play()
-        attachAndApplyEq(track.audioSessionId)
 
         val worker = Thread({
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
@@ -257,14 +752,10 @@ class SystemAudioPlayer(private val context: Context) {
                     isEndedState = true
                     break
                 }
+                NativeUsbBridge.sysEqProcessFloat(pcmBuf, got, 2)
                 val written = track.write(pcmBuf, 0, got * 2, AudioTrack.WRITE_BLOCKING)
                 if (written < 0) break
-                val bins = 64
-                for (b in 0 until bins) {
-                    val idx = ((b * got) / bins).coerceIn(0, got - 1)
-                    val s = (pcmBuf[idx * 2] + pcmBuf[idx * 2 + 1]) * 0.5f
-                    liveWaveform[b] = s.coerceIn(-1f, 1f)
-                }
+                updateInternalWaveform(pcmBuf, got, 2)
                 val live = NativeUsbBridge.nativeDsdPcmGetInfo(h)
                 if (live.size >= 5) dsdPositionSeconds = live[4]
             }
@@ -272,7 +763,7 @@ class SystemAudioPlayer(private val context: Context) {
         dsdThread = worker
         worker.start()
 
-        DiagnosticLog.i(TAG, "System DSD->PCM started: $displayName ($dsdRate Hz -> $outRate Hz 32-bit Float)")
+        DiagnosticLog.i(TAG, "System DSD->PCM started: $displayName ($dsdRate Hz -> $outRate Hz 32-bit Float, EQ ZDF SVF 64-bit)")
         return getStatusLocked()
     }
 
@@ -288,12 +779,21 @@ class SystemAudioPlayer(private val context: Context) {
             durationSeconds = info.getOrNull(2) ?: durationSeconds
             dsdPositionSeconds = 0.0
             isEndedState = false
+            NativeUsbBridge.sysEqReset()
             runCatching { dsdAudioTrack?.flush() }
         }
         ok
     }
 
     fun setPaused(paused: Boolean) = synchronized(playerLock) {
+        if (pcmAudioTrack != null) {
+            if (isEndedState) return
+            isPausedState = paused
+            runCatching {
+                if (paused) pcmAudioTrack?.pause() else pcmAudioTrack?.play()
+            }
+            return
+        }
         if (dsdAudioTrack != null) {
             if (isEndedState) return
             isPausedState = paused
@@ -318,11 +818,19 @@ class SystemAudioPlayer(private val context: Context) {
     }
 
     fun seekTo(seconds: Double) = synchronized(playerLock) {
+        if (pcmAudioTrack != null) {
+            val targetMs = (seconds.coerceIn(0.0, durationSeconds.coerceAtLeast(0.0)) * 1000.0).toLong()
+            pcmSeekTargetMs.set(targetMs)
+            pcmPositionSeconds = targetMs / 1000.0
+            isEndedState = false
+            return
+        }
         if (dsdHandle != 0L) {
             val target = seconds.coerceIn(0.0, durationSeconds.coerceAtLeast(0.0))
             if (NativeUsbBridge.nativeDsdPcmSeek(dsdHandle, target)) {
                 dsdPositionSeconds = target
                 isEndedState = false
+                NativeUsbBridge.sysEqReset()
                 runCatching { dsdAudioTrack?.flush() }
             }
             return
@@ -342,8 +850,20 @@ class SystemAudioPlayer(private val context: Context) {
     }
 
     private fun stopLocked() {
-        releaseVisualizerLocked()
-        releaseEq()
+        pcmRunning.set(false)
+        pcmThread?.let { t ->
+            runCatching { t.interrupt() }
+            runCatching { t.join(500) }
+        }
+        pcmThread = null
+        pcmAudioTrack?.let { at ->
+            runCatching { at.pause(); at.flush(); at.stop() }
+            runCatching { at.release() }
+        }
+        pcmAudioTrack = null
+        pcmPositionSeconds = 0.0
+        pcmSeekTargetMs.set(-1L)
+
         dsdRunning.set(false)
         dsdThread?.let { t ->
             runCatching { t.interrupt() }
@@ -361,6 +881,7 @@ class SystemAudioPlayer(private val context: Context) {
         }
         dsdPositionSeconds = 0.0
         dsdSourceRateHz = 0
+
         mediaPlayer?.let { mp ->
             try {
                 mp.setOnCompletionListener(null)
@@ -377,143 +898,35 @@ class SystemAudioPlayer(private val context: Context) {
             }
         }
         mediaPlayer = null
+        liveWaveform.fill(0f)
         isPausedState = false
         isEndedState = false
     }
 
     fun applyEq(state: EqState) = synchronized(playerLock) {
         currentEqState = state
-        val sessionId = mediaPlayer?.audioSessionId ?: dsdAudioTrack?.audioSessionId ?: return
-        if (isEndedState) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            if (!state.enabled) {
-                releaseEq()
-                return
-            }
-            if (dynamicsProcessing == null) {
-                attachAndApplyEq(sessionId)
-            } else {
-                updateDynamicsProcessing(state)
-            }
-        }
+        syncEqToNative(if (currentSampleRate > 0) currentSampleRate else 48000)
     }
 
-    private fun attachAndApplyEq(audioSessionId: Int) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !currentEqState.enabled) return
-        try {
-            releaseEq()
-            val cfg = DynamicsProcessing.Config.Builder(
-                DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                1,
-                true, 10,   // preEq 10 bandas
-                false, 0,   // mbc
-                false, 0,   // postEq
-                false       // limiter
-            ).build()
-            val dp = DynamicsProcessing(0, audioSessionId, cfg)
-            dp.enabled = true
-            dynamicsProcessing = dp
-            updateDynamicsProcessing(currentEqState)
-        } catch (e: Exception) {
-            DiagnosticLog.w(TAG, "System DynamicsProcessing EQ unavailable: ${e.message}")
+    private fun syncEqToNative(sampleRate: Int) {
+        if (sampleRate > 0) {
+            NativeUsbBridge.sysEqSetSampleRate(sampleRate)
         }
-    }
-
-    private fun updateDynamicsProcessing(state: EqState) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-        val dp = dynamicsProcessing ?: return
-        try {
-            dp.setInputGainAllChannelsTo(state.preampDb.toFloat())
-            val eq = DynamicsProcessing.Eq(true, true, 10)
-            for (i in 0 until 10) {
-                val b = state.bands[i]
-                val bandGain = if (b.enabled) b.gainDb.toFloat() else 0f
-                val cutoff = when (i) {
-                    0 -> 45f
-                    9 -> 20000f
-                    else -> (b.freqHz * 1.35).toFloat().coerceIn(50f, 19500f)
-                }
-                val eqBand = DynamicsProcessing.EqBand(b.enabled, cutoff, bandGain)
-                eq.setBand(i, eqBand)
-            }
-            dp.setPreEqAllChannelsTo(eq)
-        } catch (e: Exception) {
-            DiagnosticLog.w(TAG, "updateDynamicsProcessing failed: ${e.message}")
-        }
-    }
-
-    private fun releaseEq() {
-        try {
-            dynamicsProcessing?.release()
-        } catch (_: Exception) {
-        }
-        dynamicsProcessing = null
-    }
-
-    fun ensureVisualizerAttached() = synchronized(playerLock) {
-        val mp = mediaPlayer ?: return
-        if (isEndedState || visualizer != null) return
-        attachVisualizerLocked(mp.audioSessionId)
-    }
-
-    private fun attachVisualizerLocked(audioSessionId: Int) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-        try {
-            releaseVisualizerLocked()
-            val minSize = Visualizer.getCaptureSizeRange()[0].coerceAtLeast(128)
-            val vis = Visualizer(audioSessionId).apply {
-                captureSize = minSize
-                setDataCaptureListener(
-                    object : Visualizer.OnDataCaptureListener {
-                        override fun onWaveFormDataCapture(
-                            visualizer: Visualizer?,
-                            waveform: ByteArray?,
-                            samplingRate: Int
-                        ) {
-                            if (waveform == null || waveform.isEmpty()) return
-                            val step = (waveform.size / 64).coerceAtLeast(1)
-                            for (i in 0 until 64) {
-                                val idx = (i * step).coerceAtMost(waveform.lastIndex)
-                                val signed = (waveform[idx].toInt() and 0xFF) - 128
-                                liveWaveform[i] = (signed / 128f).coerceIn(-1f, 1f)
-                            }
-                        }
-
-                        override fun onFftDataCapture(
-                            visualizer: Visualizer?,
-                            fft: ByteArray?,
-                            samplingRate: Int
-                        ) = Unit
-                    },
-                    (Visualizer.getMaxCaptureRate() / 2).coerceAtLeast(10000),
-                    true,
-                    false
-                )
-                enabled = true
-            }
-            visualizer = vis
-        } catch (e: Exception) {
-            DiagnosticLog.w(TAG, "Visualizer unavailable: ${e.message}")
-            releaseVisualizerLocked()
-        }
-    }
-
-    private fun releaseVisualizerLocked() {
-        try {
-            visualizer?.enabled = false
-            visualizer?.release()
-        } catch (_: Exception) {
-        }
-        visualizer = null
+        val st = currentEqState
+        NativeUsbBridge.sysEqConfigure(
+            enabled = st.enabled,
+            preampDb = st.preampDb,
+            bandTypes = st.bands.map { it.type.code }.toIntArray(),
+            bandFreqs = st.bands.map { it.freqHz }.toDoubleArray(),
+            bandGains = st.bands.map { it.gainDb }.toDoubleArray(),
+            bandQs = st.bands.map { it.q }.toDoubleArray(),
+            bandEnabled = st.bands.map { it.enabled }.toBooleanArray()
+        )
     }
 
     fun getWaveform(out: FloatArray): Boolean {
         if (out.size < 64 || isPausedState || isEndedState) return false
-        if (dsdAudioTrack != null || visualizer != null) {
+        if (pcmAudioTrack != null || dsdAudioTrack != null) {
             java.lang.System.arraycopy(liveWaveform, 0, out, 0, 64)
             return true
         }
@@ -525,6 +938,23 @@ class SystemAudioPlayer(private val context: Context) {
     }
 
     private fun getStatusLocked(): DsdPlaybackStatus {
+        if (pcmAudioTrack != null) {
+            val st = when {
+                isEndedState -> "ENDED"
+                isPausedState -> "PAUSED"
+                pcmRunning.get() -> "PLAYING"
+                else -> "IDLE"
+            }
+            return DsdPlaybackStatus(
+                state = st,
+                positionSeconds = if (isEndedState) durationSeconds else pcmPositionSeconds,
+                durationSeconds = durationSeconds,
+                container = currentContainer,
+                pcmSampleRate = negotiatedSampleRate.takeIf { it > 0 } ?: currentSampleRate,
+                pcmBitsPerSample = currentBitsPerSample,
+                channels = currentChannels
+            )
+        }
         if (dsdAudioTrack != null) {
             val st = when {
                 isEndedState -> "ENDED"
@@ -537,7 +967,7 @@ class SystemAudioPlayer(private val context: Context) {
                 positionSeconds = if (isEndedState) durationSeconds else dsdPositionSeconds,
                 durationSeconds = durationSeconds,
                 container = currentContainer,
-                pcmSampleRate = currentSampleRate,
+                pcmSampleRate = negotiatedSampleRate.takeIf { it > 0 } ?: currentSampleRate,
                 pcmBitsPerSample = currentBitsPerSample,
                 channels = currentChannels,
                 dsdSampleRate = dsdSourceRateHz

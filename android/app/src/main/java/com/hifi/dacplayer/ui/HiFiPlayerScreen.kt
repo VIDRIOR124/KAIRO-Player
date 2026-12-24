@@ -2511,11 +2511,159 @@ private fun DacHardwareTabContent(
         // Sleep Timer + Smart Rewind / Auto-Resume Card
         LongListeningControlsCard(uiState = uiState, controller = controller)
 
+        // Android 14+ Hybrid USB Bit-Perfect Card (Opt-in alongside usbdevfs)
+        HybridUsbApi34Card(uiState = uiState, controller = controller)
+
+        // One-Click GitHub Releases Auto-Update Card (SHA-256 verified)
+        AppUpdateCard(uiState = uiState, controller = controller)
+
         // Last.fm Scrobbling Card
         LastFmScrobblerCard(uiState = uiState, controller = controller)
 
         CopyDiagnosticLogButton()
         Spacer(modifier = Modifier.height(148.dp))
+    }
+}
+
+@Composable
+private fun HybridUsbApi34Card(uiState: PlayerUiState, controller: PlayerController) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = HiFiColors.Surface,
+        border = BorderStroke(
+            1.dp,
+            if (uiState.hybridUsbApi34Enabled) HiFiColors.AccentBitPerfect.copy(alpha = 0.45f)
+            else HiFiColors.BorderSubtle
+        ),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "USB HÍBRIDO (ANDROID 14+ API 34)",
+                        color = HiFiColors.AccentBitPerfect,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Opt-in MIXER_BEHAVIOR_BIT_PERFECT para convivir con notificaciones. usbdevfs sigue activo para DSD nativo.",
+                        color = HiFiColors.TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+                Switch(
+                    checked = uiState.hybridUsbApi34Enabled,
+                    onCheckedChange = { controller.setHybridUsbApi34Enabled(it) }
+                )
+            }
+            if (uiState.hybridUsbApi34Detail.isNotBlank()) {
+                Text(
+                    uiState.hybridUsbApi34Detail,
+                    color = if (uiState.hybridUsbApi34Supported) HiFiColors.AccentBitPerfect else HiFiColors.TextSecondary,
+                    fontSize = 11.sp
+                )
+            }
+            OutlinedButton(
+                onClick = { controller.probeHybridUsbApi34() },
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, HiFiColors.BorderSubtle)
+            ) {
+                Text("COMPROBAR SOPORTE API 34+", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = HiFiColors.TextPrimary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppUpdateCard(uiState: PlayerUiState, controller: PlayerController) {
+    val upd = uiState.updateState
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = HiFiColors.Surface,
+        border = BorderStroke(
+            1.dp,
+            if (upd.hasUpdate) HiFiColors.AccentNowPlaying.copy(alpha = 0.6f) else HiFiColors.BorderSubtle
+        ),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "ACTUALIZACIONES DE KAIRO",
+                    color = HiFiColors.AccentNowPlaying,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "v${upd.currentVersion}",
+                    color = HiFiColors.TextSecondary,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp
+                )
+            }
+            Text(
+                upd.error.ifBlank { upd.statusMessage },
+                color = if (upd.error.isNotBlank()) Color(0xFFFF6B6B) else HiFiColors.TextSecondary,
+                fontSize = 11.5.sp
+            )
+            if (upd.expectedSha256.isNotBlank()) {
+                Text(
+                    "SHA-256: ${upd.expectedSha256.take(16)}…",
+                    color = HiFiColors.TextMuted,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp
+                )
+            }
+            if (upd.downloading) {
+                LinearProgressIndicator(
+                    progress = { upd.downloadProgress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                    color = HiFiColors.AccentNowPlaying,
+                    trackColor = HiFiColors.SurfaceElevated
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { controller.checkForAppUpdate() },
+                    enabled = !upd.checking && !upd.downloading,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, HiFiColors.BorderSubtle)
+                ) {
+                    Text(
+                        if (upd.checking) "BUSCANDO…" else "BUSCAR ACTUALIZACIÓN",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = HiFiColors.TextPrimary
+                    )
+                }
+                if (upd.hasUpdate || upd.downloadedFilePath.isNotBlank()) {
+                    Button(
+                        onClick = { controller.downloadAndInstallUpdate() },
+                        enabled = !upd.downloading,
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying)
+                    ) {
+                        Text(
+                            if (upd.downloadedFilePath.isNotBlank()) "INSTALAR APK" else "ACTUALIZAR A v${upd.latestVersion}",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

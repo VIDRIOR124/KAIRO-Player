@@ -45,6 +45,13 @@ constexpr UINT WM_APP_SET_HOTKEYS = WM_APP + 8;
 constexpr UINT WM_APP_SMTC_UPDATE = WM_APP + 9;
 constexpr UINT WM_APP_TRAY = WM_APP + 10;
 constexpr UINT WM_APP_FULLSCREEN = WM_APP + 11;
+constexpr UINT WM_APP_LAUNCH_INSTALLER = WM_APP + 12;
+
+struct PendingInstaller {
+  std::string path;
+  std::string args;
+  bool launched = false;
+};
 
 constexpr UINT_PTR kTrayTimerId = 1001;
 constexpr ULONG_PTR kCopyDataOpen = 0x48494649; // "HIFI"
@@ -658,6 +665,25 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   case WM_APP_FULLSCREEN:
     set_fullscreen_mode(hwnd, (wp == 0) ? !g_fullscreen_mode : (lp != 0));
     return 0;
+  case WM_APP_LAUNCH_INSTALLER: {
+    auto *pi = reinterpret_cast<PendingInstaller *>(lp);
+    if (pi) {
+      int wlen = MultiByteToWideChar(CP_UTF8, 0, pi->path.c_str(), -1, nullptr, 0);
+      std::wstring wpath(wlen > 0 ? wlen - 1 : 0, L'\0');
+      if (wlen > 1) MultiByteToWideChar(CP_UTF8, 0, pi->path.c_str(), -1, &wpath[0], wlen);
+      int alen = MultiByteToWideChar(CP_UTF8, 0, pi->args.c_str(), -1, nullptr, 0);
+      std::wstring wargs(alen > 0 ? alen - 1 : 0, L'\0');
+      if (alen > 1) MultiByteToWideChar(CP_UTF8, 0, pi->args.c_str(), -1, &wargs[0], alen);
+      HINSTANCE res = ShellExecuteW(nullptr, L"open", wpath.c_str(),
+                                    wargs.empty() ? nullptr : wargs.c_str(),
+                                    nullptr, SW_SHOWNORMAL);
+      pi->launched = reinterpret_cast<INT_PTR>(res) > 32;
+      if (pi->launched) {
+        PostMessageW(hwnd, WM_APP_CLOSE, 0, 0);
+      }
+    }
+    return 0;
+  }
   case WM_APP_CLOSE:
     PostMessageW(hwnd, WM_CLOSE, 0, 0);
     return 0;
@@ -942,6 +968,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
     std::string res;
     SendMessageW(g_hwnd, WM_APP_PICK_FILE, 0, reinterpret_cast<LPARAM>(&res));
     return res;
+  };
+  hooks.on_launch_installer = [](const std::string &path, const std::string &args) {
+    PendingInstaller pi{path, args, false};
+    SendMessageW(g_hwnd, WM_APP_LAUNCH_INSTALLER, 0, reinterpret_cast<LPARAM>(&pi));
+    return pi.launched;
   };
 
   g_backend =

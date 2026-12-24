@@ -3,6 +3,8 @@ package com.hifi.dacplayer.connect
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import kotlinx.coroutines.*
@@ -124,6 +126,7 @@ class HiFiConnectService(
     companion object {
         const val DISCOVERY_PORT = 47820
         const val HTTP_PORT = 47821
+        const val MDNS_SERVICE_TYPE = "_kairo._tcp."
         private const val PEER_TIMEOUT_MS = 10_000L
     }
 
@@ -353,6 +356,11 @@ class HiFiConnectService(
     private var serverSocket: ServerSocket? = null
     private var udpSocket: DatagramSocket? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var nsdManager: NsdManager? = null
+    private var nsdRegListener: NsdManager.RegistrationListener? = null
+    private var nsdDiscListener: NsdManager.DiscoveryListener? = null
+    private var nsdServiceName: String = ""
+    private val nsdInfoCallbacks = ConcurrentHashMap<String, Any>()
 
     fun defaultDeviceName(): String {
         val m = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
@@ -373,15 +381,138 @@ class HiFiConnectService(
         startHttpServer()
         startUdpListener()
         startUdpBroadcaster()
+        startMdns()
     }
 
     fun stop() {
         running = false
+        stopMdns()
         runCatching { serverSocket?.close() }
         runCatching { udpSocket?.close() }
         runCatching {
             if (multicastLock?.isHeld == true) multicastLock?.release()
         }
+    }
+
+    private fun startMdns() {
+        val mgr = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
+        nsdManager = mgr
+        val info = NsdServiceInfo().apply {
+            serviceName = "KAIRO-${localDeviceId.takeLast(8)}"
+            serviceType = MDNS_SERVICE_TYPE
+            port = HTTP_PORT
+            runCatching {
+                setAttribute("deviceId", localDeviceId)
+                setAttribute("deviceName", hostBridge.getDeviceName().take(48))
+                setAttribute("platform", "ANDROID")
+                setAttribute("dacName", hostBridge.getDacSummary().take(48))
+            }
+        }
+        val regListener = object : NsdManager.RegistrationListener {
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo?, errorCode: Int) = Unit
+            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo?, errorCode: Int) = Unit
+            override fun onServiceRegistered(serviceInfo: NsdServiceInfo?) {
+                nsdServiceName = serviceInfo?.serviceName.orEmpty()
+            }
+            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo?) = Unit
+        }
+        nsdRegListener = regListener
+        runCatching { mgr.registerService(info, NsdManager.PROTOCOL_DNS_SD, regListener) }
+
+        val discListener = object : NsdManager.DiscoveryListener {
+            override fun onStartDiscoveryFailed(serviceType: String?, errorCode: Int) = Unit
+            override fun onStopDiscoveryFailed(serviceType: String?, errorCode: Int) = Unit
+            override fun onDiscoveryStarted(serviceType: String?) = Unit
+            override fun onDiscoveryStopped(serviceType: String?) = Unit
+            override fun onServiceFound(serviceInfo: NsdServiceInfo?) {
+                val found = serviceInfo ?: return
+                if (!running) return
+                if (found.serviceName == nsdServiceName && nsdServiceName.isNotBlank()) return
+                resolveMdnsService(mgr, found)
+            }
+            override fun onServiceLost(serviceInfo: NsdServiceInfo?) = Unit
+        }
+        nsdDiscListener = discListener
+        runCatching { mgr.discoverServices(MDNS_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discListener) }
+    }
+
+    private fun resolveMdnsService(mgr: NsdManager, found: NsdServiceInfo) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val key = found.serviceName ?: return
+            val existing = nsdInfoCallbacks.remove(key) as? NsdManager.ServiceInfoCallback
+            if (existing != null) runCatching { mgr.unregisterServiceInfoCallback(existing) }
+            val cb = object : NsdManager.ServiceInfoCallback {
+                override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) = Unit
+                override fun onServiceUpdated(serviceInfo: NsdServiceInfo) {
+                    ingestMdnsService(serviceInfo)
+                }
+                override fun onServiceLost() = Unit
+                override fun onServiceInfoCallbackUnregistered() = Unit
+            }
+            nsdInfoCallbacks[key] = cb
+            runCatching {
+                mgr.registerServiceInfoCallback(found, java.util.concurrent.Executors.newSingleThreadExecutor(), cb)
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching {
+                mgr.resolveService(found, object : NsdManager.ResolveListener {
+                    override fun onResolveFailed(serviceInfo: NsdServiceInfo?, errorCode: Int) = Unit
+                    override fun onServiceResolved(serviceInfo: NsdServiceInfo?) {
+                        serviceInfo?.let { ingestMdnsService(it) }
+                    }
+                })
+            }
+        }
+    }
+
+    private fun ingestMdnsService(serviceInfo: NsdServiceInfo) {
+        val attrs = serviceInfo.attributes
+        val id = attrs["deviceId"]?.let { String(it, Charsets.UTF_8) }.orEmpty()
+            .ifBlank { "mdns_${serviceInfo.serviceName}" }
+        if (id == localDeviceId) return
+        val host = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            serviceInfo.hostAddresses.firstOrNull { it is Inet4Address } ?: serviceInfo.hostAddresses.firstOrNull()
+        } else {
+            @Suppress("DEPRECATION")
+            serviceInfo.host
+        } ?: return
+        val ip = host.hostAddress ?: return
+        val name = attrs["deviceName"]?.let { String(it, Charsets.UTF_8) }.orEmpty()
+            .ifBlank { serviceInfo.serviceName }
+        val platform = attrs["platform"]?.let { String(it, Charsets.UTF_8) }.orEmpty().ifBlank { "WINDOWS" }
+        val dac = attrs["dacName"]?.let { String(it, Charsets.UTF_8) }.orEmpty()
+        val existing = peersMap[id]
+        peersMap[id] = ConnectPeer(
+            deviceId = id,
+            deviceName = name,
+            platform = platform,
+            ip = ip,
+            port = if (serviceInfo.port > 0) serviceInfo.port else HTTP_PORT,
+            dacName = dac.ifBlank { existing?.dacName.orEmpty() },
+            isPlaying = existing?.isPlaying ?: false,
+            trackTitle = existing?.trackTitle.orEmpty(),
+            trackArtist = existing?.trackArtist.orEmpty(),
+            lastSeenMs = System.currentTimeMillis()
+        )
+        publishPeers()
+    }
+
+    private fun stopMdns() {
+        val mgr = nsdManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            nsdInfoCallbacks.values.forEach { cb ->
+                (cb as? NsdManager.ServiceInfoCallback)?.let {
+                    runCatching { mgr.unregisterServiceInfoCallback(it) }
+                }
+            }
+            nsdInfoCallbacks.clear()
+        }
+        nsdDiscListener?.let { runCatching { mgr.stopServiceDiscovery(it) } }
+        nsdRegListener?.let { runCatching { mgr.unregisterService(it) } }
+        nsdDiscListener = null
+        nsdRegListener = null
+        nsdManager = null
     }
 
     fun getLocalIpAddress(): String {

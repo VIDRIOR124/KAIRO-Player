@@ -18,6 +18,7 @@
 
 #include "audio/audio_engine.h"
 #include "audio/flac_player.h"
+#include "audio/parametric_eq.h"
 #include "audio/wav_player.h"
 #include "dsd/dff_reader.h"
 #include "dsd/dsd_player.h"
@@ -50,6 +51,54 @@ struct NativeUsbSession {
 };
 
 NativeUsbSession g_session;
+hifi::audio::ParametricEq64 g_system_eq;
+
+bool parse_eq_bands_from_jni(
+    JNIEnv* env,
+    jintArray band_types,
+    jdoubleArray band_freqs,
+    jdoubleArray band_gains,
+    jdoubleArray band_qs,
+    jbooleanArray band_enabled,
+    std::array<hifi::audio::EqBandConfig, hifi::audio::ParametricEq64::kNumBands>& out_cfg)
+{
+    constexpr size_t N = hifi::audio::ParametricEq64::kNumBands;
+    if (!band_types || !band_freqs || !band_gains || !band_qs || !band_enabled) {
+        return false;
+    }
+    if (env->GetArrayLength(band_types) < static_cast<jsize>(N) ||
+        env->GetArrayLength(band_freqs) < static_cast<jsize>(N) ||
+        env->GetArrayLength(band_gains) < static_cast<jsize>(N) ||
+        env->GetArrayLength(band_qs) < static_cast<jsize>(N) ||
+        env->GetArrayLength(band_enabled) < static_cast<jsize>(N))
+    {
+        return false;
+    }
+
+    jint types[N]{};
+    jdouble freqs[N]{};
+    jdouble gains[N]{};
+    jdouble qs[N]{};
+    jboolean en[N]{};
+
+    env->GetIntArrayRegion(band_types, 0, N, types);
+    env->GetDoubleArrayRegion(band_freqs, 0, N, freqs);
+    env->GetDoubleArrayRegion(band_gains, 0, N, gains);
+    env->GetDoubleArrayRegion(band_qs, 0, N, qs);
+    env->GetBooleanArrayRegion(band_enabled, 0, N, en);
+
+    for (size_t i = 0; i < N; ++i) {
+        out_cfg[i].enabled = (en[i] == JNI_TRUE);
+        const int t = types[i];
+        out_cfg[i].type = (t >= 0 && t <= 4)
+            ? static_cast<hifi::audio::EqFilterType>(t)
+            : hifi::audio::EqFilterType::PEAK;
+        out_cfg[i].freq_hz = freqs[i];
+        out_cfg[i].gain_db = gains[i];
+        out_cfg[i].q       = qs[i];
+    }
+    return true;
+}
 
 uint8_t find_ac_interface_number(const hifi::usb::UsbDevice& device) {
     auto config_data = device.config_descriptor_raw();
@@ -604,44 +653,74 @@ Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeConfigureEq(
     jdoubleArray band_qs,
     jbooleanArray band_enabled)
 {
-    constexpr size_t N = hifi::audio::ParametricEq64::kNumBands;
-    if (!band_types || !band_freqs || !band_gains || !band_qs || !band_enabled) {
+    std::array<hifi::audio::EqBandConfig, hifi::audio::ParametricEq64::kNumBands> cfg{};
+    if (!parse_eq_bands_from_jni(env, band_types, band_freqs, band_gains, band_qs, band_enabled, cfg)) {
         return;
-    }
-    if (env->GetArrayLength(band_types) < static_cast<jsize>(N) ||
-        env->GetArrayLength(band_freqs) < static_cast<jsize>(N) ||
-        env->GetArrayLength(band_gains) < static_cast<jsize>(N) ||
-        env->GetArrayLength(band_qs) < static_cast<jsize>(N) ||
-        env->GetArrayLength(band_enabled) < static_cast<jsize>(N))
-    {
-        return;
-    }
-
-    jint types[N]{};
-    jdouble freqs[N]{};
-    jdouble gains[N]{};
-    jdouble qs[N]{};
-    jboolean en[N]{};
-
-    env->GetIntArrayRegion(band_types, 0, N, types);
-    env->GetDoubleArrayRegion(band_freqs, 0, N, freqs);
-    env->GetDoubleArrayRegion(band_gains, 0, N, gains);
-    env->GetDoubleArrayRegion(band_qs, 0, N, qs);
-    env->GetBooleanArrayRegion(band_enabled, 0, N, en);
-
-    std::array<hifi::audio::EqBandConfig, N> cfg{};
-    for (size_t i = 0; i < N; ++i) {
-        cfg[i].enabled = (en[i] == JNI_TRUE);
-        const int t = types[i];
-        cfg[i].type = (t >= 0 && t <= 4)
-            ? static_cast<hifi::audio::EqFilterType>(t)
-            : hifi::audio::EqFilterType::PEAK;
-        cfg[i].freq_hz = freqs[i];
-        cfg[i].gain_db = gains[i];
-        cfg[i].q       = qs[i];
     }
 
     g_session.engine.configure_eq(enabled == JNI_TRUE, static_cast<double>(preamp_db), cfg);
+}
+
+JNIEXPORT void JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeSysEqSetSampleRate(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint sample_rate)
+{
+    if (sample_rate > 0) {
+        g_system_eq.set_sample_rate(static_cast<uint32_t>(sample_rate));
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeSysEqReset(
+    JNIEnv* /*env*/, jobject /*thiz*/)
+{
+    g_system_eq.reset_states();
+}
+
+JNIEXPORT void JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeSysEqConfigure(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jboolean enabled,
+    jdouble preamp_db,
+    jintArray band_types,
+    jdoubleArray band_freqs,
+    jdoubleArray band_gains,
+    jdoubleArray band_qs,
+    jbooleanArray band_enabled)
+{
+    std::array<hifi::audio::EqBandConfig, hifi::audio::ParametricEq64::kNumBands> cfg{};
+    if (!parse_eq_bands_from_jni(env, band_types, band_freqs, band_gains, band_qs, band_enabled, cfg)) {
+        return;
+    }
+    g_system_eq.configure(enabled == JNI_TRUE, static_cast<double>(preamp_db), cfg);
+}
+
+JNIEXPORT void JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeSysEqProcessFloat(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jfloatArray pcm_buffer,
+    jint frame_count,
+    jint channels)
+{
+    if (!pcm_buffer || frame_count <= 0 || channels <= 0 || !g_system_eq.is_enabled()) {
+        return;
+    }
+    const jsize len = env->GetArrayLength(pcm_buffer);
+    const jlong needed = static_cast<jlong>(frame_count) * static_cast<jlong>(channels);
+    if (needed <= 0 || needed > len) return;
+
+    jfloat* data = env->GetFloatArrayElements(pcm_buffer, nullptr);
+    if (!data) return;
+
+    g_system_eq.process_float(
+        data,
+        static_cast<size_t>(frame_count),
+        static_cast<uint8_t>(std::min<jint>(channels, 8))
+    );
+
+    env->ReleaseFloatArrayElements(pcm_buffer, data, 0);
 }
 
 /**

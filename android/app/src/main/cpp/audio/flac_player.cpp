@@ -148,9 +148,13 @@ bool FlacPlayer::play(
         return false;
     }
 
-    if (flac->channels == 0 || flac->channels > 8 || flac->sampleRate == 0) {
-        LOGE("FlacPlayer: unsupported FLAC stream (ch=%u, sr=%u)",
-             flac->channels, flac->sampleRate);
+    if (flac->channels == 0 || flac->channels > 8 ||
+        flac->sampleRate == 0 || flac->sampleRate > 1536000 ||
+        flac->bitsPerSample < 4 || flac->bitsPerSample > 32 ||
+        flac->totalPCMFrameCount > (1ULL << 40)) {
+        LOGE("FlacPlayer: invalid/unsupported FLAC header (ch=%u, sr=%u, bits=%u, frames=%llu)",
+             flac->channels, flac->sampleRate, flac->bitsPerSample,
+             static_cast<unsigned long long>(flac->totalPCMFrameCount));
         drflac_close(flac);
         ::close(stream_ctx_.fd);
         stream_ctx_ = {};

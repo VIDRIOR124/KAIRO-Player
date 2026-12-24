@@ -49,6 +49,8 @@ import com.hifi.dacplayer.repo.MusicRepository
 import com.hifi.dacplayer.repo.RemoteTrack
 import com.hifi.dacplayer.repo.TrackDownloadState
 import com.hifi.dacplayer.service.HiFiPlaybackService
+import com.hifi.dacplayer.update.AppUpdateManager
+import com.hifi.dacplayer.update.AppUpdateState
 import com.hifi.dacplayer.usb.DacConnectionState
 import com.hifi.dacplayer.usb.UsbDacManager
 import kotlinx.coroutines.CoroutineScope
@@ -157,7 +159,11 @@ data class PlayerUiState(
     val pendingPairPeer: ConnectPeer? = null,
     val lyricsStyle: String = "dynamic",
     val showObiStrips: Boolean = false,
-    val showOnboarding: Boolean = false
+    val showOnboarding: Boolean = false,
+    val hybridUsbApi34Enabled: Boolean = false,
+    val hybridUsbApi34Supported: Boolean = false,
+    val hybridUsbApi34Detail: String = "",
+    val updateState: AppUpdateState = AppUpdateState()
 ) {
     val isControllingRemote: Boolean
         get() = activeRemotePeer != null
@@ -278,6 +284,7 @@ class PlayerController(
     private val eqStore = EqPreferencesStore(context)
     private val autoEqRepo = AutoEqRepository(context)
     private val lastFmScrobbler = LastFmScrobbler(context)
+    private val updateManager = AppUpdateManager(context)
     private val repoManager = MusicRepoManager(context)
     private var telemetryJob: Job? = null
     private var playJob: Job? = null
@@ -365,12 +372,18 @@ class PlayerController(
         startTelemetryPolling()
         connectService.start()
         refreshConnectAuthUi()
+        val hybridPref = volumePrefs.getBoolean("hybrid_usb_api34", false)
+        systemPlayer.setHybridUsbApi34Enabled(hybridPref)
+        val probe = systemPlayer.probeApi34BitPerfectUsb()
         _uiState.update {
             it.copy(
                 localIp = connectService.getLocalIpAddress(),
                 lyricsStyle = volumePrefs.getString("lyrics_style", "dynamic") ?: "dynamic",
                 showObiStrips = volumePrefs.getBoolean("show_obi_strips", false),
-                showOnboarding = !volumePrefs.getBoolean("onboarding_done", false)
+                showOnboarding = !volumePrefs.getBoolean("onboarding_done", false),
+                hybridUsbApi34Enabled = hybridPref,
+                hybridUsbApi34Supported = probe.supported,
+                hybridUsbApi34Detail = probe.detail
             )
         }
         scope.launch {
@@ -2923,8 +2936,98 @@ class PlayerController(
         }
     }
 
-    fun ensureWaveformVisualizer() {
-        systemPlayer.ensureVisualizerAttached()
+    fun setHybridUsbApi34Enabled(enabled: Boolean) {
+        volumePrefs.edit().putBoolean("hybrid_usb_api34", enabled).apply()
+        systemPlayer.setHybridUsbApi34Enabled(enabled)
+        val probe = systemPlayer.probeApi34BitPerfectUsb()
+        _uiState.update {
+            it.copy(
+                hybridUsbApi34Enabled = enabled,
+                hybridUsbApi34Supported = probe.supported,
+                hybridUsbApi34Detail = probe.detail,
+                systemOutput = systemPlayer.detectActiveOutput()
+            )
+        }
+        showToast(if (enabled) "USB Híbrido API 34+ activado (fallback a usbdevfs para DSD)" else "USB Híbrido desactivado (usbdevfs exclusivo)")
+    }
+
+    fun probeHybridUsbApi34() {
+        val probe = systemPlayer.probeApi34BitPerfectUsb()
+        _uiState.update {
+            it.copy(
+                hybridUsbApi34Supported = probe.supported,
+                hybridUsbApi34Detail = probe.detail
+            )
+        }
+    }
+
+    fun checkForAppUpdate() {
+        if (_uiState.value.updateState.checking || _uiState.value.updateState.downloading) return
+        _uiState.update {
+            it.copy(updateState = it.updateState.copy(checking = true, error = "", statusMessage = "Comprobando GitHub Releases…"))
+        }
+        scope.launch {
+            val result = updateManager.checkForUpdate()
+            _uiState.update { it.copy(updateState = result) }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val cur = _uiState.value.updateState
+        if (cur.downloading) return
+        if (cur.downloadedFilePath.isNotBlank()) {
+            val existing = java.io.File(cur.downloadedFilePath)
+            if (existing.isFile) {
+                val started = runCatching { updateManager.launchInstaller(existing) }.getOrDefault(false)
+                if (!started) {
+                    showToast("Autoriza \"Instalar apps desconocidas\" y pulsa Instalar de nuevo")
+                }
+                return
+            }
+        }
+        if (!cur.hasUpdate || cur.assetUrl.isBlank()) {
+            checkForAppUpdate()
+            return
+        }
+        _uiState.update {
+            it.copy(updateState = cur.copy(downloading = true, downloadProgress = 0f, error = "", statusMessage = "Descargando APK…"))
+        }
+        scope.launch {
+            val res = updateManager.downloadAndVerifyApk(cur) { pct, msg ->
+                _uiState.update {
+                    it.copy(updateState = it.updateState.copy(downloading = true, downloadProgress = pct, statusMessage = msg))
+                }
+            }
+            res.onSuccess { file ->
+                _uiState.update {
+                    it.copy(
+                        updateState = it.updateState.copy(
+                            downloading = false,
+                            downloadProgress = 1f,
+                            downloadedFilePath = file.absolutePath,
+                            statusMessage = "APK verificado (SHA-256 OK). Abriendo instalador…",
+                            error = ""
+                        )
+                    )
+                }
+                val started = runCatching { updateManager.launchInstaller(file) }.getOrDefault(false)
+                if (!started) {
+                    _uiState.update {
+                        it.copy(updateState = it.updateState.copy(statusMessage = "Concede permiso de instalación y pulsa Instalar APK"))
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        updateState = it.updateState.copy(
+                            downloading = false,
+                            error = err.message ?: "Error descargando actualización",
+                            statusMessage = "Fallo en la actualización"
+                        )
+                    )
+                }
+            }
+        }
     }
 
     suspend fun sampleLiveWaveform(out: FloatArray): Boolean {

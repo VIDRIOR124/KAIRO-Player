@@ -4,10 +4,12 @@
 // ═══════════════════════════════════════════════════════════════════════
 //
 // Procesamiento interno en doble precisión IEEE-754 (64 bits) con
-// topología Biquad Transposed Direct Form II (RBJ Audio EQ Cookbook):
+// topología Cytomic Trapezoidal ZDF SVF (Linear SVF):
 //  - 10 bandas paramétricas independientes (Peak, LowShelf, HighShelf,
 //    LowPass, HighPass).
-//  - Preamp global anti-clipping + saturación limpia sin wrap-around.
+//  - Lock-free double-buffered config (cero mutex en el hilo RT).
+//  - FTZ/DAZ + guarda anti-NaN/Inf/denormal + rampa de preamp (~15 ms).
+//  - Limitador true-peak suave a -0.05 dBFS sin wrap-around.
 //  - Bypass total (zero-overhead) cuando está desactivado o en DSD/DoP.
 // ═══════════════════════════════════════════════════════════════════════
 
@@ -15,7 +17,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <mutex>
 
 namespace hifi::audio {
 
@@ -43,19 +44,19 @@ public:
     ParametricEq64();
 
     /** Actualiza el sample rate y recalcula coeficientes de todas las bandas. */
-    void set_sample_rate(uint32_t sample_rate_hz);
+    void set_sample_rate(uint32_t sample_rate_hz) noexcept;
 
-    /** Limpia las líneas de retardo (z1, z2) para evitar clicks al iniciar/seek. */
+    /** Limpia los integradores de estado (ic1eq, ic2eq) para evitar clicks al iniciar/seek. */
     void reset_states() noexcept;
 
     /**
-     * Configura el EQ completo de forma thread-safe (llamado desde UI/JNI).
+     * Configura el EQ completo de forma lock-free (llamado desde UI/JNI).
      */
     void configure(
         bool enabled,
         double preamp_db,
         const std::array<EqBandConfig, kNumBands>& bands
-    );
+    ) noexcept;
 
     [[nodiscard]] bool is_enabled() const noexcept {
         return enabled_.load(std::memory_order_acquire);
@@ -71,40 +72,67 @@ public:
         size_t frame_count,
         uint8_t channels,
         uint8_t src_bytes_per_sample
-    );
+    ) noexcept;
+
+    /**
+     * Procesa in-place un bloque de muestras PCM float32 interleaved en
+     * 64-bit double (para la ruta nativa AAudio/AudioTrack en Android).
+     */
+    void process_float(
+        float* interleaved_pcm,
+        size_t frame_count,
+        uint8_t channels
+    ) noexcept;
 
 private:
-    struct BiquadCoeffs {
-        double b0 = 1.0;
-        double b1 = 0.0;
-        double b2 = 0.0;
+    struct SvfCoeffs {
         double a1 = 0.0;
         double a2 = 0.0;
+        double a3 = 0.0;
+        double m0 = 1.0;
+        double m1 = 0.0;
+        double m2 = 0.0;
         bool   active = false;
     };
 
-    struct BiquadState {
-        double z1 = 0.0;
-        double z2 = 0.0;
+    struct ConfigSlot {
+        uint32_t sample_rate = 48000;
+        double   preamp_lin  = 1.0;
+        double   ramp_alpha  = 0.00138;
+        std::array<SvfCoeffs, kNumBands> coeffs{};
     };
 
-    static BiquadCoeffs compute_rbj_coeffs(
+    struct SvfState {
+        double ic1eq = 0.0;
+        double ic2eq = 0.0;
+    };
+
+    static SvfCoeffs compute_svf_coeffs(
         const EqBandConfig& cfg,
         double sample_rate
     ) noexcept;
 
-    void recompute_all_coeffs();
+    static double compute_ramp_alpha(uint32_t sample_rate_hz) noexcept;
 
-    std::atomic<bool> enabled_{false};
-    std::mutex config_mutex_;
+    void publish_slot(uint32_t sample_rate_hz, double preamp_lin) noexcept;
 
-    uint32_t sample_rate_ = 48000;
-    double   preamp_db_   = 0.0;
-    double   preamp_lin_  = 1.0;
+    std::atomic<bool>     enabled_{false};
+    std::atomic<uint8_t>  active_slot_{0};
+    std::atomic<uint64_t> reset_gen_{0};
 
-    std::array<EqBandConfig, kNumBands> bands_{};
-    std::array<BiquadCoeffs, kNumBands> coeffs_{};
-    std::array<std::array<BiquadState, kMaxChannels>, kNumBands> states_{};
+    // Estado del hilo escritor (UI / JNI)
+    uint32_t writer_sample_rate_ = 48000;
+    double   writer_preamp_db_   = 0.0;
+    double   writer_preamp_lin_  = 1.0;
+    std::array<EqBandConfig, kNumBands> writer_bands_{};
+
+    // Doble buffer de coeficientes (sin mutex en el hilo de audio)
+    std::array<ConfigSlot, 2> slots_{};
+
+    // Estado exclusivo del hilo de audio RT
+    uint64_t seen_reset_gen_ = 0;
+    double   preamp_current_ = 1.0;
+    std::array<std::array<SvfState, kMaxChannels>, kNumBands> states_{};
 };
 
 } // namespace hifi::audio

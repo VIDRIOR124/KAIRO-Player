@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════════
-// parametric_eq.cpp — Implementación Biquad 64-bit RBJ
+// parametric_eq.cpp — Implementación Cytomic Trapezoidal ZDF SVF 64-bit
 // ═══════════════════════════════════════════════════════════════════════
 
 #include "parametric_eq.h"
@@ -8,11 +8,52 @@
 #include <cmath>
 #include <cstring>
 
+#if defined(__x86_64__) || defined(_M_X64) || defined(__SSE__)
+#include <xmmintrin.h>
+#endif
+
 namespace hifi::audio {
 
 namespace {
 
-constexpr double kTwoPi = 6.2831853071795864769252867665590;
+constexpr double kPi            = 3.1415926535897932384626433832795;
+constexpr double kTruePeakCeil  = 0.99426007; // -0.05 dBFS
+constexpr double kDenormalFloor = 1e-30;
+
+inline void enable_rt_ftz_daz() noexcept {
+#if defined(__x86_64__) || defined(_M_X64) || defined(__SSE__)
+    const unsigned int csr = _mm_getcsr();
+    if ((csr & 0x8040u) != 0x8040u) {
+        _mm_setcsr(csr | 0x8040u); // FTZ (bit 15) + DAZ (bit 6)
+    }
+#elif defined(__aarch64__)
+    uint64_t fpcr = 0;
+    __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
+    constexpr uint64_t kFzBit = (1ULL << 24);
+    if ((fpcr & kFzBit) == 0) {
+        fpcr |= kFzBit;
+        __asm__ __volatile__("msr fpcr, %0" : : "r"(fpcr));
+    }
+#endif
+}
+
+inline double sanitize_sample(double x) noexcept {
+    if (!std::isfinite(x)) return 0.0;
+    if (std::abs(x) < kDenormalFloor) return 0.0;
+    return x;
+}
+
+inline double soft_limit_peak(double x) noexcept {
+    if (!std::isfinite(x)) return 0.0;
+    const double ax = std::abs(x);
+    if (ax <= 0.96) return x;
+    // Soft knee tanh hacia el techo de -0.05 dBFS
+    constexpr double kKnee = 0.96;
+    constexpr double kHead = kTruePeakCeil - kKnee;
+    const double excess = (ax - kKnee) / kHead;
+    const double limited = kKnee + kHead * std::tanh(excess);
+    return (x < 0.0) ? -limited : limited;
+}
 
 inline double read_sample_normalized(const uint8_t* s, uint8_t bytes_per_sample) noexcept {
     constexpr double kInvS32 = 1.0 / 2147483648.0;
@@ -34,7 +75,7 @@ inline double read_sample_normalized(const uint8_t* s, uint8_t bytes_per_sample)
 
 inline int32_t clamp_double_to_s32(double x) noexcept {
     constexpr double kScale = 2147483647.0;
-    const double scaled = x * kScale;
+    const double scaled = soft_limit_peak(x) * kScale;
     if (scaled >= 2147483647.0) return INT32_MAX;
     if (scaled <= -2147483648.0) return INT32_MIN;
     return static_cast<int32_t>(std::llround(scaled));
@@ -47,57 +88,55 @@ ParametricEq64::ParametricEq64() {
         31.5, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0
     };
     for (size_t i = 0; i < kNumBands; ++i) {
-        bands_[i].enabled = true;
-        bands_[i].type    = (i == 0) ? EqFilterType::LOW_SHELF
-                          : (i == kNumBands - 1) ? EqFilterType::HIGH_SHELF
-                          : EqFilterType::PEAK;
-        bands_[i].freq_hz = kDefaultFreqs[i];
-        bands_[i].gain_db = 0.0;
-        bands_[i].q       = (bands_[i].type == EqFilterType::PEAK) ? 1.414 : 0.707;
+        writer_bands_[i].enabled = true;
+        writer_bands_[i].type    = (i == 0) ? EqFilterType::LOW_SHELF
+                                 : (i == kNumBands - 1) ? EqFilterType::HIGH_SHELF
+                                 : EqFilterType::PEAK;
+        writer_bands_[i].freq_hz = kDefaultFreqs[i];
+        writer_bands_[i].gain_db = 0.0;
+        writer_bands_[i].q       = (writer_bands_[i].type == EqFilterType::PEAK) ? 1.414 : 0.707;
     }
-    recompute_all_coeffs();
+    publish_slot(writer_sample_rate_, writer_preamp_lin_);
 }
 
-void ParametricEq64::set_sample_rate(uint32_t sample_rate_hz) {
-    std::lock_guard<std::mutex> lock(config_mutex_);
+double ParametricEq64::compute_ramp_alpha(uint32_t sample_rate_hz) noexcept {
+    const double sr = std::max<double>(8000.0, static_cast<double>(sample_rate_hz));
+    // Rampa de suavizado de ~15 ms para evitar clicks en cambios de preamp/EQ
+    return 1.0 - std::exp(-1.0 / (0.015 * sr));
+}
+
+void ParametricEq64::set_sample_rate(uint32_t sample_rate_hz) noexcept {
     if (sample_rate_hz == 0) return;
-    sample_rate_ = sample_rate_hz;
-    recompute_all_coeffs();
+    writer_sample_rate_ = sample_rate_hz;
+    publish_slot(writer_sample_rate_, writer_preamp_lin_);
     reset_states();
 }
 
 void ParametricEq64::reset_states() noexcept {
-    for (auto& band_states : states_) {
-        for (auto& st : band_states) {
-            st.z1 = 0.0;
-            st.z2 = 0.0;
-        }
-    }
+    reset_gen_.fetch_add(1, std::memory_order_release);
 }
 
 void ParametricEq64::configure(
     bool enabled,
     double preamp_db,
-    const std::array<EqBandConfig, kNumBands>& bands)
+    const std::array<EqBandConfig, kNumBands>& bands) noexcept
 {
-    std::lock_guard<std::mutex> lock(config_mutex_);
+    writer_preamp_db_  = std::clamp(preamp_db, -24.0, 12.0);
+    writer_preamp_lin_ = std::pow(10.0, writer_preamp_db_ / 20.0);
+    writer_bands_      = bands;
+    publish_slot(writer_sample_rate_, writer_preamp_lin_);
     enabled_.store(enabled, std::memory_order_release);
-    preamp_db_  = std::clamp(preamp_db, -24.0, 12.0);
-    preamp_lin_ = std::pow(10.0, preamp_db_ / 20.0);
-    bands_      = bands;
-    recompute_all_coeffs();
 }
 
-ParametricEq64::BiquadCoeffs ParametricEq64::compute_rbj_coeffs(
+ParametricEq64::SvfCoeffs ParametricEq64::compute_svf_coeffs(
     const EqBandConfig& cfg,
     double sample_rate) noexcept
 {
-    BiquadCoeffs out{};
+    SvfCoeffs out{};
     if (!cfg.enabled || sample_rate <= 0.0) {
         return out;
     }
 
-    // Evitar procesamiento innecesario para bandas planas en Peak / Shelf
     if ((cfg.type == EqFilterType::PEAK ||
          cfg.type == EqFilterType::LOW_SHELF ||
          cfg.type == EqFilterType::HIGH_SHELF) &&
@@ -107,85 +146,82 @@ ParametricEq64::BiquadCoeffs ParametricEq64::compute_rbj_coeffs(
     }
 
     const double nyquist = sample_rate * 0.49;
-    const double f0 = std::clamp(cfg.freq_hz, 10.0, nyquist);
-    const double q  = std::clamp(cfg.q, 0.1, 20.0);
+    const double f0      = std::clamp(cfg.freq_hz, 10.0, nyquist);
+    const double q       = std::clamp(cfg.q, 0.1, 20.0);
     const double gain_db = std::clamp(cfg.gain_db, -24.0, 24.0);
+    const double A       = std::pow(10.0, gain_db / 40.0);
+    const double w       = std::clamp((kPi * f0) / sample_rate, 1e-6, kPi * 0.49);
 
-    const double w0    = (kTwoPi * f0) / sample_rate;
-    const double cosw0 = std::cos(w0);
-    const double sinw0 = std::sin(w0);
-    const double alpha = sinw0 / (2.0 * q);
-    const double A     = std::pow(10.0, gain_db / 40.0);
-
-    double b0 = 1.0, b1 = 0.0, b2 = 0.0;
-    double a0 = 1.0, a1 = 0.0, a2 = 0.0;
+    double g = std::tan(w);
+    double k = 1.0 / q;
+    double m0 = 1.0, m1 = 0.0, m2 = 0.0;
 
     switch (cfg.type) {
-        case EqFilterType::PEAK: {
-            b0 = 1.0 + alpha * A;
-            b1 = -2.0 * cosw0;
-            b2 = 1.0 - alpha * A;
-            a0 = 1.0 + alpha / A;
-            a1 = -2.0 * cosw0;
-            a2 = 1.0 - alpha / A;
+        case EqFilterType::PEAK:
+            k  = 1.0 / (q * A);
+            m0 = 1.0;
+            m1 = k * (A * A - 1.0);
+            m2 = 0.0;
             break;
-        }
-        case EqFilterType::LOW_SHELF: {
-            const double two_sqrt_a_alpha = 2.0 * std::sqrt(A) * alpha;
-            b0 =      A * ((A + 1.0) - (A - 1.0) * cosw0 + two_sqrt_a_alpha);
-            b1 =  2.0 * A * ((A - 1.0) - (A + 1.0) * cosw0);
-            b2 =      A * ((A + 1.0) - (A - 1.0) * cosw0 - two_sqrt_a_alpha);
-            a0 =           (A + 1.0) + (A - 1.0) * cosw0 + two_sqrt_a_alpha;
-            a1 =     -2.0 * ((A - 1.0) + (A + 1.0) * cosw0);
-            a2 =           (A + 1.0) + (A - 1.0) * cosw0 - two_sqrt_a_alpha;
+        case EqFilterType::LOW_SHELF:
+            g  = g / std::sqrt(A);
+            k  = 1.0 / q;
+            m0 = 1.0;
+            m1 = k * (A - 1.0);
+            m2 = A * A - 1.0;
             break;
-        }
-        case EqFilterType::HIGH_SHELF: {
-            const double two_sqrt_a_alpha = 2.0 * std::sqrt(A) * alpha;
-            b0 =      A * ((A + 1.0) + (A - 1.0) * cosw0 + two_sqrt_a_alpha);
-            b1 = -2.0 * A * ((A - 1.0) + (A + 1.0) * cosw0);
-            b2 =      A * ((A + 1.0) + (A - 1.0) * cosw0 - two_sqrt_a_alpha);
-            a0 =           (A + 1.0) - (A - 1.0) * cosw0 + two_sqrt_a_alpha;
-            a1 =      2.0 * ((A - 1.0) - (A + 1.0) * cosw0);
-            a2 =           (A + 1.0) - (A - 1.0) * cosw0 - two_sqrt_a_alpha;
+        case EqFilterType::HIGH_SHELF:
+            g  = g * std::sqrt(A);
+            k  = 1.0 / q;
+            m0 = A * A;
+            m1 = k * (1.0 - A) * A;
+            m2 = 1.0 - A * A;
             break;
-        }
-        case EqFilterType::LOW_PASS: {
-            b0 = (1.0 - cosw0) * 0.5;
-            b1 =  1.0 - cosw0;
-            b2 = (1.0 - cosw0) * 0.5;
-            a0 =  1.0 + alpha;
-            a1 = -2.0 * cosw0;
-            a2 =  1.0 - alpha;
+        case EqFilterType::LOW_PASS:
+            k  = 1.0 / q;
+            m0 = 0.0;
+            m1 = 0.0;
+            m2 = 1.0;
             break;
-        }
-        case EqFilterType::HIGH_PASS: {
-            b0 =  (1.0 + cosw0) * 0.5;
-            b1 = -(1.0 + cosw0);
-            b2 =  (1.0 + cosw0) * 0.5;
-            a0 =   1.0 + alpha;
-            a1 =  -2.0 * cosw0;
-            a2 =   1.0 - alpha;
+        case EqFilterType::HIGH_PASS:
+            k  = 1.0 / q;
+            m0 = 1.0;
+            m1 = -k;
+            m2 = -1.0;
             break;
-        }
     }
 
-    if (std::abs(a0) < 1e-18) return out;
-    const double inv_a0 = 1.0 / a0;
-    out.b0     = b0 * inv_a0;
-    out.b1     = b1 * inv_a0;
-    out.b2     = b2 * inv_a0;
-    out.a1     = a1 * inv_a0;
-    out.a2     = a2 * inv_a0;
+    const double denom = 1.0 + g * (g + k);
+    if (!std::isfinite(denom) || denom < 1e-18) return out;
+
+    const double a1 = 1.0 / denom;
+    const double a2 = g * a1;
+    const double a3 = g * a2;
+
+    if (!std::isfinite(a1) || !std::isfinite(a2) || !std::isfinite(a3)) return out;
+
+    out.a1     = a1;
+    out.a2     = a2;
+    out.a3     = a3;
+    out.m0     = m0;
+    out.m1     = m1;
+    out.m2     = m2;
     out.active = true;
     return out;
 }
 
-void ParametricEq64::recompute_all_coeffs() {
-    const double sr = static_cast<double>(sample_rate_);
+void ParametricEq64::publish_slot(uint32_t sample_rate_hz, double preamp_lin) noexcept {
+    const uint8_t cur  = active_slot_.load(std::memory_order_relaxed);
+    const uint8_t next = static_cast<uint8_t>(cur ^ 1u);
+    auto& slot = slots_[next];
+    slot.sample_rate = sample_rate_hz;
+    slot.preamp_lin  = preamp_lin;
+    slot.ramp_alpha  = compute_ramp_alpha(sample_rate_hz);
+    const double sr  = static_cast<double>(sample_rate_hz);
     for (size_t i = 0; i < kNumBands; ++i) {
-        coeffs_[i] = compute_rbj_coeffs(bands_[i], sr);
+        slot.coeffs[i] = compute_svf_coeffs(writer_bands_[i], sr);
     }
+    active_slot_.store(next, std::memory_order_release);
 }
 
 void ParametricEq64::process_to_s32(
@@ -193,31 +229,108 @@ void ParametricEq64::process_to_s32(
     int32_t* dst_s32,
     size_t frame_count,
     uint8_t channels,
-    uint8_t src_bytes_per_sample)
+    uint8_t src_bytes_per_sample) noexcept
 {
-    std::lock_guard<std::mutex> lock(config_mutex_);
+    enable_rt_ftz_daz();
 
+    const uint64_t rgen = reset_gen_.load(std::memory_order_acquire);
+    if (rgen != seen_reset_gen_) {
+        seen_reset_gen_ = rgen;
+        for (auto& band_states : states_) {
+            for (auto& st : band_states) {
+                st.ic1eq = 0.0;
+                st.ic2eq = 0.0;
+            }
+        }
+    }
+
+    const uint8_t slot_idx = active_slot_.load(std::memory_order_acquire);
+    const auto& slot       = slots_[slot_idx];
     const uint8_t ch_clamped = std::min<uint8_t>(channels, static_cast<uint8_t>(kMaxChannels));
-    const double preamp = preamp_lin_;
+    const double target_preamp = slot.preamp_lin;
+    const double alpha         = slot.ramp_alpha;
 
     for (size_t f = 0; f < frame_count; ++f) {
+        preamp_current_ += alpha * (target_preamp - preamp_current_);
+        if (std::abs(target_preamp - preamp_current_) < 1e-6) {
+            preamp_current_ = target_preamp;
+        }
+        const double preamp = preamp_current_;
+
         for (uint8_t ch = 0; ch < ch_clamped; ++ch) {
             const uint8_t* s = src_pcm_le + ((f * ch_clamped + ch) * src_bytes_per_sample);
             double x = read_sample_normalized(s, src_bytes_per_sample) * preamp;
 
             for (size_t b = 0; b < kNumBands; ++b) {
-                const auto& c = coeffs_[b];
+                const auto& c = slot.coeffs[b];
                 if (!c.active) continue;
 
                 auto& st = states_[b][ch];
-                // Transposed Direct Form II en 64-bit double (mínimo ruido de redondeo)
-                const double y = c.b0 * x + st.z1;
-                st.z1          = c.b1 * x - c.a1 * y + st.z2;
-                st.z2          = c.b2 * x - c.a2 * y;
-                x = y;
+                const double v3 = x - st.ic2eq;
+                const double v1 = c.a1 * st.ic1eq + c.a2 * v3;
+                const double v2 = st.ic2eq + c.a2 * st.ic1eq + c.a3 * v3;
+                st.ic1eq = sanitize_sample(2.0 * v1 - st.ic1eq);
+                st.ic2eq = sanitize_sample(2.0 * v2 - st.ic2eq);
+                x = c.m0 * x + c.m1 * v1 + c.m2 * v2;
             }
 
             dst_s32[f * ch_clamped + ch] = clamp_double_to_s32(x);
+        }
+    }
+}
+
+void ParametricEq64::process_float(
+    float* interleaved_pcm,
+    size_t frame_count,
+    uint8_t channels) noexcept
+{
+    if (!interleaved_pcm || frame_count == 0 || channels == 0) return;
+    if (!is_enabled()) return;
+
+    enable_rt_ftz_daz();
+
+    const uint64_t rgen = reset_gen_.load(std::memory_order_acquire);
+    if (rgen != seen_reset_gen_) {
+        seen_reset_gen_ = rgen;
+        for (auto& band_states : states_) {
+            for (auto& st : band_states) {
+                st.ic1eq = 0.0;
+                st.ic2eq = 0.0;
+            }
+        }
+    }
+
+    const uint8_t slot_idx   = active_slot_.load(std::memory_order_acquire);
+    const auto& slot         = slots_[slot_idx];
+    const uint8_t ch_clamped = std::min<uint8_t>(channels, static_cast<uint8_t>(kMaxChannels));
+    const double target_preamp = slot.preamp_lin;
+    const double alpha         = slot.ramp_alpha;
+
+    for (size_t f = 0; f < frame_count; ++f) {
+        preamp_current_ += alpha * (target_preamp - preamp_current_);
+        if (std::abs(target_preamp - preamp_current_) < 1e-6) {
+            preamp_current_ = target_preamp;
+        }
+        const double preamp = preamp_current_;
+
+        for (uint8_t ch = 0; ch < ch_clamped; ++ch) {
+            const size_t idx = f * channels + ch;
+            double x = static_cast<double>(interleaved_pcm[idx]) * preamp;
+
+            for (size_t b = 0; b < kNumBands; ++b) {
+                const auto& c = slot.coeffs[b];
+                if (!c.active) continue;
+
+                auto& st = states_[b][ch];
+                const double v3 = x - st.ic2eq;
+                const double v1 = c.a1 * st.ic1eq + c.a2 * v3;
+                const double v2 = st.ic2eq + c.a2 * st.ic1eq + c.a3 * v3;
+                st.ic1eq = sanitize_sample(2.0 * v1 - st.ic1eq);
+                st.ic2eq = sanitize_sample(2.0 * v2 - st.ic2eq);
+                x = c.m0 * x + c.m1 * v1 + c.m2 * v2;
+            }
+
+            interleaved_pcm[idx] = static_cast<float>(soft_limit_peak(x));
         }
     }
 }

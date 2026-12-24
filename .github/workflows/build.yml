@@ -159,7 +159,7 @@ jobs:
           echo "LD  [arm64] KAIROPlayer.exe"
           aarch64-w64-mingw32-g++ -mwindows -municode -o dist_arm64/KAIROPlayer.exe build_obj_arm64/*.o \
             -static -lole32 -loleaut32 -luuid -lmfplat -lmfreadwrite -lmfuuid -lpropsys \
-            -ladvapi32 -luser32 -lgdi32 -ldwmapi -lshell32 -lws2_32 -liphlpapi -lwinhttp
+            -ladvapi32 -luser32 -lgdi32 -ldwmapi -lshell32 -lws2_32 -liphlpapi -lwinhttp -lbcrypt
 
       - name: Verify Windows ARM64 binary & DLL imports
         run: |

@@ -385,26 +385,6 @@ fun NowPlayingScreen(
     val ctx = LocalContext.current
     val uiPrefs = remember(ctx) { ctx.getSharedPreferences("hifi_ui_prefs", android.content.Context.MODE_PRIVATE) }
     var waveformEnabled by remember { mutableStateOf(uiPrefs.getBoolean("np_waveform_enabled", true)) }
-    val micPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) controller.ensureWaveformVisualizer()
-    }
-    var askedMicOnce by remember { mutableStateOf(false) }
-    LaunchedEffect(waveformEnabled, isPlayingNow, uiState.isDacConnected, isRemote) {
-        if (waveformEnabled && isPlayingNow && !uiState.isDacConnected && !isRemote) {
-            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
-                ctx,
-                android.Manifest.permission.RECORD_AUDIO
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            if (granted) {
-                controller.ensureWaveformVisualizer()
-            } else if (!askedMicOnce) {
-                askedMicOnce = true
-                micPermLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-            }
-        }
-    }
     val localPosSec by controller.playbackPositionSec.collectAsState()
     val duration = if (isRemote) max((snap?.durationMs ?: 0L) / 1000.0, 0.0) else max(dsd.durationSeconds, 0.0)
     val rawPos = if (isRemote) (snap?.positionMs ?: 0L) / 1000.0 else localPosSec
@@ -587,17 +567,6 @@ fun NowPlayingScreen(
                         .clickable {
                             waveformEnabled = !waveformEnabled
                             uiPrefs.edit().putBoolean("np_waveform_enabled", waveformEnabled).apply()
-                            if (waveformEnabled && !uiState.isDacConnected && !isRemote) {
-                                val granted = androidx.core.content.ContextCompat.checkSelfPermission(
-                                    ctx,
-                                    android.Manifest.permission.RECORD_AUDIO
-                                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                                if (granted) {
-                                    controller.ensureWaveformVisualizer()
-                                } else {
-                                    micPermLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-                                }
-                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {

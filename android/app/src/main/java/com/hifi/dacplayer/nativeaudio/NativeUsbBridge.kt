@@ -634,4 +634,50 @@ object NativeUsbBridge {
     external fun nativeDsdPcmSelectSacdTrack(handle: Long, trackIndex: Int): Boolean
     external fun nativeDsdPcmClose(handle: Long)
     external fun nativeGetWaveform(outBuffer: FloatArray)
+
+    // ── EQ Paramétrico 64-bit ZDF SVF para ruta Sistema / Bluetooth ─────────
+    private external fun nativeSysEqSetSampleRate(sampleRate: Int)
+    private external fun nativeSysEqReset()
+    private external fun nativeSysEqConfigure(
+        enabled: Boolean,
+        preampDb: Double,
+        bandTypes: IntArray,
+        bandFreqs: DoubleArray,
+        bandGains: DoubleArray,
+        bandQs: DoubleArray,
+        bandEnabled: BooleanArray
+    )
+    private external fun nativeSysEqProcessFloat(
+        pcmBuffer: FloatArray,
+        frameCount: Int,
+        channels: Int
+    )
+
+    fun sysEqSetSampleRate(sampleRate: Int) {
+        if (!libraryLoaded || sampleRate <= 0) return
+        nativeSysEqSetSampleRate(sampleRate)
+    }
+
+    fun sysEqReset() {
+        if (!libraryLoaded) return
+        nativeSysEqReset()
+    }
+
+    fun sysEqConfigure(
+        enabled: Boolean,
+        preampDb: Double,
+        bandTypes: IntArray,
+        bandFreqs: DoubleArray,
+        bandGains: DoubleArray,
+        bandQs: DoubleArray,
+        bandEnabled: BooleanArray
+    ) {
+        if (!libraryLoaded) return
+        nativeSysEqConfigure(enabled, preampDb, bandTypes, bandFreqs, bandGains, bandQs, bandEnabled)
+    }
+
+    fun sysEqProcessFloat(pcmBuffer: FloatArray, frameCount: Int, channels: Int) {
+        if (!libraryLoaded || frameCount <= 0 || channels <= 0) return
+        nativeSysEqProcessFloat(pcmBuffer, frameCount, channels)
+    }
 }
