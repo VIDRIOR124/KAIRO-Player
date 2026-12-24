@@ -3665,6 +3665,9 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
     } else if (method == "POST" && path == "/api/window/maximize") {
         if (hooks_.on_toggle_maximize) hooks_.on_toggle_maximize();
         send_json(s, {{"ok", true}});
+    } else if (method == "POST" && path == "/api/window/fullscreen") {
+        if (hooks_.on_toggle_fullscreen) hooks_.on_toggle_fullscreen();
+        send_json(s, {{"ok", true}});
     } else if (method == "POST" && path == "/api/window/close") {
         if (hooks_.on_close) hooks_.on_close();
         send_json(s, {{"ok", true}});

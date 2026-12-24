@@ -64,6 +64,7 @@ const state = {
   waveFetching: false,
   npSeeking: false,
   compactMode: false,
+  fullscreenMode: false,
   dynamicAccent: localStorage.getItem('hifi_dyn_accent') !== '0',
   lyricsStyle: localStorage.getItem('hifi_lyrics_style') || 'dynamic',
   showObi: localStorage.getItem('hifi_show_obi') === '1',
@@ -247,8 +248,29 @@ async function toggleCompactMode(force) {
 }
 window.toggleCompactMode = toggleCompactMode;
 
+function applyFullscreenUi(active) {
+  state.fullscreenMode = !!active;
+  document.body.classList.toggle('fullscreen-mode', state.fullscreenMode);
+  const enterIcon = $('icon-fs-enter');
+  const exitIcon = $('icon-fs-exit');
+  const btn = $('btn-fullscreen');
+  if (enterIcon) enterIcon.classList.toggle('hidden', state.fullscreenMode);
+  if (exitIcon) exitIcon.classList.toggle('hidden', !state.fullscreenMode);
+  if (btn) btn.title = state.fullscreenMode ? 'Salir de pantalla completa (F11 / Esc)' : 'Pantalla completa (F11)';
+}
+window.onFullscreenChanged = applyFullscreenUi;
+
+async function toggleFullscreen() {
+  try {
+    await api('/api/window/fullscreen', 'POST');
+  } catch (_) { }
+}
+window.toggleFullscreen = toggleFullscreen;
+
 function bindChromeAndControls() {
   $('btn-compact').onclick = () => toggleCompactMode();
+  const fsBtn = $('btn-fullscreen');
+  if (fsBtn) fsBtn.onclick = () => toggleFullscreen();
   $('tb-status-pill').onclick = () => openSignalPathModal();
   $('np-quality-capsule').onclick = () => openSignalPathModal();
   $('btn-min').onclick = () => api('/api/window/minimize', 'POST');
@@ -328,6 +350,9 @@ function bindChromeAndControls() {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'm') {
       e.preventDefault();
       toggleCompactMode();
+    } else if (e.key === 'F11') {
+      e.preventDefault();
+      toggleFullscreen();
     }
   });
 
@@ -547,7 +572,13 @@ function bindChromeAndControls() {
     if (e.code === 'Space') { e.preventDefault(); api('/api/toggle', 'POST'); }
     else if (e.code === 'ArrowRight') { const eff = getEffectivePlayback(); if (eff) api('/api/seek', 'POST', { seconds: eff.positionMs / 1000 + 5 }); }
     else if (e.code === 'ArrowLeft') { const eff = getEffectivePlayback(); if (eff) api('/api/seek', 'POST', { seconds: Math.max(0, eff.positionMs / 1000 - 5) }); }
-    else if (e.key === 'Escape') { closeNowPlaying(); $('modal-backdrop').classList.add('hidden'); }
+    else if (e.key === 'Escape') {
+      const modalHidden = $('modal-backdrop').classList.contains('hidden');
+      const npClosed = $('now-playing-overlay').classList.contains('np-closed');
+      if (!modalHidden) { $('modal-backdrop').classList.add('hidden'); }
+      else if (!npClosed) { closeNowPlaying(); }
+      else if (state.fullscreenMode) { toggleFullscreen(); }
+    }
   });
 }
 

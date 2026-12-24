@@ -25,6 +25,7 @@ namespace hifi::native {
 struct WindowHooks {
     std::function<void()> on_minimize;
     std::function<void()> on_toggle_maximize;
+    std::function<void()> on_toggle_fullscreen;
     std::function<void()> on_close;
     std::function<void()> on_start_drag;
     std::function<void(bool)> on_set_compact;

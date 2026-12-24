@@ -44,6 +44,7 @@ constexpr UINT WM_APP_SET_COMPACT = WM_APP + 7;
 constexpr UINT WM_APP_SET_HOTKEYS = WM_APP + 8;
 constexpr UINT WM_APP_SMTC_UPDATE = WM_APP + 9;
 constexpr UINT WM_APP_TRAY = WM_APP + 10;
+constexpr UINT WM_APP_FULLSCREEN = WM_APP + 11;
 
 constexpr UINT_PTR kTrayTimerId = 1001;
 constexpr ULONG_PTR kCopyDataOpen = 0x48494649; // "HIFI"
@@ -71,6 +72,93 @@ bool g_tray_added = false;
 bool g_compact_mode = false;
 RECT g_saved_normal_rect{};
 bool g_saved_was_maximized = false;
+bool g_fullscreen_mode = false;
+RECT g_saved_fs_rect{};
+bool g_saved_fs_maximized = false;
+
+void update_webview_bounds(HWND hwnd) {
+  if (!g_wv_controller)
+    return;
+  RECT rc{};
+  GetClientRect(hwnd, &rc);
+  if (!IsZoomed(hwnd) && !g_fullscreen_mode) {
+    // Seamless 4px border matching #0d0e11 so Windows delivers WM_NCHITTEST to
+    // g_hwnd on all 4 edges/corners instead of WebView2 swallowing mouse hits.
+    constexpr int kResizeGrip = 4;
+    if (rc.right - rc.left > kResizeGrip * 2) {
+      rc.left += kResizeGrip;
+      rc.right -= kResizeGrip;
+    }
+    if (rc.bottom - rc.top > kResizeGrip * 2) {
+      rc.top += kResizeGrip;
+      rc.bottom -= kResizeGrip;
+    }
+  }
+  g_wv_controller->put_Bounds(rc);
+}
+
+void set_fullscreen_mode(HWND hwnd, bool enable) {
+  if (enable == g_fullscreen_mode)
+    return;
+  if (enable) {
+    if (g_compact_mode) {
+      g_compact_mode = false;
+    }
+    g_saved_fs_maximized = (IsZoomed(hwnd) != FALSE);
+    if (g_saved_fs_maximized) {
+      WINDOWPLACEMENT wp{};
+      wp.length = sizeof(wp);
+      if (GetWindowPlacement(hwnd, &wp))
+        g_saved_fs_rect = wp.rcNormalPosition;
+    } else {
+      GetWindowRect(hwnd, &g_saved_fs_rect);
+    }
+
+    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(mon, &mi))
+      return;
+
+    g_fullscreen_mode = true;
+    SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+    SetWindowPos(hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
+                 mi.rcMonitor.right - mi.rcMonitor.left,
+                 mi.rcMonitor.bottom - mi.rcMonitor.top,
+                 SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+  } else {
+    g_fullscreen_mode = false;
+    SetWindowLongPtrW(hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+    BOOL dark = TRUE;
+    DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark,
+                          sizeof(dark));
+    DWORD corner = 2 /*DWMWCP_ROUND*/;
+    DwmSetWindowAttribute(hwnd, 33 /*DWMWA_WINDOW_CORNER_PREFERENCE*/, &corner,
+                          sizeof(corner));
+    MARGINS margins{0, 0, 1, 0};
+    DwmExtendFrameIntoClientArea(hwnd, &margins);
+
+    const int nw = (g_saved_fs_rect.right > g_saved_fs_rect.left)
+                       ? (g_saved_fs_rect.right - g_saved_fs_rect.left)
+                       : 1340;
+    const int nh = (g_saved_fs_rect.bottom > g_saved_fs_rect.top)
+                       ? (g_saved_fs_rect.bottom - g_saved_fs_rect.top)
+                       : 820;
+    SetWindowPos(hwnd, HWND_NOTOPMOST, g_saved_fs_rect.left,
+                 g_saved_fs_rect.top, nw, nh,
+                 SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    if (g_saved_fs_maximized)
+      ShowWindow(hwnd, SW_MAXIMIZE);
+  }
+  update_webview_bounds(hwnd);
+  if (g_webview) {
+    g_webview->ExecuteScript(
+        g_fullscreen_mode
+            ? L"if(window.onFullscreenChanged)window.onFullscreenChanged(true);"
+            : L"if(window.onFullscreenChanged)window.onFullscreenChanged(false);",
+        nullptr);
+  }
+}
 
 hifi::win32::SmtcController g_smtc;
 std::mutex g_smtc_mtx;
@@ -335,9 +423,7 @@ public:
         settings->put_IsZoomControlEnabled(FALSE);
         settings->Release();
       }
-      RECT rc{};
-      GetClientRect(hwnd_, &rc);
-      g_wv_controller->put_Bounds(rc);
+      update_webview_bounds(hwnd_);
       g_wv_controller->put_IsVisible(TRUE);
       g_webview->Navigate(L"http://127.0.0.1:47821/");
     }
@@ -428,6 +514,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     // al maximizar (nunca se mete detrás de la taskbar) y conserva bordes
     // nativos.
     if (wp == TRUE) {
+      if (g_fullscreen_mode)
+        return 0;
       auto *params = reinterpret_cast<NCCALCSIZE_PARAMS *>(lp);
       if (IsZoomed(hwnd)) {
         const int frameX = GetSystemMetrics(SM_CXSIZEFRAME) +
@@ -447,12 +535,12 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
     RECT rc{};
     GetWindowRect(hwnd, &rc);
-    const int border = 6;
+    const int border = 8;
     bool left = pt.x < rc.left + border;
     bool right = pt.x >= rc.right - border;
     bool top = pt.y < rc.top + border;
     bool bottom = pt.y >= rc.bottom - border;
-    if (!IsZoomed(hwnd)) {
+    if (!IsZoomed(hwnd) && !g_fullscreen_mode) {
       if (top && left)
         return HTTOPLEFT;
       if (top && right)
@@ -479,18 +567,14 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       mmi->ptMinTrackSize.x = 340;
       mmi->ptMinTrackSize.y = 148;
     } else {
-      mmi->ptMinTrackSize.x = 960;
-      mmi->ptMinTrackSize.y = 600;
+      mmi->ptMinTrackSize.x = 720;
+      mmi->ptMinTrackSize.y = 480;
     }
     return 0;
   }
 
   case WM_SIZE:
-    if (g_wv_controller) {
-      RECT rc{};
-      GetClientRect(hwnd, &rc);
-      g_wv_controller->put_Bounds(rc);
-    }
+    update_webview_bounds(hwnd);
     return 0;
 
   case WM_HOTKEY:
@@ -566,7 +650,13 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     ShowWindow(hwnd, SW_MINIMIZE);
     return 0;
   case WM_APP_MAXIMIZE:
-    ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+    if (g_fullscreen_mode)
+      set_fullscreen_mode(hwnd, false);
+    else
+      ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+    return 0;
+  case WM_APP_FULLSCREEN:
+    set_fullscreen_mode(hwnd, (wp == 0) ? !g_fullscreen_mode : (lp != 0));
     return 0;
   case WM_APP_CLOSE:
     PostMessageW(hwnd, WM_CLOSE, 0, 0);
@@ -589,6 +679,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   }
   case WM_APP_SET_COMPACT: {
     bool enable = (wp != 0);
+    if (enable && g_fullscreen_mode)
+      set_fullscreen_mode(hwnd, false);
     if (enable && !g_compact_mode) {
       g_saved_was_maximized = (IsZoomed(hwnd) != FALSE);
       if (g_saved_was_maximized)
@@ -617,6 +709,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       if (g_saved_was_maximized)
         ShowWindow(hwnd, SW_MAXIMIZE);
     }
+    update_webview_bounds(hwnd);
     return 0;
   }
   case WM_APP_SET_HOTKEYS:
@@ -782,7 +875,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
   wc.hIcon = app_icon;
   wc.hIconSm = app_icon;
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-  wc.hbrBackground = CreateSolidBrush(RGB(22, 22, 24));
+  wc.hbrBackground = CreateSolidBrush(RGB(13, 14, 17));
   wc.lpszClassName = L"HiFiDACPlayerNativeWnd";
   RegisterClassExW(&wc);
 
@@ -815,6 +908,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
   hooks.on_minimize = []() { PostMessageW(g_hwnd, WM_APP_MINIMIZE, 0, 0); };
   hooks.on_toggle_maximize = []() {
     PostMessageW(g_hwnd, WM_APP_MAXIMIZE, 0, 0);
+  };
+  hooks.on_toggle_fullscreen = []() {
+    PostMessageW(g_hwnd, WM_APP_FULLSCREEN, 0, 0);
   };
   hooks.on_close = []() { PostMessageW(g_hwnd, WM_APP_CLOSE, 0, 0); };
   hooks.on_start_drag = []() { PostMessageW(g_hwnd, WM_APP_DRAG, 0, 0); };

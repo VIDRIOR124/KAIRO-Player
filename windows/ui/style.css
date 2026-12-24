@@ -3553,6 +3553,41 @@ body.lyrics-basic .lyric-line.active .lw {
   }
 }
 
+/* ═══ Modo Pantalla Completa (F11 / botón de título) ═══ */
+body.fullscreen-mode #app-shell {
+  height: 100vh !important;
+}
+
+body.fullscreen-mode #now-playing-overlay {
+  inset: 0 !important;
+}
+
+body.fullscreen-mode #titlebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 600;
+  opacity: 0;
+  transform: translateY(-28px);
+  transition: opacity 0.2s ease, transform 0.22s ease;
+}
+
+body.fullscreen-mode #titlebar:hover,
+body.fullscreen-mode #titlebar:focus-within {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+body.fullscreen-mode #titlebar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -10px;
+  height: 10px;
+}
+
 /* ═══ Parametric EQ 64-bit Studio (Tactile Neo-Hardware) ═══ */
 .peq-canvas-wrap {
   position: relative;
