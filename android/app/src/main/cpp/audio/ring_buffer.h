@@ -24,7 +24,11 @@ namespace hifi::audio {
 
 class LockFreeRingBuffer {
 public:
+#if defined(__aarch64__)
+    static constexpr size_t kCacheLineSize = 128;
+#else
     static constexpr size_t kCacheLineSize = 64;
+#endif
 
     static_assert(std::atomic<uint64_t>::is_always_lock_free,
                   "64-bit atomics must be lock-free on target architecture");

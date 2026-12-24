@@ -116,7 +116,7 @@ jobs:
           for src in "${C_SRCS[@]}"; do
             name=$(basename "$src" .c)
             echo "CC  [arm64] $name.c"
-            aarch64-w64-mingw32-gcc -std=c11 -O2 -DNO_SSE2=1 "${INCS[@]}" -c "$src" -o "build_obj_arm64/${name}.o"
+            aarch64-w64-mingw32-gcc -std=c11 -O3 -flto -fno-math-errno -fno-trapping-math -DNO_SSE2=1 "${INCS[@]}" -c "$src" -o "build_obj_arm64/${name}.o"
           done
 
           CPP_SRCS=(
@@ -143,7 +143,7 @@ jobs:
             src="{}"
             name=$(basename "$src" .cpp)
             echo "CXX [arm64] $name.cpp"
-            aarch64-w64-mingw32-g++ -std=c++20 -O2 -D_FILE_OFFSET_BITS=64 -DNO_SSE2=1 -DUNICODE -D_UNICODE \
+            aarch64-w64-mingw32-g++ -std=c++20 -O3 -flto -fno-math-errno -fno-trapping-math -D_FILE_OFFSET_BITS=64 -DNO_SSE2=1 -DUNICODE -D_UNICODE \
               -include windows/include_compat/win_posix_compat.h \
               -Iwindows/src -Iwindows/third_party -Iwindows/third_party/webview2/build/native/include \
               -Iwindows/include_compat -Iandroid/app/src/main/cpp -Iandroid/app/src/main/cpp/audio \
@@ -157,7 +157,7 @@ jobs:
           aarch64-w64-mingw32-windres -I windows/res windows/res/app_icon.rc -O coff -o build_obj_arm64/app_icon.o
 
           echo "LD  [arm64] KAIROPlayer.exe"
-          aarch64-w64-mingw32-g++ -mwindows -municode -o dist_arm64/KAIROPlayer.exe build_obj_arm64/*.o \
+          aarch64-w64-mingw32-g++ -O3 -flto -mwindows -municode -o dist_arm64/KAIROPlayer.exe build_obj_arm64/*.o \
             -static -lole32 -loleaut32 -luuid -lmfplat -lmfreadwrite -lmfuuid -lpropsys \
             -ladvapi32 -luser32 -lgdi32 -ldwmapi -lshell32 -lws2_32 -liphlpapi -lwinhttp -lbcrypt
 

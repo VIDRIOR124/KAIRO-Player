@@ -723,6 +723,95 @@ Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeSysEqProcessFloat(
     env->ReleaseFloatArrayElements(pcm_buffer, data, 0);
 }
 
+JNIEXPORT jint JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeSysEqProcessDirect(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jobject in_buf,
+    jint in_offset,
+    jint in_size_bytes,
+    jint pcm_encoding,
+    jobject out_float_buf,
+    jint channels,
+    jfloatArray out_wave64)
+{
+    if (!in_buf || !out_float_buf || in_offset < 0 || in_size_bytes <= 0 ||
+        channels <= 0 || channels > 8)
+    {
+        return 0;
+    }
+
+    auto* in_ptr  = static_cast<uint8_t*>(env->GetDirectBufferAddress(in_buf));
+    auto* out_ptr = static_cast<float*>(env->GetDirectBufferAddress(out_float_buf));
+    const jlong in_cap  = env->GetDirectBufferCapacity(in_buf);
+    const jlong out_cap = env->GetDirectBufferCapacity(out_float_buf);
+    if (!in_ptr || !out_ptr || in_cap < 0 || out_cap < 0) return 0;
+    if (static_cast<jlong>(in_offset) + static_cast<jlong>(in_size_bytes) > in_cap) return 0;
+
+    // Android AudioFormat encoding constants: 4=FLOAT, 21=24BIT_PACKED, 22=32BIT, 2=16BIT
+    jlong bytes_per_sample = 2;
+    if (pcm_encoding == 4 || pcm_encoding == 22) {
+        bytes_per_sample = 4;
+    } else if (pcm_encoding == 21) {
+        bytes_per_sample = 3;
+    }
+
+    const jlong frame_bytes = static_cast<jlong>(channels) * bytes_per_sample;
+    const jlong out_frame_bytes = static_cast<jlong>(channels) * static_cast<jlong>(sizeof(float));
+    const jlong in_frames = static_cast<jlong>(in_size_bytes) / frame_bytes;
+    const jlong max_out_frames = out_cap / out_frame_bytes;
+    const size_t frames = static_cast<size_t>(std::max<jlong>(0, std::min(in_frames, max_out_frames)));
+    if (frames == 0) return 0;
+
+    const size_t total_samples = frames * static_cast<size_t>(channels);
+    const uint8_t* src = in_ptr + in_offset;
+
+    if (pcm_encoding == 4) {
+        std::memcpy(out_ptr, src, total_samples * sizeof(float));
+    } else if (pcm_encoding == 21) {
+        constexpr float kInv24 = 1.0f / 8388608.0f;
+        for (size_t i = 0; i < total_samples; ++i) {
+            const uint8_t* s = src + i * 3;
+            const int32_t sample =
+                (static_cast<int32_t>(static_cast<int8_t>(s[2])) << 16) |
+                (static_cast<int32_t>(s[1]) << 8) |
+                static_cast<int32_t>(s[0]);
+            out_ptr[i] = static_cast<float>(sample) * kInv24;
+        }
+    } else if (pcm_encoding == 22) {
+        constexpr float kInv32 = 1.0f / 2147483648.0f;
+        for (size_t i = 0; i < total_samples; ++i) {
+            int32_t v = 0;
+            std::memcpy(&v, src + i * 4, sizeof(v));
+            out_ptr[i] = static_cast<float>(v) * kInv32;
+        }
+    } else {
+        constexpr float kInv16 = 1.0f / 32768.0f;
+        for (size_t i = 0; i < total_samples; ++i) {
+            int16_t v = 0;
+            std::memcpy(&v, src + i * 2, sizeof(v));
+            out_ptr[i] = static_cast<float>(v) * kInv16;
+        }
+    }
+
+    g_system_eq.process_float(out_ptr, frames, static_cast<uint8_t>(channels));
+
+    if (out_wave64 != nullptr && env->GetArrayLength(out_wave64) >= 64) {
+        float bins[64]{};
+        for (size_t b = 0; b < 64; ++b) {
+            const size_t f = std::min((b * frames) / 64, frames - 1);
+            const size_t base = f * static_cast<size_t>(channels);
+            const float s = (channels >= 2)
+                ? (out_ptr[base] + out_ptr[base + 1]) * 0.5f
+                : out_ptr[base];
+            bins[b] = std::clamp(s, -1.0f, 1.0f);
+        }
+        env->SetFloatArrayRegion(out_wave64, 0, 64, bins);
+    }
+
+    return static_cast<jint>(frames);
+}
+
 /**
  * Controla el volumen y mute directamente en el chip del DAC (UAC1/UAC2 Feature Unit)
  * sin tocar los bits de audio (funciona también con DSD64/DSD128 Nativo).

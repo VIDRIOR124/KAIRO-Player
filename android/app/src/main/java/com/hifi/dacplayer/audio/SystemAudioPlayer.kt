@@ -405,6 +405,14 @@ class SystemAudioPlayer(private val context: Context) {
         return getStatusLocked()
     }
 
+    private fun estimateFloatOutBytes(inBytes: Int, pcmEncoding: Int): Int {
+        return when (pcmEncoding) {
+            AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_32BIT -> inBytes
+            AudioFormat.ENCODING_PCM_24BIT_PACKED -> ((inBytes + 2) / 3) * 4
+            else -> inBytes * 2
+        }
+    }
+
     private fun runRawPcmLoop(
         extractor: MediaExtractor,
         track: AudioTrack,
@@ -412,6 +420,7 @@ class SystemAudioPlayer(private val context: Context) {
         pcmEncoding: Int
     ) {
         val byteBuf = java.nio.ByteBuffer.allocateDirect(32768).order(ByteOrder.LITTLE_ENDIAN)
+        var outDirectBuf = java.nio.ByteBuffer.allocateDirect(65536).order(ByteOrder.LITTLE_ENDIAN)
         var floatBuf = FloatArray(8192)
         while (pcmRunning.get()) {
             if (isPausedState) {
@@ -434,17 +443,34 @@ class SystemAudioPlayer(private val context: Context) {
             if (n > 0) {
                 val timeUs = extractor.sampleTime
                 if (timeUs >= 0L) pcmPositionSeconds = timeUs / 1_000_000.0
-                byteBuf.limit(n)
-                val samples = pcmBytesToFloat(byteBuf, pcmEncoding) { needed ->
-                    if (floatBuf.size < needed) floatBuf = FloatArray(needed)
-                    floatBuf
-                }
-                if (samples > 0) {
-                    val frames = samples / channels
-                    NativeUsbBridge.sysEqProcessFloat(floatBuf, frames, channels)
-                    updateInternalWaveform(floatBuf, frames, channels)
-                    val written = track.write(floatBuf, 0, frames * channels, AudioTrack.WRITE_BLOCKING)
-                    if (written < 0) break
+                if (byteBuf.isDirect && NativeUsbBridge.isAvailable) {
+                    val neededOut = estimateFloatOutBytes(n, pcmEncoding)
+                    if (outDirectBuf.capacity() < neededOut) {
+                        outDirectBuf = java.nio.ByteBuffer.allocateDirect(neededOut).order(ByteOrder.LITTLE_ENDIAN)
+                    }
+                    val frames = NativeUsbBridge.sysEqProcessDirect(
+                        byteBuf, 0, n, pcmEncoding, outDirectBuf, channels, liveWaveform
+                    )
+                    if (frames > 0) {
+                        val outBytes = frames * channels * 4
+                        outDirectBuf.position(0)
+                        outDirectBuf.limit(outBytes)
+                        val written = track.write(outDirectBuf, outBytes, AudioTrack.WRITE_BLOCKING)
+                        if (written < 0) break
+                    }
+                } else {
+                    byteBuf.limit(n)
+                    val samples = pcmBytesToFloat(byteBuf, pcmEncoding) { needed ->
+                        if (floatBuf.size < needed) floatBuf = FloatArray(needed)
+                        floatBuf
+                    }
+                    if (samples > 0) {
+                        val frames = samples / channels
+                        NativeUsbBridge.sysEqProcessFloat(floatBuf, frames, channels)
+                        updateInternalWaveform(floatBuf, frames, channels)
+                        val written = track.write(floatBuf, 0, frames * channels, AudioTrack.WRITE_BLOCKING)
+                        if (written < 0) break
+                    }
                 }
             }
             extractor.advance()
@@ -463,6 +489,7 @@ class SystemAudioPlayer(private val context: Context) {
         var sawOutputEos = false
         var outChannels = initialChannels
         var outEncoding = initialEncoding
+        var outDirectBuf = java.nio.ByteBuffer.allocateDirect(65536).order(ByteOrder.LITTLE_ENDIAN)
         var floatBuf = FloatArray(16384)
 
         while (pcmRunning.get() && !sawOutputEos) {
@@ -519,23 +546,39 @@ class SystemAudioPlayer(private val context: Context) {
                 }
                 outIdx >= 0 -> {
                     val outBuf = codec.getOutputBuffer(outIdx)
-                    if (outBuf != null && info.size > 0) {
-                        outBuf.position(info.offset)
-                        outBuf.limit(info.offset + info.size)
-                        outBuf.order(ByteOrder.LITTLE_ENDIAN)
-                        val samples = pcmBytesToFloat(outBuf, outEncoding) { needed ->
-                            if (floatBuf.size < needed) floatBuf = FloatArray(needed)
-                            floatBuf
-                        }
-                        if (samples > 0 && outChannels > 0) {
-                            val frames = samples / outChannels
-                            NativeUsbBridge.sysEqProcessFloat(floatBuf, frames, outChannels)
-                            updateInternalWaveform(floatBuf, frames, outChannels)
-                            val written = track.write(floatBuf, 0, frames * outChannels, AudioTrack.WRITE_BLOCKING)
-                            if (written < 0) {
-                                codec.releaseOutputBuffer(outIdx, false)
-                                break
+                    if (outBuf != null && info.size > 0 && outChannels > 0) {
+                        val written = if (outBuf.isDirect && NativeUsbBridge.isAvailable) {
+                            val neededOut = estimateFloatOutBytes(info.size, outEncoding)
+                            if (outDirectBuf.capacity() < neededOut) {
+                                outDirectBuf = java.nio.ByteBuffer.allocateDirect(neededOut).order(ByteOrder.LITTLE_ENDIAN)
                             }
+                            val frames = NativeUsbBridge.sysEqProcessDirect(
+                                outBuf, info.offset, info.size, outEncoding, outDirectBuf, outChannels, liveWaveform
+                            )
+                            if (frames > 0) {
+                                val outBytes = frames * outChannels * 4
+                                outDirectBuf.position(0)
+                                outDirectBuf.limit(outBytes)
+                                track.write(outDirectBuf, outBytes, AudioTrack.WRITE_BLOCKING)
+                            } else 0
+                        } else {
+                            outBuf.position(info.offset)
+                            outBuf.limit(info.offset + info.size)
+                            outBuf.order(ByteOrder.LITTLE_ENDIAN)
+                            val samples = pcmBytesToFloat(outBuf, outEncoding) { needed ->
+                                if (floatBuf.size < needed) floatBuf = FloatArray(needed)
+                                floatBuf
+                            }
+                            if (samples > 0) {
+                                val frames = samples / outChannels
+                                NativeUsbBridge.sysEqProcessFloat(floatBuf, frames, outChannels)
+                                updateInternalWaveform(floatBuf, frames, outChannels)
+                                track.write(floatBuf, 0, frames * outChannels, AudioTrack.WRITE_BLOCKING)
+                            } else 0
+                        }
+                        if (written < 0) {
+                            codec.releaseOutputBuffer(outIdx, false)
+                            break
                         }
                         if (info.presentationTimeUs >= 0L) {
                             pcmPositionSeconds = info.presentationTimeUs / 1_000_000.0

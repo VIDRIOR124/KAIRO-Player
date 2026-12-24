@@ -16,32 +16,47 @@ namespace hifi::audio {
 
 namespace {
 
-constexpr double kPi            = 3.1415926535897932384626433832795;
-constexpr double kTruePeakCeil  = 0.99426007; // -0.05 dBFS
-constexpr double kDenormalFloor = 1e-30;
+constexpr double kPi           = 3.1415926535897932384626433832795;
+constexpr double kTruePeakCeil = 0.99426007; // -0.05 dBFS
 
-inline void enable_rt_ftz_daz() noexcept {
+struct ScopedFtzDaz {
 #if defined(__x86_64__) || defined(_M_X64) || defined(__SSE__)
-    const unsigned int csr = _mm_getcsr();
-    if ((csr & 0x8040u) != 0x8040u) {
-        _mm_setcsr(csr | 0x8040u); // FTZ (bit 15) + DAZ (bit 6)
+    unsigned int saved_csr;
+    bool changed = false;
+    ScopedFtzDaz() noexcept : saved_csr(_mm_getcsr()) {
+        if ((saved_csr & 0x8040u) != 0x8040u) {
+            _mm_setcsr(saved_csr | 0x8040u); // FTZ (bit 15) + DAZ (bit 6)
+            changed = true;
+        }
+    }
+    ~ScopedFtzDaz() noexcept {
+        if (changed) {
+            _mm_setcsr(saved_csr);
+        }
     }
 #elif defined(__aarch64__)
-    uint64_t fpcr = 0;
-    __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
-    constexpr uint64_t kFzBit = (1ULL << 24);
-    if ((fpcr & kFzBit) == 0) {
-        fpcr |= kFzBit;
-        __asm__ __volatile__("msr fpcr, %0" : : "r"(fpcr));
+    uint64_t saved_fpcr = 0;
+    bool changed = false;
+    ScopedFtzDaz() noexcept {
+        __asm__ __volatile__("mrs %0, fpcr" : "=r"(saved_fpcr));
+        constexpr uint64_t kFzBit = (1ULL << 24);
+        if ((saved_fpcr & kFzBit) == 0) {
+            __asm__ __volatile__("msr fpcr, %0" : : "r"(saved_fpcr | kFzBit));
+            changed = true;
+        }
     }
+    ~ScopedFtzDaz() noexcept {
+        if (changed) {
+            __asm__ __volatile__("msr fpcr, %0" : : "r"(saved_fpcr));
+        }
+    }
+#else
+    ScopedFtzDaz() noexcept = default;
+    ~ScopedFtzDaz() noexcept = default;
 #endif
-}
-
-inline double sanitize_sample(double x) noexcept {
-    if (!std::isfinite(x)) return 0.0;
-    if (std::abs(x) < kDenormalFloor) return 0.0;
-    return x;
-}
+    ScopedFtzDaz(const ScopedFtzDaz&) = delete;
+    ScopedFtzDaz& operator=(const ScopedFtzDaz&) = delete;
+};
 
 inline double soft_limit_peak(double x) noexcept {
     if (!std::isfinite(x)) return 0.0;
@@ -211,17 +226,33 @@ ParametricEq64::SvfCoeffs ParametricEq64::compute_svf_coeffs(
 }
 
 void ParametricEq64::publish_slot(uint32_t sample_rate_hz, double preamp_lin) noexcept {
-    const uint8_t cur  = active_slot_.load(std::memory_order_relaxed);
-    const uint8_t next = static_cast<uint8_t>(cur ^ 1u);
-    auto& slot = slots_[next];
-    slot.sample_rate = sample_rate_hz;
-    slot.preamp_lin  = preamp_lin;
-    slot.ramp_alpha  = compute_ramp_alpha(sample_rate_hz);
-    const double sr  = static_cast<double>(sample_rate_hz);
+    auto& slot = slots_[writer_slot_];
+    slot.sample_rate  = sample_rate_hz;
+    slot.preamp_lin   = preamp_lin;
+    slot.ramp_alpha   = compute_ramp_alpha(sample_rate_hz);
+    slot.active_count = 0;
+    const double sr   = static_cast<double>(sample_rate_hz);
     for (size_t i = 0; i < kNumBands; ++i) {
-        slot.coeffs[i] = compute_svf_coeffs(writer_bands_[i], sr);
+        const SvfCoeffs c = compute_svf_coeffs(writer_bands_[i], sr);
+        if (c.active) {
+            slot.active_band_idx[slot.active_count] = static_cast<uint8_t>(i);
+            slot.active_coeffs[slot.active_count]   = c;
+            ++slot.active_count;
+        }
     }
-    active_slot_.store(next, std::memory_order_release);
+    const uint8_t prev = exchange_slot_.exchange(
+        static_cast<uint8_t>(writer_slot_ | kTripleDirtyBit),
+        std::memory_order_acq_rel);
+    writer_slot_ = static_cast<uint8_t>(prev & kTripleSlotMask);
+}
+
+const ParametricEq64::ConfigSlot& ParametricEq64::acquire_slot() noexcept {
+    const uint8_t cur = exchange_slot_.load(std::memory_order_acquire);
+    if ((cur & kTripleDirtyBit) != 0) {
+        const uint8_t swapped = exchange_slot_.exchange(reader_slot_, std::memory_order_acq_rel);
+        reader_slot_ = static_cast<uint8_t>(swapped & kTripleSlotMask);
+    }
+    return slots_[reader_slot_];
 }
 
 void ParametricEq64::process_to_s32(
@@ -231,7 +262,7 @@ void ParametricEq64::process_to_s32(
     uint8_t channels,
     uint8_t src_bytes_per_sample) noexcept
 {
-    enable_rt_ftz_daz();
+    ScopedFtzDaz ftz_guard;
 
     const uint64_t rgen = reset_gen_.load(std::memory_order_acquire);
     if (rgen != seen_reset_gen_) {
@@ -244,16 +275,18 @@ void ParametricEq64::process_to_s32(
         }
     }
 
-    const uint8_t slot_idx = active_slot_.load(std::memory_order_acquire);
-    const auto& slot       = slots_[slot_idx];
+    const auto& slot         = acquire_slot();
     const uint8_t ch_clamped = std::min<uint8_t>(channels, static_cast<uint8_t>(kMaxChannels));
     const double target_preamp = slot.preamp_lin;
     const double alpha         = slot.ramp_alpha;
+    const size_t active_count  = slot.active_count;
 
     for (size_t f = 0; f < frame_count; ++f) {
-        preamp_current_ += alpha * (target_preamp - preamp_current_);
-        if (std::abs(target_preamp - preamp_current_) < 1e-6) {
-            preamp_current_ = target_preamp;
+        if (preamp_current_ != target_preamp) {
+            preamp_current_ += alpha * (target_preamp - preamp_current_);
+            if (std::abs(target_preamp - preamp_current_) < 1e-6) {
+                preamp_current_ = target_preamp;
+            }
         }
         const double preamp = preamp_current_;
 
@@ -261,20 +294,29 @@ void ParametricEq64::process_to_s32(
             const uint8_t* s = src_pcm_le + ((f * ch_clamped + ch) * src_bytes_per_sample);
             double x = read_sample_normalized(s, src_bytes_per_sample) * preamp;
 
-            for (size_t b = 0; b < kNumBands; ++b) {
-                const auto& c = slot.coeffs[b];
-                if (!c.active) continue;
-
-                auto& st = states_[b][ch];
+            for (size_t i = 0; i < active_count; ++i) {
+                const auto& c = slot.active_coeffs[i];
+                auto& st = states_[slot.active_band_idx[i]][ch];
                 const double v3 = x - st.ic2eq;
                 const double v1 = c.a1 * st.ic1eq + c.a2 * v3;
                 const double v2 = st.ic2eq + c.a2 * st.ic1eq + c.a3 * v3;
-                st.ic1eq = sanitize_sample(2.0 * v1 - st.ic1eq);
-                st.ic2eq = sanitize_sample(2.0 * v2 - st.ic2eq);
+                st.ic1eq = 2.0 * v1 - st.ic1eq;
+                st.ic2eq = 2.0 * v2 - st.ic2eq;
                 x = c.m0 * x + c.m1 * v1 + c.m2 * v2;
             }
 
             dst_s32[f * ch_clamped + ch] = clamp_double_to_s32(x);
+        }
+    }
+
+    for (size_t i = 0; i < active_count; ++i) {
+        const size_t b = slot.active_band_idx[i];
+        for (uint8_t ch = 0; ch < ch_clamped; ++ch) {
+            auto& st = states_[b][ch];
+            if (!std::isfinite(st.ic1eq) || !std::isfinite(st.ic2eq)) {
+                st.ic1eq = 0.0;
+                st.ic2eq = 0.0;
+            }
         }
     }
 }
@@ -287,7 +329,7 @@ void ParametricEq64::process_float(
     if (!interleaved_pcm || frame_count == 0 || channels == 0) return;
     if (!is_enabled()) return;
 
-    enable_rt_ftz_daz();
+    ScopedFtzDaz ftz_guard;
 
     const uint64_t rgen = reset_gen_.load(std::memory_order_acquire);
     if (rgen != seen_reset_gen_) {
@@ -300,16 +342,18 @@ void ParametricEq64::process_float(
         }
     }
 
-    const uint8_t slot_idx   = active_slot_.load(std::memory_order_acquire);
-    const auto& slot         = slots_[slot_idx];
+    const auto& slot         = acquire_slot();
     const uint8_t ch_clamped = std::min<uint8_t>(channels, static_cast<uint8_t>(kMaxChannels));
     const double target_preamp = slot.preamp_lin;
     const double alpha         = slot.ramp_alpha;
+    const size_t active_count  = slot.active_count;
 
     for (size_t f = 0; f < frame_count; ++f) {
-        preamp_current_ += alpha * (target_preamp - preamp_current_);
-        if (std::abs(target_preamp - preamp_current_) < 1e-6) {
-            preamp_current_ = target_preamp;
+        if (preamp_current_ != target_preamp) {
+            preamp_current_ += alpha * (target_preamp - preamp_current_);
+            if (std::abs(target_preamp - preamp_current_) < 1e-6) {
+                preamp_current_ = target_preamp;
+            }
         }
         const double preamp = preamp_current_;
 
@@ -317,20 +361,29 @@ void ParametricEq64::process_float(
             const size_t idx = f * channels + ch;
             double x = static_cast<double>(interleaved_pcm[idx]) * preamp;
 
-            for (size_t b = 0; b < kNumBands; ++b) {
-                const auto& c = slot.coeffs[b];
-                if (!c.active) continue;
-
-                auto& st = states_[b][ch];
+            for (size_t i = 0; i < active_count; ++i) {
+                const auto& c = slot.active_coeffs[i];
+                auto& st = states_[slot.active_band_idx[i]][ch];
                 const double v3 = x - st.ic2eq;
                 const double v1 = c.a1 * st.ic1eq + c.a2 * v3;
                 const double v2 = st.ic2eq + c.a2 * st.ic1eq + c.a3 * v3;
-                st.ic1eq = sanitize_sample(2.0 * v1 - st.ic1eq);
-                st.ic2eq = sanitize_sample(2.0 * v2 - st.ic2eq);
+                st.ic1eq = 2.0 * v1 - st.ic1eq;
+                st.ic2eq = 2.0 * v2 - st.ic2eq;
                 x = c.m0 * x + c.m1 * v1 + c.m2 * v2;
             }
 
             interleaved_pcm[idx] = static_cast<float>(soft_limit_peak(x));
+        }
+    }
+
+    for (size_t i = 0; i < active_count; ++i) {
+        const size_t b = slot.active_band_idx[i];
+        for (uint8_t ch = 0; ch < ch_clamped; ++ch) {
+            auto& st = states_[b][ch];
+            if (!std::isfinite(st.ic1eq) || !std::isfinite(st.ic2eq)) {
+                st.ic1eq = 0.0;
+                st.ic2eq = 0.0;
+            }
         }
     }
 }

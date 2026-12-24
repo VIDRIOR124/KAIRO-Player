@@ -652,6 +652,15 @@ object NativeUsbBridge {
         frameCount: Int,
         channels: Int
     )
+    private external fun nativeSysEqProcessDirect(
+        inBuffer: java.nio.ByteBuffer,
+        inOffset: Int,
+        inSizeBytes: Int,
+        pcmEncoding: Int,
+        outFloatBuffer: java.nio.ByteBuffer,
+        channels: Int,
+        outWave64: FloatArray?
+    ): Int
 
     fun sysEqSetSampleRate(sampleRate: Int) {
         if (!libraryLoaded || sampleRate <= 0) return
@@ -679,5 +688,22 @@ object NativeUsbBridge {
     fun sysEqProcessFloat(pcmBuffer: FloatArray, frameCount: Int, channels: Int) {
         if (!libraryLoaded || frameCount <= 0 || channels <= 0) return
         nativeSysEqProcessFloat(pcmBuffer, frameCount, channels)
+    }
+
+    fun sysEqProcessDirect(
+        inBuffer: java.nio.ByteBuffer,
+        inOffset: Int,
+        inSizeBytes: Int,
+        pcmEncoding: Int,
+        outFloatBuffer: java.nio.ByteBuffer,
+        channels: Int,
+        outWave64: FloatArray?
+    ): Int {
+        if (!libraryLoaded || !inBuffer.isDirect || !outFloatBuffer.isDirect || inSizeBytes <= 0 || channels <= 0) {
+            return 0
+        }
+        return nativeSysEqProcessDirect(
+            inBuffer, inOffset, inSizeBytes, pcmEncoding, outFloatBuffer, channels, outWave64
+        )
     }
 }

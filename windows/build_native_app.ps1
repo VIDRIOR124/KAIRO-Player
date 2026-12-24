@@ -63,13 +63,15 @@ $cSources = @(
     "$androidCpp\third_party\dstdec\unpack_dst.c"
 )
 
+$sseFlags = if ($Arch -eq "x64") { @() } else { @("-DNO_SSE2=1") }
+
 $objs = @()
 foreach ($src in $cSources) {
     $name = [IO.Path]::GetFileNameWithoutExtension($src)
     $obj = Join-Path $objDir "$name.o"
     if (-not (Test-Path $obj) -or (Get-Item $src).LastWriteTime -gt (Get-Item $obj).LastWriteTime) {
         Write-Host "CC  [$Arch] $name.c"
-        & $gcc -std=c11 -O2 -DNO_SSE2=1 $incFlags -c $src -o $obj
+        & $gcc -std=c11 -O3 -flto -fno-math-errno -fno-trapping-math $sseFlags $incFlags -c $src -o $obj
         if ($LASTEXITCODE -ne 0) { throw "Failed compiling $src" }
     }
     $objs += $obj
@@ -105,7 +107,7 @@ foreach ($src in $cppSources) {
     $needBuild = (-not (Test-Path $obj)) -or ($srcTime -gt (Get-Item $obj).LastWriteTime) -or ($newestHeader -and $newestHeader -gt (Get-Item $obj).LastWriteTime)
     if ($needBuild) {
         Write-Host "CXX [$Arch] $name.cpp"
-        & $gppExe -std=c++20 -O2 -D_FILE_OFFSET_BITS=64 -DNO_SSE2=1 -DUNICODE -D_UNICODE `
+        & $gppExe -std=c++20 -O3 -flto -fno-math-errno -fno-trapping-math -D_FILE_OFFSET_BITS=64 $sseFlags -DUNICODE -D_UNICODE `
             -include $compatHeader $incFlags -Wno-unused-parameter -Wno-missing-field-initializers `
             -c $src -o $obj
         if ($LASTEXITCODE -ne 0) { throw "Failed compiling $src" }
@@ -125,7 +127,7 @@ if ((Test-Path $rcFile) -and $windres -and (Test-Path $windres)) {
 # 3. Enlazar ejecutable nativo Windows GUI (-mwindows, autocontenido sin MinGW DLLs)
 $outExe = Join-Path $distDir "KAIROPlayer.exe"
 Write-Host "LD  [$Arch] KAIROPlayer.exe"
-& $gppExe -mwindows -municode -o $outExe $objs `
+& $gppExe -O3 -flto -mwindows -municode -o $outExe $objs `
     -static -static-libgcc -static-libstdc++ `
     -lole32 -loleaut32 -luuid -lmfplat -lmfreadwrite -lmfuuid -lpropsys `
     -ladvapi32 -luser32 -lgdi32 -ldwmapi -lshell32 -lws2_32 -liphlpapi -lwinhttp -lbcrypt

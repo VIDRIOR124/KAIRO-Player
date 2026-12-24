@@ -27,8 +27,14 @@ set(DSTDEC_SOURCES
     "${AND_CPP}/third_party/dstdec/unpack_dst.c"
 )
 
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|i[3-6]86)$")
+    set(KAIRO_OPT_FLAGS -O3 -flto -fno-math-errno -fno-trapping-math)
+else()
+    set(KAIRO_OPT_FLAGS -O3 -flto -fno-math-errno -fno-trapping-math -DNO_SSE2=1)
+endif()
+
 set_source_files_properties(${DSTDEC_SOURCES} PROPERTIES
-    COMPILE_OPTIONS "-O2;-DNO_SSE2=1"
+    COMPILE_OPTIONS "${KAIRO_OPT_FLAGS}"
 )
 
 add_executable(KAIROPlayer
@@ -61,13 +67,20 @@ target_include_directories(KAIROPlayer PRIVATE
 )
 
 target_compile_options(KAIROPlayer PRIVATE
-    $<$<COMPILE_LANGUAGE:CXX>:-O2>
+    $<$<COMPILE_LANGUAGE:CXX>:-O3>
+    $<$<COMPILE_LANGUAGE:CXX>:-flto>
+    $<$<COMPILE_LANGUAGE:CXX>:-fno-math-errno>
+    $<$<COMPILE_LANGUAGE:CXX>:-fno-trapping-math>
     $<$<COMPILE_LANGUAGE:CXX>:-D_FILE_OFFSET_BITS=64>
-    $<$<COMPILE_LANGUAGE:CXX>:-DNO_SSE2=1>
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-unused-parameter>
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-missing-field-initializers>
     $<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${WIN_ROOT}/include_compat/win_posix_compat.h>
 )
+if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|i[3-6]86)$")
+    target_compile_options(KAIROPlayer PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-DNO_SSE2=1>)
+endif()
+
+target_link_options(KAIROPlayer PRIVATE -O3 -flto)
 
 target_link_libraries(KAIROPlayer PRIVATE
     PkgConfig::GTK3

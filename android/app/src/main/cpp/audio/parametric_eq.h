@@ -7,8 +7,8 @@
 // topología Cytomic Trapezoidal ZDF SVF (Linear SVF):
 //  - 10 bandas paramétricas independientes (Peak, LowShelf, HighShelf,
 //    LowPass, HighPass).
-//  - Lock-free double-buffered config (cero mutex en el hilo RT).
-//  - FTZ/DAZ + guarda anti-NaN/Inf/denormal + rampa de preamp (~15 ms).
+//  - Lock-free triple-buffered config (cero mutex / cero bloqueo RT).
+//  - Scoped RAII FTZ/DAZ + guarda anti-NaN/Inf al final del bloque + rampa (~15 ms).
 //  - Limitador true-peak suave a -0.05 dBFS sin wrap-around.
 //  - Bypass total (zero-overhead) cuando está desactivado o en DSD/DoP.
 // ═══════════════════════════════════════════════════════════════════════
@@ -99,7 +99,9 @@ private:
         uint32_t sample_rate = 48000;
         double   preamp_lin  = 1.0;
         double   ramp_alpha  = 0.00138;
-        std::array<SvfCoeffs, kNumBands> coeffs{};
+        size_t   active_count = 0;
+        std::array<uint8_t, kNumBands>   active_band_idx{};
+        std::array<SvfCoeffs, kNumBands> active_coeffs{};
     };
 
     struct SvfState {
@@ -115,21 +117,27 @@ private:
     static double compute_ramp_alpha(uint32_t sample_rate_hz) noexcept;
 
     void publish_slot(uint32_t sample_rate_hz, double preamp_lin) noexcept;
+    const ConfigSlot& acquire_slot() noexcept;
+
+    static constexpr uint8_t kTripleDirtyBit = 0x80u;
+    static constexpr uint8_t kTripleSlotMask = 0x03u;
 
     std::atomic<bool>     enabled_{false};
-    std::atomic<uint8_t>  active_slot_{0};
+    std::atomic<uint8_t>  exchange_slot_{2};
     std::atomic<uint64_t> reset_gen_{0};
 
     // Estado del hilo escritor (UI / JNI)
+    uint8_t  writer_slot_        = 0;
     uint32_t writer_sample_rate_ = 48000;
     double   writer_preamp_db_   = 0.0;
     double   writer_preamp_lin_  = 1.0;
     std::array<EqBandConfig, kNumBands> writer_bands_{};
 
-    // Doble buffer de coeficientes (sin mutex en el hilo de audio)
-    std::array<ConfigSlot, 2> slots_{};
+    // Triple buffer lock-free de coeficientes (sin mutex / wait-free SPSC)
+    std::array<ConfigSlot, 3> slots_{};
 
     // Estado exclusivo del hilo de audio RT
+    uint8_t  reader_slot_    = 1;
     uint64_t seen_reset_gen_ = 0;
     double   preamp_current_ = 1.0;
     std::array<std::array<SvfState, kMaxChannels>, kNumBands> states_{};
