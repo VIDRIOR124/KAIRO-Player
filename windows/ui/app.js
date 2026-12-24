@@ -3,6 +3,13 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 const $ = (id) => document.getElementById(id);
+
+// Registrar variables de animación como NO heredables para evitar invalidar subárboles en Blink
+if (typeof CSS !== 'undefined' && typeof CSS.registerProperty === 'function') {
+  ['--wp', '--wy', '--ws', '--d-op', '--d-sc', '--d-ty', '--d-gl', '--b-scale'].forEach((name) => {
+    try { CSS.registerProperty({ name, syntax: '*', inherits: false }); } catch (_) {}
+  });
+}
 const api = async (url, method = 'GET', body = null) => {
   const opts = { method, headers: {} };
   if (body !== null) {
@@ -68,7 +75,12 @@ const state = {
   dynamicAccent: localStorage.getItem('hifi_dyn_accent') !== '0',
   lyricsStyle: localStorage.getItem('hifi_lyrics_style') || 'dynamic',
   showObi: localStorage.getItem('hifi_show_obi') === '1',
-  lastDynAccent: ''
+  lastDynAccent: '',
+  dynC1: '160, 80, 140',
+  dynC2: '80, 120, 200',
+  waveSettled: false,
+  lyricCache: new WeakMap(),
+  lyricRO: null
 };
 
 function applyVisualPrefs() {
@@ -156,12 +168,43 @@ function extractCoverPalette(imgEl) {
       ? boost(best2.r, best2.g, best2.b, 0.85)
       : boost(best1.r * 0.6, best1.g * 0.55, best1.b * 0.85, 0.9);
 
+    state.dynC1 = c1;
+    state.dynC2 = c2;
     document.documentElement.style.setProperty('--dyn-c1', c1);
     document.documentElement.style.setProperty('--dyn-c2', c2);
 
     const [ar, ag, ab] = c1.split(',').map((v) => Number(v.trim()));
     if (!Number.isNaN(ar)) applyDynamicAccent(rgbToVibrantAccent(ar, ag, ab));
   } catch (_) { }
+}
+
+// Pre-difumina la portada una sola vez en un canvas 128×128 (en vez de blur(78px) 3200×1800 en GPU)
+let _backdropCanvas = null;
+function buildBlurredBackdropUrl(imgEl, cacheKey) {
+  if (cacheKey && state.cachedBackdropKey === cacheKey && state.cachedBackdropUrl) {
+    return state.cachedBackdropUrl;
+  }
+  try {
+    if (!_backdropCanvas) {
+      _backdropCanvas = document.createElement('canvas');
+      _backdropCanvas.width = 128;
+      _backdropCanvas.height = 128;
+    }
+    const ctx = _backdropCanvas.getContext('2d');
+    if (!ctx) return '';
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.save();
+    ctx.filter = 'blur(5px) saturate(1.15)';
+    // Margen exterior para evitar bordes oscuros por el kernel Gaussiano
+    ctx.drawImage(imgEl, -16, -16, 160, 160);
+    ctx.restore();
+    const url = _backdropCanvas.toDataURL('image/jpeg', 0.82);
+    state.cachedBackdropKey = cacheKey || '';
+    state.cachedBackdropUrl = url;
+    return url;
+  } catch (_) {
+    return '';
+  }
 }
 
 const EQ_PRESETS = {
@@ -621,10 +664,11 @@ function updateWaveformLifecycle() {
 
   if (cvs) {
     cvs.classList.remove('hidden');
-    if (cvs.width !== 320 || cvs.height !== 160) {
-      cvs.width = 320;
-      cvs.height = 160;
+    if (cvs.width !== 96 || cvs.height !== 40) {
+      cvs.width = 96;
+      cvs.height = 40;
     }
+    state.waveSettled = false;
   }
 
   if (!state.wavePollTimer) {
@@ -635,6 +679,7 @@ function updateWaveformLifecycle() {
         const w = await api('/api/waveform');
         if (w && w.active && Array.isArray(w.samples)) {
           for (let i = 0; i < 64; i++) state.waveTarget[i] = w.samples[i] || 0;
+          state.waveSettled = false;
         } else {
           state.waveTarget.fill(0);
         }
@@ -649,23 +694,36 @@ function updateWaveformLifecycle() {
     let lastDraw = 0;
     const drawWave = (ts) => {
       state.waveRaf = requestAnimationFrame(drawWave);
-      if (ts - lastDraw < 32) return; // ~30 FPS suave y ligero en GPU
+      if (ts - lastDraw < 38) return; // ~26 FPS suave (escalado bilineal GPU desde 96×40)
       lastDraw = ts;
       const canvas = $('np-waveform-canvas');
       if (!canvas || canvas.classList.contains('hidden')) return;
       const ctx = canvas.getContext('2d');
       const W = canvas.width, H = canvas.height, mid = H * 0.54;
-      ctx.clearRect(0, 0, W, H);
 
-      const cs = getComputedStyle(document.documentElement);
-      const c1 = (cs.getPropertyValue('--dyn-c1') || '160, 80, 140').trim();
-      const c2 = (cs.getPropertyValue('--dyn-c2') || '80, 120, 200').trim();
-      const t = ts * 0.0014;
-
+      let maxEnergy = 0;
       for (let i = 0; i < 64; i++) {
         state.waveSmooth[i] += (state.waveTarget[i] - state.waveSmooth[i]) * 0.28;
+        const a = Math.abs(state.waveSmooth[i]);
+        if (a > maxEnergy) maxEnergy = a;
       }
 
+      const playing = !!(state.status?.controllingRemote ? state.status?.remoteSnapshot?.isPlaying : state.status?.isPlaying);
+      if (!playing && maxEnergy < 0.002) {
+        if (!state.waveSettled) {
+          ctx.clearRect(0, 0, W, H);
+          state.waveSettled = true;
+        }
+        return;
+      }
+      state.waveSettled = false;
+
+      ctx.clearRect(0, 0, W, H);
+      const c1 = state.dynC1 || '160, 80, 140';
+      const c2 = state.dynC2 || '80, 120, 200';
+      const t = ts * 0.0014;
+
+      // Fórmula original exacta de 2 cintas difuminadas sobre buffer 96×40 (3,840 px)
       const drawRibbon = (ampScale, phase, alphaFill, alphaStroke, blurPx, yOffset) => {
         ctx.save();
         ctx.filter = `blur(${blurPx}px)`;
@@ -708,13 +766,13 @@ function updateWaveformLifecycle() {
           else ctx.lineTo(x, y);
         }
         ctx.strokeStyle = `rgba(${c1}, ${alphaStroke})`;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 0.7;
         ctx.stroke();
         ctx.restore();
       };
 
-      drawRibbon(0.42, 0.0, 0.34, 0.22, 10, 0);
-      drawRibbon(0.28, 1.4, 0.26, 0.35, 4, 2);
+      drawRibbon(0.42, 0.0, 0.34, 0.22, 2.6, 0);
+      drawRibbon(0.28, 1.4, 0.26, 0.35, 1.1, 0.6);
     };
     state.waveRaf = requestAnimationFrame(drawWave);
   }
@@ -1035,14 +1093,34 @@ function attachManualScrollGuard(box) {
 }
 
 function getVisibleLyricsBoxes() {
-  const boxes = [];
-  if (state.rightOpen && state.rightMode === 'lyrics') boxes.push($('lyrics-container'));
-  if (!$('now-playing-overlay').classList.contains('np-closed') && state.npMode === 'lyrics') boxes.push($('np-lyrics'));
-  return boxes.filter(Boolean);
+  const overlay = $('now-playing-overlay');
+  if (overlay && !overlay.classList.contains('np-closed')) {
+    return (state.npMode === 'lyrics' && $('np-lyrics')) ? [$('np-lyrics')] : [];
+  }
+  return (state.rightOpen && state.rightMode === 'lyrics' && $('lyrics-container'))
+    ? [$('lyrics-container')]
+    : [];
+}
+
+function refreshLyricsBoxMetrics(box) {
+  const entry = state.lyricCache.get(box);
+  if (!entry) return;
+  entry.clientHeight = box.clientHeight || 0;
+  entry.tops = entry.nodes.map((n) => n.offsetTop);
+}
+
+function ensureLyricsResizeObserver() {
+  if (state.lyricRO || typeof ResizeObserver === 'undefined') return;
+  state.lyricRO = new ResizeObserver((entries) => {
+    for (const en of entries) {
+      refreshLyricsBoxMetrics(en.target);
+    }
+  });
 }
 
 function ensureLyricsRaf() {
   if (state.lyricsRaf) return;
+  let lastTick = 0;
   const tick = (now) => {
     const timeline = state.currentLyricTimeline || [];
     const synced = !!state.currentLyricsSynced;
@@ -1051,6 +1129,13 @@ function ensureLyricsRaf() {
       state.lyricsRaf = 0;
       return;
     }
+
+    // ~60 FPS fluido para el barrido palabra a palabra y el arco de rebote
+    if (now - lastTick < 15.5) {
+      state.lyricsRaf = requestAnimationFrame(tick);
+      return;
+    }
+    lastTick = now;
 
     const clk = state.lyricClock || { posMs: 0, stamp: now, playing: false };
     const offMs = state.lyricOffsetMs || 0;
@@ -1066,8 +1151,11 @@ function ensureLyricsRaf() {
       const prevActive = state.lastActiveLyricIdx;
       state.lastActiveLyricIdx = active;
       boxes.forEach((box) => {
-        const nodes = box.querySelectorAll('[data-idx]');
-        nodes.forEach((n, idx) => {
+        const entry = state.lyricCache.get(box);
+        if (!entry) return;
+        const nodes = entry.nodes;
+        for (let idx = 0; idx < nodes.length; idx++) {
+          const n = nodes[idx];
           n.classList.remove('active', 'near', 'far', 'past');
           const diff = idx - active;
           const absD = Math.abs(diff);
@@ -1084,37 +1172,49 @@ function ensureLyricsRaf() {
             n.classList.add('far');
             n.style.setProperty('--stagger', `${Math.min(7, absD) * 38}ms`);
           }
-          // Limpiar estilos inline de líneas que ya no son activas
+          // Limpiar estilos inline de la línea saliente (usando nodos cacheados)
           if (idx === prevActive && idx !== active) {
-            n.querySelectorAll('.lw').forEach((w) => {
-              w.style.removeProperty('--wp');
-              w.style.removeProperty('--wy');
-              w.style.removeProperty('--ws');
-              w.style.removeProperty('--wg');
-            });
+            const ws = entry.words[idx];
+            if (ws) {
+              for (let wi = 0; wi < ws.length; wi++) {
+                const w = ws[wi];
+                w._qWr = -1;
+                w.classList.remove('singing', 'sung');
+                w.style.removeProperty('--wr');
+                w.style.removeProperty('--wy');
+                w.style.removeProperty('--ws');
+              }
+            }
           }
-        });
-      });
-    }
-
-    // Scroll suave 60fps estilo Apple Music (ubica la línea activa al ~34% superior)
-    if (active >= 0 && now > (state.lyricsUserScrollUntil || 0)) {
-      boxes.forEach((box) => {
-        const curNode = box.querySelector(`[data-idx="${active}"]`);
-        if (!curNode) return;
-        const targetTop = Math.max(0, curNode.offsetTop - box.clientHeight * 0.34);
-        const delta = targetTop - box.scrollTop;
-        if (Math.abs(delta) > 0.6) {
-          box.scrollTop += delta * (Math.abs(delta) > 260 ? 0.22 : 0.12);
         }
       });
     }
 
-    // Animación 60fps: barrido de gradiente palabra por palabra o 3 puntos pulsantes
+    // Scroll suave nativo del compositor (una sola llamada al cambiar de verso)
+    if (lineChanged && active >= 0 && now > (state.lyricsUserScrollUntil || 0)) {
+      boxes.forEach((box) => {
+        const entry = state.lyricCache.get(box);
+        if (!entry || active >= entry.tops.length) return;
+        if (entry.clientHeight <= 0) refreshLyricsBoxMetrics(box);
+        if (entry.clientHeight <= 0) return;
+        const targetTop = Math.max(0, entry.tops[active] - entry.clientHeight * 0.34);
+        box.scrollTo({ top: targetTop, behavior: 'smooth' });
+      });
+    }
+
+    // Si está en pausa y no cambió de línea, omitir mutaciones de estilo por palabra
+    if (!clk.playing && !lineChanged) {
+      state.lyricsRaf = requestAnimationFrame(tick);
+      return;
+    }
+
+    // Animación 60fps sobre nodos cacheados (cero querySelectorAll)
     if (active >= 0) {
       const item = timeline[active];
       boxes.forEach((box) => {
-        const curNode = box.querySelector(`[data-idx="${active}"]`);
+        const entry = state.lyricCache.get(box);
+        if (!entry) return;
+        const curNode = entry.nodes[active];
         if (!curNode) return;
 
         if (item.isBreak) {
@@ -1122,41 +1222,52 @@ function ensureLyricsRaf() {
           const prog = Math.max(0, Math.min(1, (livePos - item.t) / span));
           const breathe = 1.03 + 0.032 * Math.sin(now * 0.0042);
           curNode.style.setProperty('--b-scale', breathe.toFixed(3));
-          const dots = curNode.querySelectorAll('.dot');
-          dots.forEach((dot, di) => {
-            const segStart = di / 3;
-            const segEnd = (di + 1) / 3;
-            const localP = Math.max(0, Math.min(1, (prog - segStart) / (segEnd - segStart)));
-            const op = 0.24 + 0.76 * localP;
-            const bounce = localP > 0 && localP < 1 ? Math.sin(localP * Math.PI) : 0;
-            const sc = 0.78 + 0.30 * localP + 0.22 * bounce;
-            const ty = -3.2 * bounce;
-            const gl = (12 * localP + 6 * bounce).toFixed(1);
-            dot.style.setProperty('--d-op', op.toFixed(3));
-            dot.style.setProperty('--d-sc', sc.toFixed(3));
-            dot.style.setProperty('--d-ty', `${ty.toFixed(1)}px`);
-            dot.style.setProperty('--d-gl', `${gl}px`);
-          });
+          const dots = entry.dots[active];
+          if (dots) {
+            for (let di = 0; di < dots.length; di++) {
+              const segStart = di / 3;
+              const segEnd = (di + 1) / 3;
+              const localP = Math.max(0, Math.min(1, (prog - segStart) / (segEnd - segStart)));
+              const op = 0.24 + 0.76 * localP;
+              const bounce = localP > 0 && localP < 1 ? Math.sin(localP * Math.PI) : 0;
+              const sc = 0.78 + 0.30 * localP + 0.22 * bounce;
+              const ty = -3.2 * bounce;
+              const gl = (12 * localP + 6 * bounce).toFixed(1);
+              const dot = dots[di];
+              dot.style.setProperty('--d-op', op.toFixed(3));
+              dot.style.setProperty('--d-sc', sc.toFixed(3));
+              dot.style.setProperty('--d-ty', `${ty.toFixed(1)}px`);
+              dot.style.setProperty('--d-gl', `${gl}px`);
+            }
+          }
         } else if (item.words && item.words.length) {
-          const wordEls = curNode.querySelectorAll('.lw');
+          const wordEls = entry.words[active];
+          if (!wordEls) return;
           for (let wi = 0; wi < wordEls.length && wi < item.words.length; wi++) {
             const seg = item.words[wi];
             const el = wordEls[wi];
             const wp = Math.max(0, Math.min(1, (livePos - seg.t0) / Math.max(60, seg.t1 - seg.t0)));
-            el.style.setProperty('--wp', `${(wp * 100).toFixed(1)}%`);
-            if (wp > 0 && wp < 1) {
-              const arc = Math.sin(wp * Math.PI);
-              el.style.setProperty('--wy', `${(-3.0 * arc - 0.6 * wp).toFixed(2)}px`);
-              el.style.setProperty('--ws', (1 + 0.042 * arc).toFixed(3));
-              el.style.setProperty('--wg', `${(12 * arc + 4 * wp).toFixed(1)}px`);
-            } else if (wp >= 1) {
+            const qWr = 100 - Math.round(wp * 100);
+            if (el._qWr === qWr) continue;
+            el._qWr = qWr;
+            if (wp >= 1) {
+              el.classList.remove('singing');
+              el.classList.add('sung');
+              el.style.setProperty('--wr', '0%');
               el.style.setProperty('--wy', '-0.6px');
               el.style.setProperty('--ws', '1');
-              el.style.setProperty('--wg', '4px');
+            } else if (wp > 0) {
+              const arc = Math.sin(wp * Math.PI);
+              el.classList.remove('sung');
+              el.classList.add('singing');
+              el.style.setProperty('--wr', `${qWr}%`);
+              el.style.setProperty('--wy', `${(-3.0 * arc - 0.6 * wp).toFixed(2)}px`);
+              el.style.setProperty('--ws', (1 + 0.042 * arc).toFixed(3));
             } else {
+              el.classList.remove('singing', 'sung');
+              el.style.setProperty('--wr', '100%');
               el.style.setProperty('--wy', '0px');
               el.style.setProperty('--ws', '1');
-              el.style.setProperty('--wg', '0px');
             }
           }
         }
@@ -1218,11 +1329,12 @@ function syncLyricsPanel(eff) {
           return `<div class="lyric-break" data-idx="${i}" data-t="${l.t}"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>`;
         }
         const wordsHtml = l.words && l.words.length
-          ? l.words.map((w, wi) => `<span class="lw" data-wi="${wi}">${esc(w.text)}</span>`).join('')
+          ? l.words.map((w, wi) => `<span class="lw" data-wi="${wi}" data-t="${esc(w.text)}">${esc(w.text)}</span>`).join('')
           : esc(l.text);
         return `<div class="lyric-line" data-idx="${i}" data-t="${l.t}">${wordsHtml}</div>`;
       }).join('');
-      container.querySelectorAll('.lyric-line, .lyric-break').forEach((el) => {
+      const nodes = Array.from(container.querySelectorAll('.lyric-line, .lyric-break'));
+      nodes.forEach((el) => {
         el.onclick = () => {
           if (synced) {
             state.lyricsUserScrollUntil = 0;
@@ -1230,6 +1342,15 @@ function syncLyricsPanel(eff) {
           }
         };
       });
+      state.lyricCache.set(container, {
+        nodes,
+        words: nodes.map((n) => Array.from(n.querySelectorAll('.lw'))),
+        dots: nodes.map((n) => Array.from(n.querySelectorAll('.dot'))),
+        tops: nodes.map((n) => n.offsetTop),
+        clientHeight: container.clientHeight || 0
+      });
+      ensureLyricsResizeObserver();
+      if (state.lyricRO) state.lyricRO.observe(container);
     };
 
     renderInto($('lyrics-container'));
@@ -1495,7 +1616,8 @@ function syncNowPlayingOverlay() {
       npImg.onload = () => {
         npImg.classList.remove('hidden');
         if (npFb) npFb.classList.add('hidden');
-        $('np-backdrop').style.backgroundImage = `url("${src}")`;
+        const blurred = buildBlurredBackdropUrl(npImg, src);
+        $('np-backdrop').style.backgroundImage = blurred ? `url("${blurred}")` : `url("${src}")`;
       };
       npImg.onerror = () => {
         npImg.classList.add('hidden');
