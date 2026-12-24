@@ -103,7 +103,7 @@ class AppBackend {
 public:
     static constexpr int kDiscoveryPort = 47820;
     static constexpr int kHttpPort      = 47821;
-    static constexpr const char* kAppVersion = "0.2.0-alpha";
+    static constexpr const char* kAppVersion = "0.2.1-alpha";
     static constexpr const char* kGithubRepo = "VIDRIOR124/KAIRO-Player";
 
     AppBackend(std::string ui_dir, WindowHooks hooks);
