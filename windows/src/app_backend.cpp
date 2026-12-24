@@ -22,6 +22,7 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -380,15 +381,13 @@ bool AppBackend::start() {
     listen_sock_ = static_cast<uintptr_t>(ls);
 
     running_.store(true, std::memory_order_release);
-    if (net_ok) {
-        http_workers_.reserve(kHttpWorkerCount);
-        for (size_t i = 0; i < kHttpWorkerCount; ++i) {
-            http_workers_.emplace_back(&AppBackend::http_worker_loop, this);
-        }
-        http_thread_    = std::thread(&AppBackend::http_server_loop, this);
-        udp_rx_thread_  = std::thread(&AppBackend::udp_listener_loop, this);
-        udp_tx_thread_  = std::thread(&AppBackend::udp_broadcaster_loop, this);
+    http_workers_.reserve(kHttpWorkerCount);
+    for (size_t i = 0; i < kHttpWorkerCount; ++i) {
+        http_workers_.emplace_back(&AppBackend::http_worker_loop, this);
     }
+    http_thread_    = std::thread(&AppBackend::http_server_loop, this);
+    udp_rx_thread_  = std::thread(&AppBackend::udp_listener_loop, this);
+    udp_tx_thread_  = std::thread(&AppBackend::udp_broadcaster_loop, this);
     monitor_thread_ = std::thread(&AppBackend::monitor_loop, this);
 
     // Escaneo incremental en segundo plano si la biblioteca está vacía o para detectar archivos nuevos

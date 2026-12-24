@@ -153,7 +153,7 @@ jobs:
             echo "CXX [arm64] $name.cpp"
             aarch64-w64-mingw32-g++ -std=c++20 -O3 -flto -fno-math-errno -fno-trapping-math -D_FILE_OFFSET_BITS=64 -DNO_SSE2=1 -DUNICODE -D_UNICODE \
               -include windows/include_compat/win_posix_compat.h \
-              -Iwindows/src -Iwindows/third_party -Iwindows/third_party/webview2/build/native/include \
+              -Iwindows/src -Iwindows/third_party -Iwindows/third_party/sqlite3 -Iwindows/third_party/webview2/build/native/include \
               -Iwindows/include_compat -Iandroid/app/src/main/cpp -Iandroid/app/src/main/cpp/audio \
               -Iandroid/app/src/main/cpp/dsd -Iandroid/app/src/main/cpp/third_party \
               -Iandroid/app/src/main/cpp/third_party/dstdec \
