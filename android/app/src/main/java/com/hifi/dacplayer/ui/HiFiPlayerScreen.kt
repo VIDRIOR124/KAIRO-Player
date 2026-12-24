@@ -1143,6 +1143,49 @@ private fun SongRowItem(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val swipeState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.StartToEnd) {
+                onAddToQueue()
+            }
+            false
+        }
+    )
+
+    SwipeToDismissBox(
+        state = swipeState,
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = false,
+        backgroundContent = {
+            val isSwiping = swipeState.targetValue == SwipeToDismissBoxValue.StartToEnd ||
+                swipeState.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (isSwiping) HiFiColors.AccentBitPerfect.copy(alpha = 0.25f)
+                        else HiFiColors.Surface
+                    )
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    contentDescription = AppI18n.tr("swipe_queue"),
+                    tint = if (isSwiping) HiFiColors.AccentBitPerfect else HiFiColors.TextMuted,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = AppI18n.tr("swipe_queue"),
+                    color = if (isSwiping) HiFiColors.AccentBitPerfect else HiFiColors.TextMuted,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1266,6 +1309,7 @@ private fun SongRowItem(
                 }
             }
         }
+    }
     }
 }
 
@@ -2302,19 +2346,18 @@ private fun QueueTabContent(
                                             onVerticalDrag = { change, amount ->
                                                 change.consume()
                                                 dragAcc += amount
-                                                if (dragAcc >= stepPx && curDragIdx < latestLast.value) {
-                                                    controller.moveUpNext(curDragIdx, curDragIdx + 1)
-                                                    curDragIdx += 1
+                                                val ci = curDragIdx
+                                                if (dragAcc >= stepPx && ci < latestLast.value) {
+                                                    controller.moveUpNext(ci, ci + 1)
                                                     dragAcc -= stepPx
-                                                } else if (dragAcc <= -stepPx && curDragIdx > 0) {
-                                                    controller.moveUpNext(curDragIdx, curDragIdx - 1)
-                                                    curDragIdx -= 1
+                                                } else if (dragAcc <= -stepPx && ci > 0) {
+                                                    controller.moveUpNext(ci, ci - 1)
                                                     dragAcc += stepPx
                                                 }
                                             }
                                         )
                                     }
-                                    .padding(end = 10.dp, top = 4.dp, bottom = 4.dp)
+                                    .padding(end = 12.dp, top = 8.dp, bottom = 8.dp)
                             )
                             TrackArtwork(track = track, controller = controller, size = 40.dp, decodePx = 128, showObi = false)
                             Spacer(modifier = Modifier.width(10.dp))
@@ -2365,19 +2408,18 @@ private fun QueueTabContent(
                                             onVerticalDrag = { change, amount ->
                                                 change.consume()
                                                 dragAcc += amount
-                                                if (dragAcc >= stepPx && curDragIdx < maxIdx.value) {
-                                                    controller.moveInQueue(curDragIdx, curDragIdx + 1)
-                                                    curDragIdx += 1
+                                                val ci = curDragIdx
+                                                if (dragAcc >= stepPx && ci < maxIdx.value) {
+                                                    controller.moveInQueue(ci, ci + 1)
                                                     dragAcc -= stepPx
-                                                } else if (dragAcc <= -stepPx && curDragIdx > minIdx.value) {
-                                                    controller.moveInQueue(curDragIdx, curDragIdx - 1)
-                                                    curDragIdx -= 1
+                                                } else if (dragAcc <= -stepPx && ci > minIdx.value) {
+                                                    controller.moveInQueue(ci, ci - 1)
                                                     dragAcc += stepPx
                                                 }
                                             }
                                         )
                                     }
-                                    .padding(end = 10.dp, top = 4.dp, bottom = 4.dp)
+                                    .padding(end = 12.dp, top = 8.dp, bottom = 8.dp)
                             )
                             TrackArtwork(track = track, controller = controller, size = 40.dp, decodePx = 128, showObi = false)
                             Spacer(modifier = Modifier.width(10.dp))
