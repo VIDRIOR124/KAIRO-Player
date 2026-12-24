@@ -54,6 +54,10 @@ struct PendingInstaller {
 };
 
 constexpr UINT_PTR kTrayTimerId = 1001;
+constexpr UINT_PTR kSuspendCloseTimerId = 1002;
+constexpr UINT_PTR kRecreateFallbackTimerId = 1003;
+constexpr UINT kSuspendCloseDelayMs = 60000;
+constexpr UINT kRecreateFallbackDelayMs = 4000;
 constexpr ULONG_PTR kCopyDataOpen = 0x48494649; // "HIFI"
 
 constexpr int kHotKeyPlayPause = 1;
@@ -71,8 +75,15 @@ constexpr UINT kTrayCmdPrev = 2004;
 constexpr UINT kTrayCmdExit = 2005;
 
 HWND g_hwnd = nullptr;
+ICoreWebView2Environment *g_wv_env = nullptr;
 ICoreWebView2Controller *g_wv_controller = nullptr;
 ICoreWebView2 *g_webview = nullptr;
+EventRegistrationToken g_browser_exit_token{};
+bool g_browser_exit_subscribed = false;
+bool g_wv_creating = false;
+bool g_wv_closing = false;
+bool g_recreate_after_exit = false;
+bool g_wv_suspended = false;
 std::unique_ptr<hifi::native::AppBackend> g_backend;
 NOTIFYICONDATAW g_nid{};
 bool g_tray_added = false;
@@ -381,6 +392,101 @@ std::string open_native_dialog(HWND owner, bool pick_folder) {
 
 // ── COM Handlers minimalistas para WebView2 (cero dependencia ATL/WRL) ──
 
+void init_webview2(HWND hwnd);
+void enter_background_mode(HWND hwnd);
+
+class TrySuspendHandler final
+    : public ICoreWebView2TrySuspendCompletedHandler {
+public:
+  ULONG STDMETHODCALLTYPE AddRef() override { return ++ref_; }
+  ULONG STDMETHODCALLTYPE Release() override {
+    ULONG r = --ref_;
+    if (r == 0)
+      delete this;
+    return r;
+  }
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
+    if (!ppv)
+      return E_POINTER;
+    if (riid == IID_IUnknown ||
+        riid == IID_ICoreWebView2TrySuspendCompletedHandler) {
+      *ppv = this;
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  HRESULT STDMETHODCALLTYPE Invoke(HRESULT errorCode,
+                                   BOOL isSuccessful) override {
+    g_wv_suspended = (SUCCEEDED(errorCode) && isSuccessful);
+    return S_OK;
+  }
+
+private:
+  std::atomic<ULONG> ref_{1};
+};
+
+class BrowserExitHandler final
+    : public ICoreWebView2BrowserProcessExitedEventHandler {
+public:
+  explicit BrowserExitHandler(HWND hwnd) : hwnd_(hwnd) {}
+  ULONG STDMETHODCALLTYPE AddRef() override { return ++ref_; }
+  ULONG STDMETHODCALLTYPE Release() override {
+    ULONG r = --ref_;
+    if (r == 0)
+      delete this;
+    return r;
+  }
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
+    if (!ppv)
+      return E_POINTER;
+    if (riid == IID_IUnknown ||
+        riid == IID_ICoreWebView2BrowserProcessExitedEventHandler) {
+      *ppv = this;
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  HRESULT STDMETHODCALLTYPE Invoke(
+      ICoreWebView2Environment *sender,
+      ICoreWebView2BrowserProcessExitedEventArgs *args) override {
+    (void)args;
+    KillTimer(hwnd_, kRecreateFallbackTimerId);
+    if (g_browser_exit_subscribed && sender) {
+      ICoreWebView2Environment5 *env5 = nullptr;
+      if (SUCCEEDED(sender->QueryInterface(
+              IID_ICoreWebView2Environment5,
+              reinterpret_cast<void **>(&env5))) &&
+          env5) {
+        env5->remove_BrowserProcessExited(g_browser_exit_token);
+        env5->Release();
+      }
+      g_browser_exit_subscribed = false;
+    }
+    if (g_wv_env) {
+      g_wv_env->Release();
+      g_wv_env = nullptr;
+    }
+    g_wv_closing = false;
+    g_wv_creating = false;
+    g_wv_suspended = false;
+    if (g_recreate_after_exit) {
+      g_recreate_after_exit = false;
+      if (IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !g_wv_controller) {
+        init_webview2(hwnd_);
+      }
+    }
+    return S_OK;
+  }
+
+private:
+  HWND hwnd_;
+  std::atomic<ULONG> ref_{1};
+};
+
 class ControllerHandler final
     : public ICoreWebView2CreateCoreWebView2ControllerCompletedHandler {
 public:
@@ -406,11 +512,13 @@ public:
   }
   HRESULT STDMETHODCALLTYPE
   Invoke(HRESULT result, ICoreWebView2Controller *controller) override {
+    g_wv_creating = false;
     if (FAILED(result) || !controller)
       return result;
     g_wv_controller = controller;
     g_wv_controller->AddRef();
     g_wv_controller->get_CoreWebView2(&g_webview);
+    g_wv_suspended = false;
 
     // Configurar WebView2 moderno (fondo oscuro inmediato sin flash blanco)
     ICoreWebView2Controller2 *ctrl2 = nullptr;
@@ -431,8 +539,12 @@ public:
         settings->Release();
       }
       update_webview_bounds(hwnd_);
-      g_wv_controller->put_IsVisible(TRUE);
       g_webview->Navigate(L"http://127.0.0.1:47821/");
+      if (IsIconic(hwnd_) || !IsWindowVisible(hwnd_)) {
+        enter_background_mode(hwnd_);
+      } else {
+        g_wv_controller->put_IsVisible(TRUE);
+      }
     }
     return S_OK;
   }
@@ -468,8 +580,29 @@ public:
   }
   HRESULT STDMETHODCALLTYPE Invoke(HRESULT result,
                                    ICoreWebView2Environment *env) override {
-    if (FAILED(result) || !env)
+    if (FAILED(result) || !env) {
+      g_wv_creating = false;
       return result;
+    }
+    if (g_wv_env) {
+      g_wv_env->Release();
+      g_wv_env = nullptr;
+    }
+    g_wv_env = env;
+    g_wv_env->AddRef();
+    g_browser_exit_subscribed = false;
+    ICoreWebView2Environment5 *env5 = nullptr;
+    if (SUCCEEDED(g_wv_env->QueryInterface(
+            IID_ICoreWebView2Environment5,
+            reinterpret_cast<void **>(&env5))) &&
+        env5) {
+      auto *beh = new BrowserExitHandler(hwnd_);
+      if (SUCCEEDED(env5->add_BrowserProcessExited(beh, &g_browser_exit_token))) {
+        g_browser_exit_subscribed = true;
+      }
+      beh->Release();
+      env5->Release();
+    }
     auto *ch = new ControllerHandler(hwnd_);
     env->CreateCoreWebView2Controller(hwnd_, ch);
     ch->Release();
@@ -487,31 +620,117 @@ using CreateWv2EnvFn = HRESULT(STDAPICALLTYPE *)(
     ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
         *environmentCreatedHandler);
 
+CreateWv2EnvFn g_create_wv2_env_fn = nullptr;
+
 void init_webview2(HWND hwnd) {
-  std::wstring dll_path =
-      (fs::path(get_exe_dir()) / L"WebView2Loader.dll").wstring();
-  HMODULE mod = LoadLibraryW(dll_path.c_str());
-  if (!mod)
-    mod = LoadLibraryW(L"WebView2Loader.dll");
-  if (!mod) {
-    MessageBoxW(hwnd,
-                L"No se encontró WebView2Loader.dll junto a KAIROPlayer.exe",
-                L"KAIRO", MB_ICONERROR);
+  if (g_wv_creating || g_wv_controller || g_wv_closing)
     return;
+  if (!g_create_wv2_env_fn) {
+    std::wstring dll_path =
+        (fs::path(get_exe_dir()) / L"WebView2Loader.dll").wstring();
+    HMODULE mod = LoadLibraryW(dll_path.c_str());
+    if (!mod)
+      mod = LoadLibraryW(L"WebView2Loader.dll");
+    if (!mod) {
+      MessageBoxW(hwnd,
+                  L"No se encontró WebView2Loader.dll junto a KAIROPlayer.exe",
+                  L"KAIRO", MB_ICONERROR);
+      return;
+    }
+    g_create_wv2_env_fn = reinterpret_cast<CreateWv2EnvFn>(
+        GetProcAddress(mod, "CreateCoreWebView2EnvironmentWithOptions"));
+    if (!g_create_wv2_env_fn)
+      return;
   }
-  auto create_fn = reinterpret_cast<CreateWv2EnvFn>(
-      GetProcAddress(mod, "CreateCoreWebView2EnvironmentWithOptions"));
-  if (!create_fn)
-    return;
 
   wchar_t prof[MAX_PATH]{};
   GetEnvironmentVariableW(L"USERPROFILE", prof, MAX_PATH);
   std::wstring user_data =
       std::wstring(prof) + L"\\.hifi_dac_player\\webview2_data";
 
+  g_wv_creating = true;
   auto *eh = new EnvHandler(hwnd);
-  create_fn(nullptr, user_data.c_str(), nullptr, eh);
+  HRESULT hr = g_create_wv2_env_fn(nullptr, user_data.c_str(), nullptr, eh);
   eh->Release();
+  if (FAILED(hr))
+    g_wv_creating = false;
+}
+
+void enter_background_mode(HWND hwnd) {
+  if (!g_wv_controller)
+    return;
+  g_wv_controller->put_IsVisible(FALSE);
+  if (g_webview && !g_wv_suspended) {
+    ICoreWebView2_3 *wv3 = nullptr;
+    if (SUCCEEDED(g_webview->QueryInterface(
+            IID_ICoreWebView2_3, reinterpret_cast<void **>(&wv3))) &&
+        wv3) {
+      auto *sh = new TrySuspendHandler();
+      wv3->TrySuspend(sh);
+      sh->Release();
+      wv3->Release();
+    }
+  }
+  SetTimer(hwnd, kSuspendCloseTimerId, kSuspendCloseDelayMs, nullptr);
+}
+
+void teardown_webview2(HWND hwnd, bool keep_env_for_exit_event) {
+  KillTimer(hwnd, kSuspendCloseTimerId);
+  g_wv_suspended = false;
+  if (g_webview) {
+    g_webview->Release();
+    g_webview = nullptr;
+  }
+  if (g_wv_controller) {
+    g_wv_controller->Close();
+    g_wv_controller->Release();
+    g_wv_controller = nullptr;
+  }
+  if (keep_env_for_exit_event && g_wv_env && g_browser_exit_subscribed) {
+    g_wv_closing = true;
+  } else {
+    KillTimer(hwnd, kRecreateFallbackTimerId);
+    if (g_browser_exit_subscribed && g_wv_env) {
+      ICoreWebView2Environment5 *env5 = nullptr;
+      if (SUCCEEDED(g_wv_env->QueryInterface(
+              IID_ICoreWebView2Environment5,
+              reinterpret_cast<void **>(&env5))) &&
+          env5) {
+        env5->remove_BrowserProcessExited(g_browser_exit_token);
+        env5->Release();
+      }
+      g_browser_exit_subscribed = false;
+    }
+    if (g_wv_env) {
+      g_wv_env->Release();
+      g_wv_env = nullptr;
+    }
+    g_wv_closing = false;
+    g_recreate_after_exit = false;
+  }
+}
+
+void enter_foreground_mode(HWND hwnd) {
+  KillTimer(hwnd, kSuspendCloseTimerId);
+  if (g_wv_controller) {
+    g_wv_controller->put_IsVisible(TRUE);
+    if (g_webview && g_wv_suspended) {
+      ICoreWebView2_3 *wv3 = nullptr;
+      if (SUCCEEDED(g_webview->QueryInterface(
+              IID_ICoreWebView2_3, reinterpret_cast<void **>(&wv3))) &&
+          wv3) {
+        wv3->Resume();
+        wv3->Release();
+      }
+      g_wv_suspended = false;
+    }
+    update_webview_bounds(hwnd);
+  } else if (g_wv_closing) {
+    g_recreate_after_exit = true;
+    SetTimer(hwnd, kRecreateFallbackTimerId, kRecreateFallbackDelayMs, nullptr);
+  } else if (!g_wv_creating) {
+    init_webview2(hwnd);
+  }
 }
 
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -581,7 +800,20 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   }
 
   case WM_SIZE:
-    update_webview_bounds(hwnd);
+    if (wp == SIZE_MINIMIZED) {
+      enter_background_mode(hwnd);
+    } else {
+      enter_foreground_mode(hwnd);
+      update_webview_bounds(hwnd);
+    }
+    return 0;
+
+  case WM_SHOWWINDOW:
+    if (wp == FALSE) {
+      enter_background_mode(hwnd);
+    } else if (!IsIconic(hwnd)) {
+      enter_foreground_mode(hwnd);
+    }
     return 0;
 
   case WM_HOTKEY:
@@ -649,8 +881,28 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return 0;
 
   case WM_TIMER:
-    if (wp == kTrayTimerId)
+    if (wp == kTrayTimerId) {
       update_tray_tooltip();
+    } else if (wp == kSuspendCloseTimerId) {
+      KillTimer(hwnd, kSuspendCloseTimerId);
+      if (IsIconic(hwnd) || !IsWindowVisible(hwnd)) {
+        teardown_webview2(hwnd, true);
+      }
+    } else if (wp == kRecreateFallbackTimerId) {
+      KillTimer(hwnd, kRecreateFallbackTimerId);
+      g_wv_closing = false;
+      if (g_wv_env) {
+        g_wv_env->Release();
+        g_wv_env = nullptr;
+      }
+      g_browser_exit_subscribed = false;
+      if (g_recreate_after_exit) {
+        g_recreate_after_exit = false;
+        if (IsWindowVisible(hwnd) && !IsIconic(hwnd) && !g_wv_controller) {
+          init_webview2(hwnd);
+        }
+      }
+    }
     return 0;
 
   case WM_APP_MINIMIZE:
@@ -754,6 +1006,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
   case WM_DESTROY:
     KillTimer(hwnd, kTrayTimerId);
+    KillTimer(hwnd, kSuspendCloseTimerId);
+    KillTimer(hwnd, kRecreateFallbackTimerId);
     for (int id = 1; id <= 7; ++id)
       UnregisterHotKey(hwnd, id);
     g_smtc.shutdown();
@@ -761,15 +1015,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       Shell_NotifyIconW(NIM_DELETE, &g_nid);
       g_tray_added = false;
     }
-    if (g_webview) {
-      g_webview->Release();
-      g_webview = nullptr;
-    }
-    if (g_wv_controller) {
-      g_wv_controller->Close();
-      g_wv_controller->Release();
-      g_wv_controller = nullptr;
-    }
+    teardown_webview2(hwnd, false);
     if (g_backend) {
       g_backend->stop();
       g_backend.reset();
