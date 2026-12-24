@@ -315,6 +315,7 @@ class PlayerController(
         } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             remoteTrackArtCache.trimToSize(remoteTrackArtCacheMaxKb / 2)
         }
+        libraryManager.trimArtworkMemory(level)
     }
 
     private val connectService: HiFiConnectService = HiFiConnectService(

@@ -3428,8 +3428,29 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
             send_http(s, 200, mime, bytes.data(), bytes.size(), "Cache-Control: no-cache\r\n");
         } else send_http(s, 404, "text/plain", "", 0);
     } else if (method == "GET" && path == "/api/library") {
-        int limit = qparams.count("limit") ? std::stoi(qparams["limit"]) : 0;
-        send_json(s, library_.get_library_json(qparams["q"], limit));
+        auto parse_int = [](const std::string& v, int def) -> int {
+            if (v.empty()) return def;
+            try { return std::max(0, std::stoi(v)); } catch (...) { return def; }
+        };
+        const bool paged = qparams.count("paged") && qparams["paged"] == "1";
+        const int limit  = parse_int(qparams["limit"], paged ? 200 : 0);
+        const int offset = parse_int(qparams["offset"], 0);
+        const std::string sort = qparams.count("sort") ? qparams["sort"] : "default";
+        const std::string q    = qparams.count("q") ? qparams["q"] : "";
+        auto page = library_.query_library_page(q, limit, offset, sort);
+        if (paged) {
+            send_json(s, {
+                {"items", page.items},
+                {"total", page.total},
+                {"offset", page.offset},
+                {"limit", page.limit},
+                {"hasMore", page.hasMore}
+            });
+        } else {
+            const std::string body = page.items.dump(-1, ' ', false, json::error_handler_t::replace);
+            const std::string hdr  = "X-Total-Count: " + std::to_string(page.total) + "\r\n";
+            send_http(s, 200, "application/json; charset=utf-8", body.data(), body.size(), hdr);
+        }
     } else if (method == "POST" && path == "/api/command") {
         json p = parse_body();
         std::string act = p.value("action", "");
@@ -3631,7 +3652,8 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         send_json(s, {{"ok", true}});
     } else if (method == "GET" && path == "/api/track-art") {
         std::vector<uint8_t> bytes; std::string mime;
-        if (qparams.count("id") && library_.get_artwork_bytes(qparams["id"], bytes, mime)) {
+        const bool thumb = qparams.count("thumb") && qparams["thumb"] == "1";
+        if (qparams.count("id") && library_.get_artwork_bytes(qparams["id"], bytes, mime, thumb)) {
             send_http(s, 200, mime, bytes.data(), bytes.size(), "Cache-Control: public, max-age=86400\r\n");
         } else send_http(s, 404, "text/plain", "", 0);
     } else if (method == "GET" && path == "/api/connect/remote-art") {

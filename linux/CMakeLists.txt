@@ -37,8 +37,13 @@ set_source_files_properties(${DSTDEC_SOURCES} PROPERTIES
     COMPILE_OPTIONS "${KAIRO_OPT_FLAGS}"
 )
 
+set_source_files_properties("${WIN_ROOT}/third_party/sqlite3/sqlite3.c" PROPERTIES
+    COMPILE_OPTIONS "-O3;-fno-math-errno;-fno-trapping-math;-DSQLITE_ENABLE_FTS5;-DSQLITE_THREADSAFE=1;-DSQLITE_OMIT_LOAD_EXTENSION;-DSQLITE_DEFAULT_MEMSTATUS=0;-DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1;-Wno-unused-parameter;-Wno-unused-variable;-Wno-implicit-fallthrough"
+)
+
 add_executable(KAIROPlayer
     ${DSTDEC_SOURCES}
+    "${WIN_ROOT}/third_party/sqlite3/sqlite3.c"
     "${AND_CPP}/audio/parametric_eq.cpp"
     "${AND_CPP}/dsd/dsf_reader.cpp"
     "${AND_CPP}/dsd/dff_reader.cpp"
@@ -58,6 +63,7 @@ add_executable(KAIROPlayer
 target_include_directories(KAIROPlayer PRIVATE
     "${WIN_ROOT}/src"
     "${WIN_ROOT}/third_party"
+    "${WIN_ROOT}/third_party/sqlite3"
     "${WIN_ROOT}/include_compat"
     "${AND_CPP}"
     "${AND_CPP}/audio"

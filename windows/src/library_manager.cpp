@@ -4,6 +4,7 @@
 
 #include "library_manager.h"
 #include "win_posix_compat.h"
+#include <sqlite3.h>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -13,6 +14,10 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <objbase.h>
+#include <wincodec.h>
+#else
+#include <gdk-pixbuf/gdk-pixbuf.h>
 #endif
 
 #include <algorithm>
@@ -455,6 +460,298 @@ std::string detect_mime(const std::vector<uint8_t>& b, const std::string& fallba
     return fallback.empty() ? "image/jpeg" : fallback;
 }
 
+std::string stmt_text(sqlite3_stmt* st, int col) {
+    const unsigned char* txt = sqlite3_column_text(st, col);
+    const int n = sqlite3_column_bytes(st, col);
+    if (!txt || n <= 0) return {};
+    return std::string(reinterpret_cast<const char*>(txt), static_cast<size_t>(n));
+}
+
+bool exec_sql(sqlite3* db, const char* sql) {
+    if (!db) return false;
+    char* err = nullptr;
+    const int rc = sqlite3_exec(db, sql, nullptr, nullptr, &err);
+    if (err) sqlite3_free(err);
+    return rc == SQLITE_OK;
+}
+
+constexpr const char* kTrackColumnsSql =
+    "id, file_path, file_name, folder_name, title, artist, album, genre, composer, work, "
+    "extension, duration_ms, file_size_bytes, sample_rate_hz, bit_depth, added_epoch_ms, "
+    "is_dsd, is_sacd_iso, is_cue_sheet, sacd_track_index, track_number, "
+    "rg_track_db, rg_album_db, has_rg_track, has_rg_album";
+
+constexpr const char* kInsertTrackSql =
+    "INSERT INTO tracks ("
+    "id, file_path, file_path_lower, file_name, folder_name, title, artist, album, genre, composer, work, "
+    "extension, duration_ms, file_size_bytes, sample_rate_hz, bit_depth, added_epoch_ms, "
+    "is_dsd, is_sacd_iso, is_cue_sheet, sacd_track_index, track_number, "
+    "rg_track_db, rg_album_db, has_rg_track, has_rg_album"
+    ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+    "ON CONFLICT(id) DO UPDATE SET "
+    "file_path=excluded.file_path, file_path_lower=excluded.file_path_lower, "
+    "file_name=excluded.file_name, folder_name=excluded.folder_name, "
+    "title=excluded.title, artist=excluded.artist, album=excluded.album, "
+    "genre=excluded.genre, composer=excluded.composer, work=excluded.work, "
+    "extension=excluded.extension, duration_ms=excluded.duration_ms, "
+    "file_size_bytes=excluded.file_size_bytes, sample_rate_hz=excluded.sample_rate_hz, "
+    "bit_depth=excluded.bit_depth, added_epoch_ms=excluded.added_epoch_ms, "
+    "is_dsd=excluded.is_dsd, is_sacd_iso=excluded.is_sacd_iso, is_cue_sheet=excluded.is_cue_sheet, "
+    "sacd_track_index=excluded.sacd_track_index, track_number=excluded.track_number, "
+    "rg_track_db=excluded.rg_track_db, rg_album_db=excluded.rg_album_db, "
+    "has_rg_track=excluded.has_rg_track, has_rg_album=excluded.has_rg_album";
+
+void bind_text(sqlite3_stmt* st, int idx, const std::string& s) {
+    sqlite3_bind_text(st, idx, s.c_str(), static_cast<int>(s.size()), SQLITE_TRANSIENT);
+}
+
+void bind_track_insert(sqlite3_stmt* st, const TrackRecord& t) {
+    sqlite3_reset(st);
+    sqlite3_clear_bindings(st);
+    std::string fp_clean = LibraryManager::sanitize_utf8(t.filePath);
+    std::string fp_lower = to_lower(fp_clean);
+    bind_text(st, 1, t.id);
+    bind_text(st, 2, fp_clean);
+    bind_text(st, 3, fp_lower);
+    bind_text(st, 4, LibraryManager::sanitize_utf8(t.fileName));
+    bind_text(st, 5, LibraryManager::sanitize_utf8(t.folderName));
+    bind_text(st, 6, LibraryManager::sanitize_utf8(t.title));
+    bind_text(st, 7, LibraryManager::sanitize_utf8(t.artist));
+    bind_text(st, 8, LibraryManager::sanitize_utf8(t.album));
+    bind_text(st, 9, LibraryManager::sanitize_utf8(t.genre));
+    bind_text(st, 10, LibraryManager::sanitize_utf8(t.composer));
+    bind_text(st, 11, LibraryManager::sanitize_utf8(t.work));
+    bind_text(st, 12, t.extension);
+    sqlite3_bind_int64(st, 13, t.durationMs);
+    sqlite3_bind_int64(st, 14, t.fileSizeBytes);
+    sqlite3_bind_int(st, 15, t.sampleRateHz);
+    sqlite3_bind_int(st, 16, t.bitDepth);
+    sqlite3_bind_int64(st, 17, t.addedEpochMs);
+    sqlite3_bind_int(st, 18, t.isDsd ? 1 : 0);
+    sqlite3_bind_int(st, 19, t.isSacdIso ? 1 : 0);
+    sqlite3_bind_int(st, 20, t.isCueSheet ? 1 : 0);
+    sqlite3_bind_int(st, 21, t.sacdTrackIndex);
+    sqlite3_bind_int(st, 22, t.trackNumber);
+    sqlite3_bind_double(st, 23, t.rgTrackDb);
+    sqlite3_bind_double(st, 24, t.rgAlbumDb);
+    sqlite3_bind_int(st, 25, t.hasRgTrack ? 1 : 0);
+    sqlite3_bind_int(st, 26, t.hasRgAlbum ? 1 : 0);
+}
+
+TrackRecord row_to_track(sqlite3_stmt* st) {
+    TrackRecord t;
+    t.id             = stmt_text(st, 0);
+    t.filePath       = stmt_text(st, 1);
+    t.fileName       = stmt_text(st, 2);
+    t.folderName     = stmt_text(st, 3);
+    t.title          = stmt_text(st, 4);
+    t.artist         = stmt_text(st, 5);
+    t.album          = stmt_text(st, 6);
+    t.genre          = stmt_text(st, 7);
+    t.composer       = stmt_text(st, 8);
+    t.work           = stmt_text(st, 9);
+    t.extension      = stmt_text(st, 10);
+    t.durationMs     = sqlite3_column_int64(st, 11);
+    t.fileSizeBytes  = sqlite3_column_int64(st, 12);
+    t.sampleRateHz   = sqlite3_column_int(st, 13);
+    t.bitDepth       = sqlite3_column_int(st, 14);
+    t.addedEpochMs   = sqlite3_column_int64(st, 15);
+    t.isDsd          = sqlite3_column_int(st, 16) != 0;
+    t.isSacdIso      = sqlite3_column_int(st, 17) != 0;
+    t.isCueSheet     = sqlite3_column_int(st, 18) != 0;
+    t.sacdTrackIndex = sqlite3_column_int(st, 19);
+    t.trackNumber    = sqlite3_column_int(st, 20);
+    t.rgTrackDb      = sqlite3_column_double(st, 21);
+    t.rgAlbumDb      = sqlite3_column_double(st, 22);
+    t.hasRgTrack     = sqlite3_column_int(st, 23) != 0;
+    t.hasRgAlbum     = sqlite3_column_int(st, 24) != 0;
+    return t;
+}
+
+std::string build_fts_match_query(const std::string& raw) {
+    std::string out;
+    std::string tok;
+    auto flush = [&]() {
+        if (tok.empty()) return;
+        if (!out.empty()) out.push_back(' ');
+        out.push_back('"');
+        out.append(tok);
+        out.append("\"*");
+        tok.clear();
+    };
+    for (unsigned char c : raw) {
+        if (std::isalnum(c) || c >= 0x80 || c == '\'') {
+            if (c != '"') tok.push_back(static_cast<char>(c));
+        } else {
+            flush();
+        }
+    }
+    flush();
+    return out;
+}
+
+std::string escape_like_pattern(const std::string& raw) {
+    std::string out;
+    out.reserve(raw.size() + 4);
+    out.push_back('%');
+    for (char c : raw) {
+        if (c == '\\' || c == '%' || c == '_') out.push_back('\\');
+        out.push_back(c);
+    }
+    out.push_back('%');
+    return out;
+}
+
+const char* sort_clause_for(const std::string& sort_key, const char* prefix = "") {
+    std::string s = to_lower(sort_key);
+    bool t = (prefix && prefix[0] != '\0');
+    if (s == "title")    return t ? "ORDER BY t.title COLLATE NOCASE ASC" : "ORDER BY title COLLATE NOCASE ASC";
+    if (s == "artist")   return t ? "ORDER BY t.artist COLLATE NOCASE ASC, t.album COLLATE NOCASE ASC" : "ORDER BY artist COLLATE NOCASE ASC, album COLLATE NOCASE ASC";
+    if (s == "duration") return t ? "ORDER BY t.duration_ms DESC" : "ORDER BY duration_ms DESC";
+    if (s == "recent")   return t ? "ORDER BY t.added_epoch_ms DESC" : "ORDER BY added_epoch_ms DESC";
+    if (s == "quality") {
+        return t
+            ? "ORDER BY (CASE WHEN t.is_dsd=1 OR t.is_sacd_iso=1 THEN 4 WHEN t.bit_depth>=24 OR t.sample_rate_hz>48000 THEN 3 WHEN t.extension IN ('flac','wav','alac') THEN 2 ELSE 1 END) DESC, t.sample_rate_hz DESC"
+            : "ORDER BY (CASE WHEN is_dsd=1 OR is_sacd_iso=1 THEN 4 WHEN bit_depth>=24 OR sample_rate_hz>48000 THEN 3 WHEN extension IN ('flac','wav','alac') THEN 2 ELSE 1 END) DESC, sample_rate_hz DESC";
+    }
+    return t
+        ? "ORDER BY t.artist COLLATE NOCASE ASC, t.album COLLATE NOCASE ASC, CASE WHEN t.track_number > 0 THEN t.track_number ELSE 999999 END ASC, t.title COLLATE NOCASE ASC"
+        : "ORDER BY artist COLLATE NOCASE ASC, album COLLATE NOCASE ASC, CASE WHEN track_number > 0 THEN track_number ELSE 999999 END ASC, title COLLATE NOCASE ASC";
+}
+
+bool resize_image_to_thumb_jpeg(const std::vector<uint8_t>& src, uint32_t max_dim, std::vector<uint8_t>& out_jpeg) {
+    out_jpeg.clear();
+    if (src.empty() || max_dim == 0) return false;
+#ifdef _WIN32
+    struct ScopedCom {
+        HRESULT hr;
+        ScopedCom() : hr(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {}
+        ~ScopedCom() { if (hr == S_OK || hr == S_FALSE) CoUninitialize(); }
+    } com;
+
+    IWICImagingFactory* factory = nullptr;
+    IWICStream* in_stream = nullptr;
+    IWICBitmapDecoder* decoder = nullptr;
+    IWICBitmapFrameDecode* frame = nullptr;
+    IWICBitmapScaler* scaler = nullptr;
+    IStream* out_stream = nullptr;
+    IWICBitmapEncoder* encoder = nullptr;
+    IWICBitmapFrameEncode* enc_frame = nullptr;
+    IPropertyBag2* props = nullptr;
+
+    auto cleanup = [&]() {
+        if (props) props->Release();
+        if (enc_frame) enc_frame->Release();
+        if (encoder) encoder->Release();
+        if (out_stream) out_stream->Release();
+        if (scaler) scaler->Release();
+        if (frame) frame->Release();
+        if (decoder) decoder->Release();
+        if (in_stream) in_stream->Release();
+        if (factory) factory->Release();
+    };
+
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) || !factory) {
+        cleanup(); return false;
+    }
+    if (FAILED(factory->CreateStream(&in_stream)) || !in_stream) { cleanup(); return false; }
+    if (FAILED(in_stream->InitializeFromMemory(const_cast<BYTE*>(src.data()), static_cast<DWORD>(src.size())))) {
+        cleanup(); return false;
+    }
+    if (FAILED(factory->CreateDecoderFromStream(in_stream, nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) || !decoder) {
+        cleanup(); return false;
+    }
+    if (FAILED(decoder->GetFrame(0, &frame)) || !frame) { cleanup(); return false; }
+    UINT w = 0, h = 0;
+    if (FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0) { cleanup(); return false; }
+
+    UINT tw = w, th = h;
+    if (w > max_dim || h > max_dim) {
+        if (w >= h) {
+            tw = max_dim;
+            th = std::max<UINT>(1, static_cast<UINT>((static_cast<uint64_t>(h) * max_dim) / w));
+        } else {
+            th = max_dim;
+            tw = std::max<UINT>(1, static_cast<UINT>((static_cast<uint64_t>(w) * max_dim) / h));
+        }
+    }
+
+    if (FAILED(factory->CreateBitmapScaler(&scaler)) || !scaler) { cleanup(); return false; }
+    if (FAILED(scaler->Initialize(frame, tw, th, WICBitmapInterpolationModeFant))) { cleanup(); return false; }
+    if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &out_stream)) || !out_stream) { cleanup(); return false; }
+    if (FAILED(factory->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &encoder)) || !encoder) { cleanup(); return false; }
+    if (FAILED(encoder->Initialize(out_stream, WICBitmapEncoderNoCache))) { cleanup(); return false; }
+    if (FAILED(encoder->CreateNewFrame(&enc_frame, &props)) || !enc_frame) { cleanup(); return false; }
+    if (props) {
+        PROPBAG2 opt{};
+        opt.pstrName = const_cast<LPOLESTR>(L"ImageQuality");
+        VARIANT var;
+        VariantInit(&var);
+        var.vt = VT_R4;
+        var.fltVal = 0.84f;
+        props->Write(1, &opt, &var);
+        VariantClear(&var);
+    }
+    if (FAILED(enc_frame->Initialize(props))) { cleanup(); return false; }
+    if (FAILED(enc_frame->SetSize(tw, th))) { cleanup(); return false; }
+    WICPixelFormatGUID pf = GUID_WICPixelFormat24bppBGR;
+    enc_frame->SetPixelFormat(&pf);
+    if (FAILED(enc_frame->WriteSource(scaler, nullptr))) { cleanup(); return false; }
+    if (FAILED(enc_frame->Commit())) { cleanup(); return false; }
+    if (FAILED(encoder->Commit())) { cleanup(); return false; }
+
+    HGLOBAL hglob = nullptr;
+    if (FAILED(GetHGlobalFromStream(out_stream, &hglob)) || !hglob) { cleanup(); return false; }
+    const SIZE_T sz = GlobalSize(hglob);
+    void* locked = GlobalLock(hglob);
+    bool ok = false;
+    if (locked && sz > 0) {
+        const auto* ptr = static_cast<const uint8_t*>(locked);
+        out_jpeg.assign(ptr, ptr + sz);
+        ok = true;
+    }
+    if (locked) GlobalUnlock(hglob);
+    cleanup();
+    return ok;
+#else
+    GdkPixbufLoader* loader = gdk_pixbuf_loader_new();
+    if (!loader) return false;
+    GError* err = nullptr;
+    if (!gdk_pixbuf_loader_write(loader, src.data(), src.size(), &err)) {
+        if (err) g_error_free(err);
+        g_object_unref(loader);
+        return false;
+    }
+    if (!gdk_pixbuf_loader_close(loader, &err)) {
+        if (err) g_error_free(err);
+        g_object_unref(loader);
+        return false;
+    }
+    GdkPixbuf* pb = gdk_pixbuf_loader_get_pixbuf(loader);
+    if (!pb) { g_object_unref(loader); return false; }
+    int w = gdk_pixbuf_get_width(pb);
+    int h = gdk_pixbuf_get_height(pb);
+    if (w <= 0 || h <= 0) { g_object_unref(loader); return false; }
+    int tw = w, th = h;
+    if (w > static_cast<int>(max_dim) || h > static_cast<int>(max_dim)) {
+        if (w >= h) { tw = static_cast<int>(max_dim); th = std::max(1, (h * tw) / w); }
+        else { th = static_cast<int>(max_dim); tw = std::max(1, (w * th) / h); }
+    }
+    GdkPixbuf* scaled = gdk_pixbuf_scale_simple(pb, tw, th, GDK_INTERP_BILINEAR);
+    g_object_unref(loader);
+    if (!scaled) return false;
+    gchar* buf = nullptr;
+    gsize bsz = 0;
+    const gboolean saved = gdk_pixbuf_save_to_buffer(scaled, &buf, &bsz, "jpeg", &err, "quality", "84", nullptr);
+    g_object_unref(scaled);
+    if (err) g_error_free(err);
+    if (!saved || !buf || bsz == 0) { if (buf) g_free(buf); return false; }
+    out_jpeg.assign(reinterpret_cast<const uint8_t*>(buf), reinterpret_cast<const uint8_t*>(buf) + bsz);
+    g_free(buf);
+    return true;
+#endif
+}
+
 } // namespace
 
 // ── TrackRecord ───────────────────────────────────────────────────────
@@ -712,11 +1009,152 @@ LibraryManager::LibraryManager(SacdProbeFn sacd_probe) : sacd_probe_(std::move(s
     data_dir_ = home + "/.hifi_dac_player";
     const std::string sep = "/";
 #endif
+    thumbs_dir_       = data_dir_ + sep + "art_thumbs";
+    db_path_          = data_dir_ + sep + "library.db";
     std::error_code ec;
     fs::create_directories(hifi_fs_path(data_dir_), ec);
+    fs::create_directories(hifi_fs_path(thumbs_dir_), ec);
     cache_path_       = data_dir_ + sep + "desktop_library_cache.json";
     collections_path_ = data_dir_ + sep + "desktop_collections.json";
     repos_path_       = data_dir_ + sep + "desktop_repos.json";
+
+    art_thumb_cache_.max_bytes = 24u * 1024u * 1024u; // 24 MB miniaturas 256px
+    art_thumb_cache_.max_items = 2048;
+    art_full_cache_.max_bytes  = 8u * 1024u * 1024u;  // 8 MB portadas full-res
+    art_full_cache_.max_items  = 4;
+}
+
+LibraryManager::~LibraryManager() {
+    std::lock_guard<std::mutex> lock(db_mutex_);
+    close_database_locked();
+}
+
+bool LibraryManager::open_database_locked() {
+    if (db_) return true;
+    const int rc = sqlite3_open_v2(
+        db_path_.c_str(), &db_,
+        SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
+        nullptr);
+    if (rc != SQLITE_OK || !db_) {
+        if (db_) { sqlite3_close(db_); db_ = nullptr; }
+        return false;
+    }
+
+    exec_sql(db_, "PRAGMA journal_mode = WAL;");
+    exec_sql(db_, "PRAGMA synchronous = NORMAL;");
+    exec_sql(db_, "PRAGMA temp_store = MEMORY;");
+    exec_sql(db_, "PRAGMA cache_size = -16000;");
+    exec_sql(db_, "PRAGMA busy_timeout = 5000;");
+    // Solo mmap en disco local (nunca en rutas UNC/SMB donde .db-shm/mmap fallan)
+    if (!(data_dir_.size() >= 2 && data_dir_[0] == '\\' && data_dir_[1] == '\\')) {
+        exec_sql(db_, "PRAGMA mmap_size = 67108864;");
+    }
+
+    const bool ok = exec_sql(db_,
+        "CREATE TABLE IF NOT EXISTS tracks ("
+        "  rowid INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  id TEXT NOT NULL UNIQUE,"
+        "  file_path TEXT NOT NULL,"
+        "  file_path_lower TEXT NOT NULL,"
+        "  file_name TEXT NOT NULL DEFAULT '',"
+        "  folder_name TEXT NOT NULL DEFAULT '',"
+        "  title TEXT NOT NULL DEFAULT '',"
+        "  artist TEXT NOT NULL DEFAULT 'Unknown Artist',"
+        "  album TEXT NOT NULL DEFAULT '',"
+        "  genre TEXT NOT NULL DEFAULT '',"
+        "  composer TEXT NOT NULL DEFAULT '',"
+        "  work TEXT NOT NULL DEFAULT '',"
+        "  extension TEXT NOT NULL DEFAULT '',"
+        "  duration_ms INTEGER NOT NULL DEFAULT 0,"
+        "  file_size_bytes INTEGER NOT NULL DEFAULT 0,"
+        "  sample_rate_hz INTEGER NOT NULL DEFAULT 0,"
+        "  bit_depth INTEGER NOT NULL DEFAULT 0,"
+        "  added_epoch_ms INTEGER NOT NULL DEFAULT 0,"
+        "  is_dsd INTEGER NOT NULL DEFAULT 0,"
+        "  is_sacd_iso INTEGER NOT NULL DEFAULT 0,"
+        "  is_cue_sheet INTEGER NOT NULL DEFAULT 0,"
+        "  sacd_track_index INTEGER NOT NULL DEFAULT -1,"
+        "  track_number INTEGER NOT NULL DEFAULT 0,"
+        "  rg_track_db REAL NOT NULL DEFAULT 0.0,"
+        "  rg_album_db REAL NOT NULL DEFAULT 0.0,"
+        "  has_rg_track INTEGER NOT NULL DEFAULT 0,"
+        "  has_rg_album INTEGER NOT NULL DEFAULT 0"
+        ");"
+        "CREATE INDEX IF NOT EXISTS idx_tracks_default ON tracks(artist COLLATE NOCASE, album COLLATE NOCASE, track_number, title COLLATE NOCASE);"
+        "CREATE INDEX IF NOT EXISTS idx_tracks_path_lower ON tracks(file_path_lower);"
+        "CREATE INDEX IF NOT EXISTS idx_tracks_added ON tracks(added_epoch_ms DESC);"
+        "CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5("
+        "  title, artist, album, composer, work, genre,"
+        "  content='tracks', content_rowid='rowid',"
+        "  tokenize='unicode61 remove_diacritics 2'"
+        ");"
+        "CREATE TRIGGER IF NOT EXISTS tracks_ai AFTER INSERT ON tracks BEGIN "
+        "  INSERT INTO tracks_fts(rowid, title, artist, album, composer, work, genre) "
+        "  VALUES (new.rowid, new.title, new.artist, new.album, new.composer, new.work, new.genre); "
+        "END;"
+        "CREATE TRIGGER IF NOT EXISTS tracks_ad AFTER DELETE ON tracks BEGIN "
+        "  INSERT INTO tracks_fts(tracks_fts, rowid, title, artist, album, composer, work, genre) "
+        "  VALUES ('delete', old.rowid, old.title, old.artist, old.album, old.composer, old.work, old.genre); "
+        "END;"
+        "CREATE TRIGGER IF NOT EXISTS tracks_au AFTER UPDATE ON tracks BEGIN "
+        "  INSERT INTO tracks_fts(tracks_fts, rowid, title, artist, album, composer, work, genre) "
+        "  VALUES ('delete', old.rowid, old.title, old.artist, old.album, old.composer, old.work, old.genre); "
+        "  INSERT INTO tracks_fts(rowid, title, artist, album, composer, work, genre) "
+        "  VALUES (new.rowid, new.title, new.artist, new.album, new.composer, new.work, new.genre); "
+        "END;"
+    );
+    return ok;
+}
+
+void LibraryManager::close_database_locked() {
+    if (!db_) return;
+    sqlite3_wal_checkpoint_v2(db_, nullptr, SQLITE_CHECKPOINT_PASSIVE, nullptr, nullptr);
+    sqlite3_close(db_);
+    db_ = nullptr;
+}
+
+void LibraryManager::migrate_legacy_json_locked() {
+    if (!db_) return;
+    int existing_count = 0;
+    {
+        sqlite3_stmt* st = nullptr;
+        if (sqlite3_prepare_v2(db_, "SELECT COUNT(*) FROM tracks;", -1, &st, nullptr) == SQLITE_OK) {
+            if (sqlite3_step(st) == SQLITE_ROW) existing_count = sqlite3_column_int(st, 0);
+            sqlite3_finalize(st);
+        }
+    }
+    if (existing_count > 0) return;
+
+    fs::path legacy_path = hifi_fs_path(cache_path_);
+    std::error_code ec;
+    if (!fs::is_regular_file(legacy_path, ec)) return;
+
+    std::ifstream f(legacy_path);
+    if (!f.is_open()) return;
+    try {
+        json arr = json::parse(f);
+        f.close();
+        if (!arr.is_array() || arr.empty()) return;
+        exec_sql(db_, "BEGIN IMMEDIATE;");
+        sqlite3_stmt* ins = nullptr;
+        if (sqlite3_prepare_v2(db_, kInsertTrackSql, -1, &ins, nullptr) == SQLITE_OK) {
+            for (const auto& item : arr) {
+                auto t = TrackRecord::from_json(item);
+                if (t.id.empty() || t.filePath.empty()) continue;
+                bind_track_insert(ins, t);
+                sqlite3_step(ins);
+            }
+            sqlite3_finalize(ins);
+            exec_sql(db_, "COMMIT;");
+            sqlite3_wal_checkpoint_v2(db_, nullptr, SQLITE_CHECKPOINT_PASSIVE, nullptr, nullptr);
+            std::error_code ren_ec;
+            fs::rename(legacy_path, hifi_fs_path(cache_path_ + ".bak"), ren_ec);
+        } else {
+            exec_sql(db_, "ROLLBACK;");
+        }
+    } catch (...) {
+        exec_sql(db_, "ROLLBACK;");
+    }
 }
 
 std::string LibraryManager::default_downloads_dir() const {
@@ -784,23 +1222,12 @@ void LibraryManager::load_cache_and_collections() {
         } catch (...) {}
     }
 
-    // 3. Caché de pistas (carga instantánea <20ms)
-    if (std::ifstream f(hifi_fs_path(cache_path_)); f.is_open()) {
-        try {
-            json arr = json::parse(f);
-            tracks_.clear();
-            id_index_.clear();
-            if (arr.is_array()) {
-                tracks_.reserve(arr.size());
-                for (const auto& item : arr) {
-                    auto t = TrackRecord::from_json(item);
-                    if (!t.filePath.empty()) {
-                        id_index_[t.id] = tracks_.size();
-                        tracks_.push_back(std::move(t));
-                    }
-                }
-            }
-        } catch (...) {}
+    // 3. Base de datos SQLite 3 WAL + FTS5 (con migración automática única desde desktop_library_cache.json)
+    {
+        std::lock_guard<std::mutex> dblk(db_mutex_);
+        if (open_database_locked()) {
+            migrate_legacy_json_locked();
+        }
     }
 }
 
@@ -967,7 +1394,20 @@ void LibraryManager::scan_all_folders(const std::function<void(int, int)>& on_pr
     {
         std::lock_guard<std::mutex> lock(mutex_);
         folders = saved_folders_;
-        for (const auto& t : tracks_) existing_by_path[to_lower(t.filePath)].push_back(t);
+    }
+    {
+        std::lock_guard<std::mutex> dblk(db_mutex_);
+        if (open_database_locked()) {
+            std::string sql = std::string("SELECT ") + kTrackColumnsSql + " FROM tracks;";
+            sqlite3_stmt* st = nullptr;
+            if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &st, nullptr) == SQLITE_OK) {
+                while (sqlite3_step(st) == SQLITE_ROW) {
+                    TrackRecord t = row_to_track(st);
+                    existing_by_path[to_lower(t.filePath)].push_back(std::move(t));
+                }
+                sqlite3_finalize(st);
+            }
+        }
     }
 
     std::vector<fs::path> files;
@@ -996,7 +1436,6 @@ void LibraryManager::scan_all_folders(const std::function<void(int, int)>& on_pr
         auto it = existing_by_path.find(to_lower(utf8));
         bool reuse_cache = false;
         if (it != existing_by_path.end() && !it->second.empty() && it->second[0].fileSizeBytes == sz) {
-            // Si era un SACD ISO guardado en caché viejo (sin expandir), re-escanearlo para separar pistas
             bool needs_sacd_expand = it->second[0].isSacdIso && it->second[0].sacdTrackIndex < 0;
             reuse_cache = !needs_sacd_expand;
         }
@@ -1009,36 +1448,41 @@ void LibraryManager::scan_all_folders(const std::function<void(int, int)>& on_pr
         if (on_progress && ((i + 1) % 20 == 0 || i + 1 == total)) on_progress(i + 1, total);
     }
 
-    std::sort(scanned.begin(), scanned.end(), [](const TrackRecord& a, const TrackRecord& b) {
-        std::string aa = to_lower(a.artist), ba = to_lower(b.artist);
-        if (aa != ba) return aa < ba;
-        std::string al = to_lower(a.album), bl = to_lower(b.album);
-        if (al != bl) return al < bl;
-        if (a.trackNumber > 0 && b.trackNumber > 0 && a.trackNumber != b.trackNumber) {
-            return a.trackNumber < b.trackNumber;
-        }
-        return to_lower(a.title) < to_lower(b.title);
-    });
-
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        tracks_ = std::move(scanned);
-        id_index_.clear();
-        for (size_t i = 0; i < tracks_.size(); ++i) id_index_[tracks_[i].id] = i;
-        save_cache_locked();
+        std::lock_guard<std::mutex> dblk(db_mutex_);
+        if (open_database_locked()) {
+            exec_sql(db_, "BEGIN IMMEDIATE;");
+            exec_sql(db_, "DELETE FROM tracks;");
+            sqlite3_stmt* ins = nullptr;
+            if (sqlite3_prepare_v2(db_, kInsertTrackSql, -1, &ins, nullptr) == SQLITE_OK) {
+                for (const auto& t : scanned) {
+                    bind_track_insert(ins, t);
+                    sqlite3_step(ins);
+                }
+                sqlite3_finalize(ins);
+                exec_sql(db_, "COMMIT;");
+                sqlite3_wal_checkpoint_v2(db_, nullptr, SQLITE_CHECKPOINT_PASSIVE, nullptr, nullptr);
+            } else {
+                exec_sql(db_, "ROLLBACK;");
+            }
+        }
+    }
+    {
+        std::lock_guard<std::mutex> alk(art_mutex_);
+        art_misses_.clear();
     }
 }
 
 void LibraryManager::upsert_track(const TrackRecord& t) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto it = id_index_.find(t.id);
-    if (it != id_index_.end()) {
-        tracks_[it->second] = t;
-    } else {
-        id_index_[t.id] = tracks_.size();
-        tracks_.push_back(t);
+    if (t.id.empty() || t.filePath.empty()) return;
+    std::lock_guard<std::mutex> dblk(db_mutex_);
+    if (!open_database_locked()) return;
+    sqlite3_stmt* ins = nullptr;
+    if (sqlite3_prepare_v2(db_, kInsertTrackSql, -1, &ins, nullptr) == SQLITE_OK) {
+        bind_track_insert(ins, t);
+        sqlite3_step(ins);
+        sqlite3_finalize(ins);
     }
-    save_cache_locked();
 }
 
 bool LibraryManager::add_folder(const std::string& utf8_path) {
@@ -1139,51 +1583,107 @@ void LibraryManager::remove_repo(const std::string& url) {
     if (f.is_open()) f << arr.dump(2, ' ', false, json::error_handler_t::replace);
 }
 
+int LibraryManager::get_track_count() const {
+    std::lock_guard<std::mutex> dblk(db_mutex_);
+    if (!db_) return 0;
+    int count = 0;
+    sqlite3_stmt* st = nullptr;
+    if (sqlite3_prepare_v2(db_, "SELECT COUNT(*) FROM tracks;", -1, &st, nullptr) == SQLITE_OK) {
+        if (sqlite3_step(st) == SQLITE_ROW) count = sqlite3_column_int(st, 0);
+        sqlite3_finalize(st);
+    }
+    return count;
+}
+
 std::vector<TrackRecord> LibraryManager::get_tracks_snapshot() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return tracks_;
+    std::lock_guard<std::mutex> dblk(db_mutex_);
+    std::vector<TrackRecord> out;
+    if (!db_) return out;
+    std::string sql = std::string("SELECT ") + kTrackColumnsSql + " FROM tracks " + sort_clause_for("default") + ";";
+    sqlite3_stmt* st = nullptr;
+    if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &st, nullptr) == SQLITE_OK) {
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            out.push_back(row_to_track(st));
+        }
+        sqlite3_finalize(st);
+    }
+    return out;
+}
+
+bool LibraryManager::find_track_by_id_db_locked(const std::string& id, TrackRecord& out) const {
+    if (!db_ || id.empty()) return false;
+    std::string sql = std::string("SELECT ") + kTrackColumnsSql + " FROM tracks WHERE id = ? LIMIT 1;";
+    sqlite3_stmt* st = nullptr;
+    bool found = false;
+    if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &st, nullptr) == SQLITE_OK) {
+        bind_text(st, 1, id);
+        if (sqlite3_step(st) == SQLITE_ROW) {
+            out = row_to_track(st);
+            found = true;
+        }
+        sqlite3_finalize(st);
+    }
+    return found;
+}
+
+bool LibraryManager::find_track_by_meta_db_locked(const std::string& title, const std::string& artist, TrackRecord& out) const {
+    if (!db_) return false;
+    std::string t = trim_meta(title);
+    std::string a = trim_meta(artist);
+    if (t.empty()) return false;
+    sqlite3_stmt* st = nullptr;
+    bool found = false;
+    if (!a.empty()) {
+        std::string sql = std::string("SELECT ") + kTrackColumnsSql +
+            " FROM tracks WHERE title = ? COLLATE NOCASE AND artist = ? COLLATE NOCASE LIMIT 1;";
+        if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &st, nullptr) == SQLITE_OK) {
+            bind_text(st, 1, t);
+            bind_text(st, 2, a);
+            if (sqlite3_step(st) == SQLITE_ROW) { out = row_to_track(st); found = true; }
+            sqlite3_finalize(st);
+        }
+        if (found) return true;
+    }
+    std::string sql = std::string("SELECT ") + kTrackColumnsSql +
+        " FROM tracks WHERE title = ? COLLATE NOCASE LIMIT 1;";
+    if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &st, nullptr) == SQLITE_OK) {
+        bind_text(st, 1, t);
+        if (sqlite3_step(st) == SQLITE_ROW) { out = row_to_track(st); found = true; }
+        sqlite3_finalize(st);
+    }
+    return found;
 }
 
 bool LibraryManager::find_track_by_id(const std::string& id, TrackRecord& out) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto it = id_index_.find(id);
-    if (it == id_index_.end()) return false;
-    out = tracks_[it->second];
-    return true;
+    std::lock_guard<std::mutex> dblk(db_mutex_);
+    return find_track_by_id_db_locked(id, out);
 }
 
 bool LibraryManager::find_track_by_path(const std::string& path, TrackRecord& out) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    std::string target = to_lower(path);
-    for (const auto& t : tracks_) {
-        if (to_lower(t.filePath) == target) { out = t; return true; }
+    std::lock_guard<std::mutex> dblk(db_mutex_);
+    if (!db_ || path.empty()) return false;
+    std::string sql = std::string("SELECT ") + kTrackColumnsSql + " FROM tracks WHERE file_path_lower = ? LIMIT 1;";
+    sqlite3_stmt* st = nullptr;
+    bool found = false;
+    if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &st, nullptr) == SQLITE_OK) {
+        bind_text(st, 1, to_lower(path));
+        if (sqlite3_step(st) == SQLITE_ROW) { out = row_to_track(st); found = true; }
+        sqlite3_finalize(st);
     }
-    return false;
+    return found;
 }
 
 bool LibraryManager::find_track_by_meta(const std::string& title, const std::string& artist, TrackRecord& out) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    std::string tl = to_lower(trim_meta(title));
-    std::string al = to_lower(trim_meta(artist));
-    if (tl.empty()) return false;
-    for (const auto& t : tracks_) {
-        if (to_lower(trim_meta(t.title)) == tl && (al.empty() || to_lower(trim_meta(t.artist)) == al)) {
-            out = t;
-            return true;
-        }
-    }
-    for (const auto& t : tracks_) {
-        if (to_lower(trim_meta(t.title)) == tl) { out = t; return true; }
-    }
-    return false;
+    std::lock_guard<std::mutex> dblk(db_mutex_);
+    return find_track_by_meta_db_locked(title, artist, out);
 }
 
 json LibraryManager::get_sync_payload_json() const {
     std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> dblk(db_mutex_);
     auto meta_for = [&](const std::string& id) -> json {
-        auto it = id_index_.find(id);
-        if (it == id_index_.end()) return nullptr;
-        const auto& t = tracks_[it->second];
+        TrackRecord t;
+        if (!find_track_by_id_db_locked(id, t)) return nullptr;
         return {{"id", t.id}, {"title", t.title}, {"artist", t.artist}, {"album", t.album}};
     };
 
@@ -1219,20 +1719,14 @@ json LibraryManager::get_sync_payload_json() const {
 int LibraryManager::merge_synced_collections(const json& incoming) {
     if (!incoming.is_object()) return 0;
     std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> dblk(db_mutex_);
     int merged = 0;
 
     auto resolve_local_id = [&](const json& item) -> std::string {
+        TrackRecord tr;
         std::string id = item.value("id", "");
-        if (!id.empty() && id_index_.count(id)) return id;
-        std::string tl = to_lower(trim_meta(item.value("title", "")));
-        std::string al = to_lower(trim_meta(item.value("artist", "")));
-        if (tl.empty()) return {};
-        for (const auto& t : tracks_) {
-            if (to_lower(trim_meta(t.title)) == tl && (al.empty() || to_lower(trim_meta(t.artist)) == al)) return t.id;
-        }
-        for (const auto& t : tracks_) {
-            if (to_lower(trim_meta(t.title)) == tl) return t.id;
-        }
+        if (!id.empty() && find_track_by_id_db_locked(id, tr)) return tr.id;
+        if (find_track_by_meta_db_locked(item.value("title", ""), item.value("artist", ""), tr)) return tr.id;
         return {};
     };
 
@@ -1304,39 +1798,175 @@ json LibraryManager::get_collections_json() const {
     };
 }
 
-json LibraryManager::get_library_json(const std::string& query, int limit) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    std::string q = to_lower(query);
-    json arr = json::array();
-    int count = 0;
-    for (const auto& t : tracks_) {
-        if (!q.empty()) {
-            if (to_lower(t.title).find(q) == std::string::npos &&
-                to_lower(t.artist).find(q) == std::string::npos &&
-                to_lower(t.album).find(q) == std::string::npos)
-                continue;
+LibraryPage LibraryManager::query_library_page(const std::string& query, int limit, int offset, const std::string& sort) const {
+    LibraryPage page;
+    page.items  = json::array();
+    page.offset = std::max(0, offset);
+    page.limit  = std::max(0, limit);
+
+    std::lock_guard<std::mutex> dblk(db_mutex_);
+    if (!db_) return page;
+
+    std::string qtrim = trim_meta(query);
+    std::string sql_cols =
+        "t.id, t.file_path, t.file_name, t.folder_name, t.title, t.artist, t.album, t.genre, t.composer, t.work, "
+        "t.extension, t.duration_ms, t.file_size_bytes, t.sample_rate_hz, t.bit_depth, t.added_epoch_ms, "
+        "t.is_dsd, t.is_sacd_iso, t.is_cue_sheet, t.sacd_track_index, t.track_number, "
+        "t.rg_track_db, t.rg_album_db, t.has_rg_track, t.has_rg_album";
+
+    auto run_select = [&](const std::string& count_sql, const std::string& select_sql, const std::string& bind_param, bool is_like) -> bool {
+        int total = 0;
+        sqlite3_stmt* cst = nullptr;
+        if (sqlite3_prepare_v2(db_, count_sql.c_str(), -1, &cst, nullptr) != SQLITE_OK) return false;
+        if (!bind_param.empty()) {
+            const int nbinds = is_like ? 6 : 1;
+            for (int i = 1; i <= nbinds; ++i) bind_text(cst, i, bind_param);
         }
-        arr.push_back(t.to_json());
-        if (limit > 0 && ++count >= limit) break;
+        if (sqlite3_step(cst) == SQLITE_ROW) total = sqlite3_column_int(cst, 0);
+        sqlite3_finalize(cst);
+
+        if (total == 0 && !bind_param.empty() && !is_like) return false; // Permitir fallback LIKE
+
+        page.total = total;
+        sqlite3_stmt* st = nullptr;
+        if (sqlite3_prepare_v2(db_, select_sql.c_str(), -1, &st, nullptr) != SQLITE_OK) return false;
+        int next_idx = 1;
+        if (!bind_param.empty()) {
+            const int nbinds = is_like ? 6 : 1;
+            for (int i = 0; i < nbinds; ++i) bind_text(st, next_idx++, bind_param);
+        }
+        if (page.limit > 0) {
+            sqlite3_bind_int(st, next_idx++, page.limit);
+            sqlite3_bind_int(st, next_idx++, page.offset);
+        }
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            page.items.push_back(row_to_track(st).to_json());
+        }
+        sqlite3_finalize(st);
+        page.hasMore = (page.limit > 0) && (page.offset + static_cast<int>(page.items.size()) < page.total);
+        return true;
+    };
+
+    const std::string limit_sql = (page.limit > 0) ? " LIMIT ? OFFSET ?;" : ";";
+    const std::string order_sql = sort_clause_for(sort, "t");
+
+    if (qtrim.empty()) {
+        std::string cnt = "SELECT COUNT(*) FROM tracks t;";
+        std::string sel = "SELECT " + sql_cols + " FROM tracks t " + order_sql + limit_sql;
+        run_select(cnt, sel, "", false);
+        return page;
     }
-    return arr;
+
+    // 1. Búsqueda principal ultrarrápida con FTS5 (unicode61 + remove_diacritics 2)
+    std::string fts_q = build_fts_match_query(qtrim);
+    if (!fts_q.empty()) {
+        std::string cnt = "SELECT COUNT(*) FROM tracks_fts JOIN tracks t ON t.rowid = tracks_fts.rowid WHERE tracks_fts MATCH ?;";
+        std::string sel = "SELECT " + sql_cols + " FROM tracks_fts JOIN tracks t ON t.rowid = tracks_fts.rowid WHERE tracks_fts MATCH ? " + order_sql + limit_sql;
+        if (run_select(cnt, sel, fts_q, false)) return page;
+    }
+
+    // 2. Fallback LIKE (subcadenas arbitrarias, signos de puntuación o extensiones)
+    std::string like_p = escape_like_pattern(qtrim);
+    std::string where_like =
+        "WHERE (t.title LIKE ? ESCAPE '\\' OR t.artist LIKE ? ESCAPE '\\' OR t.album LIKE ? ESCAPE '\\' "
+        "OR t.composer LIKE ? ESCAPE '\\' OR t.work LIKE ? ESCAPE '\\' OR t.extension LIKE ? ESCAPE '\\')";
+    std::string cnt = "SELECT COUNT(*) FROM tracks t " + where_like + ";";
+    std::string sel = "SELECT " + sql_cols + " FROM tracks t " + where_like + " " + order_sql + limit_sql;
+    run_select(cnt, sel, like_p, true);
+    return page;
 }
 
-bool LibraryManager::get_artwork_bytes(const std::string& track_id, std::vector<uint8_t>& out_bytes, std::string& out_mime) {
-    {
-        std::lock_guard<std::mutex> lock(art_mutex_);
-        auto it = art_cache_.find(track_id);
-        if (it != art_cache_.end()) {
-            art_lru_.splice(art_lru_.begin(), art_lru_, it->second.second);
-            out_bytes = it->second.first.bytes;
-            out_mime  = it->second.first.mime;
-            return true;
+json LibraryManager::get_library_json(const std::string& query, int limit) const {
+    return query_library_page(query, limit, 0, "default").items;
+}
+
+bool LibraryManager::ByteBoundedArtCache::get(const std::string& key, std::vector<uint8_t>& out_bytes, std::string& out_mime) {
+    auto it = map.find(key);
+    if (it == map.end()) return false;
+    lru.splice(lru.begin(), lru, it->second.second);
+    out_bytes = it->second.first.bytes;
+    out_mime  = it->second.first.mime;
+    return true;
+}
+
+void LibraryManager::ByteBoundedArtCache::put(const std::string& key, std::vector<uint8_t> bytes, std::string mime) {
+    const size_t sz = bytes.size();
+    if (sz == 0 || (max_bytes > 0 && sz > max_bytes)) return;
+    auto existing = map.find(key);
+    if (existing != map.end()) {
+        cur_bytes -= existing->second.first.bytes.size();
+        lru.erase(existing->second.second);
+        map.erase(existing);
+    }
+    while (!lru.empty() && ((max_bytes > 0 && cur_bytes + sz > max_bytes) || (max_items > 0 && map.size() >= max_items))) {
+        auto victim = map.find(lru.back());
+        if (victim != map.end()) {
+            cur_bytes -= victim->second.first.bytes.size();
+            map.erase(victim);
         }
+        lru.pop_back();
+    }
+    lru.push_front(key);
+    cur_bytes += sz;
+    map[key] = {{std::move(bytes), std::move(mime)}, lru.begin()};
+}
+
+void LibraryManager::ByteBoundedArtCache::clear() {
+    map.clear();
+    lru.clear();
+    cur_bytes = 0;
+}
+
+bool LibraryManager::get_artwork_bytes(const std::string& track_id, std::vector<uint8_t>& out_bytes, std::string& out_mime, bool thumbnail) {
+    if (track_id.empty()) return false;
+
+    if (!thumbnail) {
+        std::lock_guard<std::mutex> lock(art_mutex_);
+        if (art_full_cache_.get(track_id, out_bytes, out_mime)) return true;
         if (art_misses_.count(track_id)) return false;
     }
 
     TrackRecord tr;
     if (!find_track_by_id(track_id, tr)) return false;
+
+    std::string thumb_key = track_id;
+    std::string disk_thumb_path;
+    if (thumbnail) {
+        std::string alb_l = to_lower(trim_meta(tr.album));
+        std::string art_l = to_lower(trim_meta(tr.artist));
+        if (!alb_l.empty() && alb_l != "unknown album" && alb_l != to_lower(tr.folderName)) {
+            thumb_key = fnv1a_id("alb:" + alb_l + "|" + art_l);
+        }
+        {
+            std::lock_guard<std::mutex> lock(art_mutex_);
+            if (art_thumb_cache_.get(thumb_key, out_bytes, out_mime)) return true;
+            if (art_misses_.count(thumb_key)) return false;
+        }
+#ifdef _WIN32
+        disk_thumb_path = thumbs_dir_ + "\\t_" + thumb_key + ".jpg";
+#else
+        disk_thumb_path = thumbs_dir_ + "/t_" + thumb_key + ".jpg";
+#endif
+        std::error_code ec;
+        fs::path tp = hifi_fs_path(disk_thumb_path);
+        if (fs::is_regular_file(tp, ec)) {
+            auto fsz = fs::file_size(tp, ec);
+            if (fsz > 64 && fsz < 2 * 1024 * 1024) {
+                std::ifstream tf(tp, std::ios::binary);
+                std::vector<uint8_t> tbytes((std::istreambuf_iterator<char>(tf)), std::istreambuf_iterator<char>());
+                if (!tbytes.empty()) {
+                    std::string tmime = detect_mime(tbytes, "image/jpeg");
+                    {
+                        std::lock_guard<std::mutex> lock(art_mutex_);
+                        art_thumb_cache_.put(thumb_key, tbytes, tmime);
+                    }
+                    out_bytes = std::move(tbytes);
+                    out_mime  = std::move(tmime);
+                    return true;
+                }
+            }
+        }
+    }
 
     std::vector<uint8_t> bytes;
     std::string mime = "image/jpeg";
@@ -1406,7 +2036,6 @@ bool LibraryManager::get_artwork_bytes(const std::string& track_id, std::vector<
                 try_cover_in_dir(parent / "Scans") ||
                 try_cover_in_dir(parent / "Covers");
 
-        // Si es DSD/ISO/álbum sin portada en su carpeta, buscar en carpetas hermanas del directorio padre (ej. carpeta del SACD ISO)
         if (!found && parent.has_parent_path()) {
             fs::path grand = parent.parent_path();
             std::string album_l = to_lower(tr.album);
@@ -1444,28 +2073,42 @@ bool LibraryManager::get_artwork_bytes(const std::string& track_id, std::vector<
         }
     }
 
-    std::lock_guard<std::mutex> lock(art_mutex_);
     if (!found || bytes.empty()) {
-        art_misses_.insert(track_id);
+        std::lock_guard<std::mutex> lock(art_mutex_);
+        art_misses_.insert(thumbnail ? thumb_key : track_id);
         return false;
     }
+
     mime = detect_mime(bytes, mime);
-    if (art_cache_.size() >= 140 && !art_lru_.empty()) {
-        art_cache_.erase(art_lru_.back());
-        art_lru_.pop_back();
+
+    if (thumbnail) {
+        std::vector<uint8_t> jpeg_thumb;
+        if (resize_image_to_thumb_jpeg(bytes, 256, jpeg_thumb) && !jpeg_thumb.empty()) {
+            bytes = std::move(jpeg_thumb);
+            mime  = "image/jpeg";
+            std::string tmp_path = disk_thumb_path + ".tmp";
+            {
+                std::ofstream of(hifi_fs_path(tmp_path), std::ios::binary | std::ios::trunc);
+                if (of.is_open()) {
+                    of.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+                }
+            }
+            std::error_code ec;
+            fs::rename(hifi_fs_path(tmp_path), hifi_fs_path(disk_thumb_path), ec);
+            if (ec) fs::remove(hifi_fs_path(tmp_path), ec);
+        }
+        {
+            std::lock_guard<std::mutex> lock(art_mutex_);
+            art_thumb_cache_.put(thumb_key, bytes, mime);
+        }
+    } else {
+        std::lock_guard<std::mutex> lock(art_mutex_);
+        art_full_cache_.put(track_id, bytes, mime);
     }
-    art_lru_.push_front(track_id);
-    art_cache_[track_id] = {{bytes, mime}, art_lru_.begin()};
+
     out_bytes = std::move(bytes);
     out_mime  = std::move(mime);
     return true;
-}
-
-void LibraryManager::save_cache_locked() {
-    json arr = json::array();
-    for (const auto& t : tracks_) arr.push_back(t.to_json());
-    std::ofstream f(hifi_fs_path(cache_path_));
-    if (f.is_open()) f << arr.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 void LibraryManager::save_collections_locked() {

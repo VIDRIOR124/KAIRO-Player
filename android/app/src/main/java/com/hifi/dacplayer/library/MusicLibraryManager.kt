@@ -1,6 +1,9 @@
 package com.hifi.dacplayer.library
 
+import android.content.ComponentCallbacks2
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
@@ -37,6 +40,8 @@ class MusicLibraryManager(private val context: Context) {
         private const val KEY_FOLDERS = "saved_folder_uris"
         private const val KEY_HAS_SCANNED_ONCE = "has_scanned_once"
         private const val CACHE_FILE_NAME = "library_tracks_cache.json"
+        private const val DB_FILE_NAME = "kairo_library.db"
+        private const val DB_VERSION = 1
 
         private val AUDIO_EXTENSIONS = setOf(
             "flac", "wav", "dsf", "dff", "iso", "cue", "mp3", "m4a", "aac", "ogg", "opus"
@@ -51,17 +56,103 @@ class MusicLibraryManager(private val context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val cacheFile = File(context.applicationContext.filesDir, CACHE_FILE_NAME)
+    private val dbHelper = LibraryDbHelper(context.applicationContext)
     private val thumbCacheDir = File(context.applicationContext.cacheDir, "art_thumbs").apply { mkdirs() }
 
     // Semáforo para no saturar I/O al decodificar portadas mientras se hace scroll rápido
     private val artworkSemaphore = Semaphore(4)
     private val missingArtworkIds = Collections.synchronizedSet(HashSet<String>())
 
-    // Caché en memoria adaptativo (~24–48 MB) de thumbnails de portadas decodificadas
+    // Caché en memoria adaptativo (16–32 MB) de thumbnails de portadas decodificadas
     private val artworkCache = object : LruCache<String, Bitmap>(
-        ((Runtime.getRuntime().maxMemory() / 1024L) / 8L).toInt().coerceIn(24 * 1024, 48 * 1024)
+        ((Runtime.getRuntime().maxMemory() / 1024L) / 8L).toInt().coerceIn(16 * 1024, 32 * 1024)
     ) {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
+
+    fun trimArtworkMemory(level: Int) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            artworkCache.evictAll()
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            artworkCache.trimToSize(artworkCache.maxSize() / 2)
+        }
+    }
+
+    private class LibraryDbHelper(context: Context) : SQLiteOpenHelper(context, DB_FILE_NAME, null, DB_VERSION) {
+        @Volatile var hasFts5: Boolean = false
+            private set
+
+        override fun onConfigure(db: SQLiteDatabase) {
+            super.onConfigure(db)
+            db.enableWriteAheadLogging()
+        }
+
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS tracks (
+                    rowid INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id TEXT NOT NULL UNIQUE,
+                    uri TEXT NOT NULL,
+                    folder_name TEXT NOT NULL DEFAULT '',
+                    display_name TEXT NOT NULL DEFAULT '',
+                    title TEXT NOT NULL DEFAULT '',
+                    artist TEXT NOT NULL DEFAULT '',
+                    album TEXT NOT NULL DEFAULT '',
+                    genre TEXT NOT NULL DEFAULT '',
+                    composer TEXT NOT NULL DEFAULT '',
+                    extension TEXT NOT NULL DEFAULT '',
+                    sample_rate INTEGER NOT NULL DEFAULT 0,
+                    duration_ms INTEGER NOT NULL DEFAULT 0,
+                    badge TEXT NOT NULL DEFAULT 'STD',
+                    cover_file_uri TEXT,
+                    sacd_track_index INTEGER NOT NULL DEFAULT -1,
+                    track_number INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_tracks_sort ON tracks(artist COLLATE NOCASE, album COLLATE NOCASE, track_number, title COLLATE NOCASE)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_tracks_uri ON tracks(uri)")
+            createFts(db)
+        }
+
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            // Schema v1
+        }
+
+        private fun createFts(db: SQLiteDatabase) {
+            try {
+                db.execSQL(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(" +
+                        "title, artist, album, composer, genre, content='tracks', content_rowid='rowid', tokenize='unicode61')"
+                )
+                db.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS tracks_ai AFTER INSERT ON tracks BEGIN " +
+                        "INSERT INTO tracks_fts(rowid, title, artist, album, composer, genre) VALUES (new.rowid, new.title, new.artist, new.album, new.composer, new.genre); END"
+                )
+                db.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS tracks_ad AFTER DELETE ON tracks BEGIN " +
+                        "INSERT INTO tracks_fts(tracks_fts, rowid, title, artist, album, composer, genre) VALUES ('delete', old.rowid, old.title, old.artist, old.album, old.composer, old.genre); END"
+                )
+                hasFts5 = true
+            } catch (_: Exception) {
+                hasFts5 = false
+                runCatching {
+                    db.execSQL(
+                        "CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts4(" +
+                            "title, artist, album, composer, genre, content='tracks')"
+                    )
+                    db.execSQL(
+                        "CREATE TRIGGER IF NOT EXISTS tracks_ai AFTER INSERT ON tracks BEGIN " +
+                            "INSERT INTO tracks_fts(docid, title, artist, album, composer, genre) VALUES (new.rowid, new.title, new.artist, new.album, new.composer, new.genre); END"
+                    )
+                    db.execSQL(
+                        "CREATE TRIGGER IF NOT EXISTS tracks_ad AFTER DELETE ON tracks BEGIN " +
+                            "DELETE FROM tracks_fts WHERE docid = old.rowid; END"
+                    )
+                }
+            }
+        }
     }
 
     /** Clave compartida por álbum para no decodificar ni duplicar en RAM 15 veces la misma portada. */
@@ -96,11 +187,42 @@ class MusicLibraryManager(private val context: Context) {
         return getCachedArtwork(key, maxSizePx) ?: getCachedArtwork(track.id, maxSizePx)
     }
 
-    /**
-     * Carga instantánea (<20 ms) de la biblioteca previamente escaneada desde caché JSON en disco.
-     */
-    suspend fun loadCachedTracks(): List<LibraryTrack> = withContext(Dispatchers.IO) {
-        if (!cacheFile.exists()) return@withContext emptyList()
+    private fun readTrackFromCursor(c: android.database.Cursor): LibraryTrack {
+        val coverStr = if (c.isNull(12)) null else c.getString(12)?.takeIf { it.isNotBlank() }
+        val badgeName = c.getString(11) ?: "STD"
+        val badge = runCatching { AudioQualityBadge.valueOf(badgeName) }.getOrDefault(AudioQualityBadge.STD)
+        return LibraryTrack(
+            id = c.getString(0),
+            uri = Uri.parse(c.getString(1)),
+            folderName = c.getString(2) ?: "",
+            displayName = c.getString(3) ?: "",
+            title = c.getString(4) ?: "",
+            artist = c.getString(5) ?: "",
+            album = c.getString(6) ?: "",
+            genre = c.getString(7) ?: "",
+            composer = c.getString(8) ?: "",
+            extension = c.getString(9) ?: "",
+            sampleRate = c.getInt(10),
+            durationMs = c.getLong(15),
+            badge = badge,
+            coverFileUri = coverStr?.let { Uri.parse(it) },
+            sacdTrackIndex = c.getInt(13),
+            trackNumber = c.getInt(14)
+        )
+    }
+
+    private fun dbTrackCount(): Int {
+        return try {
+            dbHelper.readableDatabase.rawQuery("SELECT COUNT(*) FROM tracks", null).use { c ->
+                if (c.moveToFirst()) c.getInt(0) else 0
+            }
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    private fun migrateLegacyJsonIfNeeded() {
+        if (!cacheFile.exists() || dbTrackCount() > 0) return
         try {
             val arr = JSONArray(cacheFile.readText())
             val list = ArrayList<LibraryTrack>(arr.length())
@@ -109,8 +231,8 @@ class MusicLibraryManager(private val context: Context) {
                 val uriStr = o.optString("uri").takeIf { it.isNotBlank() } ?: continue
                 val trackId = o.optString("id").takeIf { it.isNotBlank() } ?: uriStr
                 val coverStr = o.optString("coverFileUri").takeIf { it.isNotBlank() }
-                val badgeName = o.optString("badge", "STD")
-                val badge = runCatching { AudioQualityBadge.valueOf(badgeName) }.getOrDefault(AudioQualityBadge.STD)
+                val badge = runCatching { AudioQualityBadge.valueOf(o.optString("badge", "STD")) }
+                    .getOrDefault(AudioQualityBadge.STD)
                 list.add(
                     LibraryTrack(
                         id = trackId,
@@ -132,42 +254,108 @@ class MusicLibraryManager(private val context: Context) {
                     )
                 )
             }
-            DiagnosticLog.i(TAG, "Loaded ${list.size} track(s) instantaneously from disk cache")
+            if (list.isNotEmpty()) {
+                saveCachedTracks(list)
+                runCatching { cacheFile.renameTo(File(cacheFile.parentFile, "$CACHE_FILE_NAME.bak")) }
+                DiagnosticLog.i(TAG, "Migrated ${list.size} track(s) from legacy JSON to SQLite WAL")
+            }
+        } catch (e: Exception) {
+            DiagnosticLog.w(TAG, "Legacy JSON migration skipped: ${e.message}")
+        }
+    }
+
+    /**
+     * Carga instantánea (<20 ms) de la biblioteca desde SQLite WAL (con migración automática desde JSON).
+     */
+    suspend fun loadCachedTracks(): List<LibraryTrack> = withContext(Dispatchers.IO) {
+        try {
+            migrateLegacyJsonIfNeeded()
+            val list = ArrayList<LibraryTrack>()
+            val sql = "SELECT id, uri, folder_name, display_name, title, artist, album, genre, composer, " +
+                "extension, sample_rate, badge, cover_file_uri, sacd_track_index, track_number, duration_ms " +
+                "FROM tracks ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, " +
+                "CASE WHEN track_number > 0 THEN track_number ELSE 999999 END, title COLLATE NOCASE"
+            dbHelper.readableDatabase.rawQuery(sql, null).use { c ->
+                while (c.moveToNext()) list.add(readTrackFromCursor(c))
+            }
+            DiagnosticLog.i(TAG, "Loaded ${list.size} track(s) from SQLite WAL")
             list
         } catch (e: Exception) {
-            DiagnosticLog.w(TAG, "Failed to read library cache: ${e.message}")
+            DiagnosticLog.w(TAG, "Failed to read SQLite library: ${e.message}")
             emptyList()
         }
     }
 
+    /** Búsqueda indexada FTS5/FTS4 con fallback LIKE en SQLite. */
+    suspend fun searchTracks(query: String, limit: Int = 200): List<LibraryTrack> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext loadCachedTracks().take(limit)
+        val cols = "t.id, t.uri, t.folder_name, t.display_name, t.title, t.artist, t.album, t.genre, t.composer, " +
+            "t.extension, t.sample_rate, t.badge, t.cover_file_uri, t.sacd_track_index, t.track_number, t.duration_ms"
+        val tokens = trimmed.split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() }
+        val result = ArrayList<LibraryTrack>()
+        try {
+            if (tokens.isNotEmpty()) {
+                val ftsQuery = tokens.joinToString(" ") { "\"$it\"*" }
+                val sql = "SELECT $cols FROM tracks_fts JOIN tracks t ON t.rowid = tracks_fts.rowid WHERE tracks_fts MATCH ? LIMIT ?"
+                runCatching {
+                    dbHelper.readableDatabase.rawQuery(sql, arrayOf(ftsQuery, limit.toString())).use { c ->
+                        while (c.moveToNext()) result.add(readTrackFromCursor(c))
+                    }
+                }
+            }
+            if (result.isEmpty()) {
+                val like = "%${trimmed.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")}%"
+                val sql = "SELECT $cols FROM tracks t WHERE t.title LIKE ? ESCAPE '\\' OR t.artist LIKE ? ESCAPE '\\' " +
+                    "OR t.album LIKE ? ESCAPE '\\' OR t.composer LIKE ? ESCAPE '\\' LIMIT ?"
+                dbHelper.readableDatabase.rawQuery(sql, arrayOf(like, like, like, like, limit.toString())).use { c ->
+                    while (c.moveToNext()) result.add(readTrackFromCursor(c))
+                }
+            }
+        } catch (e: Exception) {
+            DiagnosticLog.w(TAG, "SQLite search error: ${e.message}")
+        }
+        result
+    }
+
     private fun saveCachedTracks(tracks: List<LibraryTrack>) {
         try {
-            val arr = JSONArray()
-            for (t in tracks) {
-                arr.put(
-                    JSONObject().apply {
-                        put("id", t.id)
-                        put("uri", t.uri.toString())
-                        put("folderName", t.folderName)
-                        put("displayName", t.displayName)
-                        put("title", t.title)
-                        put("artist", t.artist)
-                        put("album", t.album)
-                        put("genre", t.genre)
-                        put("composer", t.composer)
-                        put("extension", t.extension)
-                        put("sampleRate", t.sampleRate)
-                        put("durationMs", t.durationMs)
-                        put("badge", t.badge.name)
-                        if (t.coverFileUri != null) put("coverFileUri", t.coverFileUri.toString())
-                        if (t.sacdTrackIndex >= 0) put("sacdTrackIndex", t.sacdTrackIndex)
-                        if (t.trackNumber > 0) put("trackNumber", t.trackNumber)
-                    }
-                )
+            val db = dbHelper.writableDatabase
+            val sql = "INSERT OR REPLACE INTO tracks (" +
+                "id, uri, folder_name, display_name, title, artist, album, genre, composer, " +
+                "extension, sample_rate, duration_ms, badge, cover_file_uri, sacd_track_index, track_number" +
+                ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            db.beginTransactionNonExclusive()
+            try {
+                db.execSQL("DELETE FROM tracks")
+                val stmt = db.compileStatement(sql)
+                for (t in tracks) {
+                    stmt.clearBindings()
+                    stmt.bindString(1, t.id)
+                    stmt.bindString(2, t.uri.toString())
+                    stmt.bindString(3, t.folderName)
+                    stmt.bindString(4, t.displayName)
+                    stmt.bindString(5, t.title)
+                    stmt.bindString(6, t.artist)
+                    stmt.bindString(7, t.album)
+                    stmt.bindString(8, t.genre)
+                    stmt.bindString(9, t.composer)
+                    stmt.bindString(10, t.extension)
+                    stmt.bindLong(11, t.sampleRate.toLong())
+                    stmt.bindLong(12, t.durationMs)
+                    stmt.bindString(13, t.badge.name)
+                    if (t.coverFileUri != null) stmt.bindString(14, t.coverFileUri.toString()) else stmt.bindNull(14)
+                    stmt.bindLong(15, t.sacdTrackIndex.toLong())
+                    stmt.bindLong(16, t.trackNumber.toLong())
+                    stmt.executeInsert()
+                }
+                stmt.close()
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
             }
-            cacheFile.writeText(arr.toString())
         } catch (e: Exception) {
-            DiagnosticLog.w(TAG, "Failed to save library cache: ${e.message}")
+            DiagnosticLog.w(TAG, "Failed to save SQLite library: ${e.message}")
         }
     }
 
@@ -200,9 +388,13 @@ class MusicLibraryManager(private val context: Context) {
     }
 
     fun hasCompletedScanOrCache(): Boolean =
-        cacheFile.exists() || prefs.getBoolean(KEY_HAS_SCANNED_ONCE, false)
+        dbTrackCount() > 0 || cacheFile.exists() || prefs.getBoolean(KEY_HAS_SCANNED_ONCE, false)
 
     fun clearCache() {
+        try {
+            dbHelper.writableDatabase.execSQL("DELETE FROM tracks")
+        } catch (_: Exception) {
+        }
         try {
             if (cacheFile.exists()) cacheFile.delete()
         } catch (_: Exception) {

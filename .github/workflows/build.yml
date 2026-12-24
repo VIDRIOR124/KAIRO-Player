@@ -95,6 +95,7 @@ jobs:
           INCS=(
             -Iwindows/src
             -Iwindows/third_party
+            -Iwindows/third_party/sqlite3
             -Iwindows/third_party/webview2/build/native/include
             -Iwindows/include_compat
             -Iandroid/app/src/main/cpp
@@ -118,6 +119,13 @@ jobs:
             echo "CC  [arm64] $name.c"
             aarch64-w64-mingw32-gcc -std=c11 -O3 -flto -fno-math-errno -fno-trapping-math -DNO_SSE2=1 "${INCS[@]}" -c "$src" -o "build_obj_arm64/${name}.o"
           done
+
+          echo "CC  [arm64] sqlite3.c"
+          aarch64-w64-mingw32-gcc -std=c11 -O3 -fno-math-errno -fno-trapping-math \
+            -DSQLITE_ENABLE_FTS5 -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION \
+            -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1 \
+            -Wno-unused-parameter -Wno-unused-variable -Wno-implicit-fallthrough \
+            -c windows/third_party/sqlite3/sqlite3.c -o build_obj_arm64/sqlite3.o
 
           CPP_SRCS=(
             android/app/src/main/cpp/audio/parametric_eq.cpp
@@ -159,7 +167,7 @@ jobs:
           echo "LD  [arm64] KAIROPlayer.exe"
           aarch64-w64-mingw32-g++ -O3 -flto -mwindows -municode -o dist_arm64/KAIROPlayer.exe build_obj_arm64/*.o \
             -static -lole32 -loleaut32 -luuid -lmfplat -lmfreadwrite -lmfuuid -lpropsys \
-            -ladvapi32 -luser32 -lgdi32 -ldwmapi -lshell32 -lws2_32 -liphlpapi -lwinhttp -lbcrypt
+            -ladvapi32 -luser32 -lgdi32 -ldwmapi -lshell32 -lws2_32 -liphlpapi -lwinhttp -lbcrypt -lwindowscodecs
 
       - name: Verify Windows ARM64 binary & DLL imports
         run: |

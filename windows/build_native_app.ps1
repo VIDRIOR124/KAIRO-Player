@@ -44,6 +44,7 @@ $compatHeader = Join-Path $compatDir "win_posix_compat.h"
 $incFlags = @(
     "-I$nativeRoot\src",
     "-I$nativeRoot\third_party",
+    "-I$nativeRoot\third_party\sqlite3",
     "-I$nativeRoot\third_party\webview2\build\native\include",
     "-I$compatDir",
     "-I$androidCpp",
@@ -76,6 +77,20 @@ foreach ($src in $cSources) {
     }
     $objs += $obj
 }
+
+# 1b. SQLite 3 Amalgamation (FTS5, WAL, sin -flto para enlace rápido)
+$sqliteSrc = "$nativeRoot\third_party\sqlite3\sqlite3.c"
+$sqliteObj = Join-Path $objDir "sqlite3.o"
+if (-not (Test-Path $sqliteObj) -or (Get-Item $sqliteSrc).LastWriteTime -gt (Get-Item $sqliteObj).LastWriteTime) {
+    Write-Host "CC  [$Arch] sqlite3.c"
+    & $gcc -std=c11 -O3 -fno-math-errno -fno-trapping-math `
+        -DSQLITE_ENABLE_FTS5 -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION `
+        -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1 `
+        -Wno-unused-parameter -Wno-unused-variable -Wno-implicit-fallthrough `
+        -c $sqliteSrc -o $sqliteObj
+    if ($LASTEXITCODE -ne 0) { throw "Failed compiling $sqliteSrc" }
+}
+$objs += $sqliteObj
 
 # 2. Motor C++20 completo (DSD/SACD/FLAC/EQ + WASAPI/ASIO + Library + HTTP/UDP Connect + Win32 WebView2)
 $cppSources = @(
@@ -130,7 +145,7 @@ Write-Host "LD  [$Arch] KAIROPlayer.exe"
 & $gppExe -O3 -flto -mwindows -municode -o $outExe $objs `
     -static -static-libgcc -static-libstdc++ `
     -lole32 -loleaut32 -luuid -lmfplat -lmfreadwrite -lmfuuid -lpropsys `
-    -ladvapi32 -luser32 -lgdi32 -ldwmapi -lshell32 -lws2_32 -liphlpapi -lwinhttp -lbcrypt
+    -ladvapi32 -luser32 -lgdi32 -ldwmapi -lshell32 -lws2_32 -liphlpapi -lwinhttp -lbcrypt -lwindowscodecs
 if ($LASTEXITCODE -ne 0) { throw "Failed linking KAIROPlayer.exe ($Arch)" }
 
 Copy-Item "$nativeRoot\third_party\webview2\build\native\$Arch\WebView2Loader.dll" "$distDir\WebView2Loader.dll" -Force

@@ -47,6 +47,11 @@ const state = {
   queueSearch: '',
   tracks: [],
   tracksById: new Map(),
+  libraryTotal: 0,
+  _libLoadGen: 0,
+  _vScrollCleanup: null,
+  _searchReqId: 0,
+  _searchTimer: 0,
   bootstrap: null,
   status: null,
   repoItems: [],
@@ -239,9 +244,12 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function artUrl(trackId, isRemote = false) {
+function artUrl(trackId, isRemote = false, fullRes = false) {
   if (!trackId) return '';
-  return isRemote ? `/api/connect/remote-track-art?id=${encodeURIComponent(trackId)}` : `/api/track-art?id=${encodeURIComponent(trackId)}`;
+  if (isRemote) return `/api/connect/remote-track-art?id=${encodeURIComponent(trackId)}`;
+  return fullRes
+    ? `/api/track-art?id=${encodeURIComponent(trackId)}`
+    : `/api/track-art?id=${encodeURIComponent(trackId)}&thumb=1`;
 }
 
 function badgeClassAndText(track) {
@@ -305,12 +313,49 @@ function connectEventStream() {
 }
 
 async function loadAllData() {
-  const [boot, lib] = await Promise.all([api('/api/bootstrap'), api('/api/library')]);
+  const gen = ++state._libLoadGen;
+  const [boot, page] = await Promise.all([
+    api('/api/bootstrap'),
+    api('/api/library?paged=1&limit=250&offset=0')
+  ]);
+  if (gen !== state._libLoadGen) return;
   state.bootstrap = boot;
-  setTracks(lib);
-  // Si estamos dentro de una carpeta abierta, refrescar su contenido también
+  const firstItems = Array.isArray(page) ? page : (page?.items || []);
+  const total = Array.isArray(page) ? firstItems.length : (page?.total ?? firstItems.length);
+  state.libraryTotal = total;
+  setTracks(firstItems);
   if (state.drilldown?.folderFilter) {
     state.drilldown.tracks = tracksInFolder(state.drilldown.folderFilter);
+  }
+  const hasMore = !Array.isArray(page) && !!page?.hasMore;
+  if (hasMore) {
+    const MAX_PRELOAD = 25000;
+    const CHUNK = 1000;
+    const loadRest = async (offset) => {
+      if (gen !== state._libLoadGen || offset >= MAX_PRELOAD) return;
+      try {
+        const next = await api(`/api/library?paged=1&limit=${CHUNK}&offset=${offset}`);
+        if (gen !== state._libLoadGen) return;
+        const items = next?.items || [];
+        if (!items.length) return;
+        state.libraryTotal = next.total ?? state.libraryTotal;
+        for (const t of items) {
+          if (!state.tracksById.has(t.id)) {
+            state.tracks.push(t);
+            state.tracksById.set(t.id, t);
+          }
+        }
+        if (state.drilldown?.folderFilter) {
+          state.drilldown.tracks = tracksInFolder(state.drilldown.folderFilter);
+        }
+        if (next.hasMore && state.tracks.length < MAX_PRELOAD) {
+          setTimeout(() => loadRest(offset + items.length), 10);
+        } else if (['home', 'songs', 'albums', 'artists', 'genres', 'composers', 'quality', 'folders', 'favorites', 'recent'].includes(state.view)) {
+          renderMain();
+        }
+      } catch (_) {}
+    };
+    setTimeout(() => loadRest(firstItems.length), 15);
   }
 }
 
@@ -968,7 +1013,7 @@ async function applyStatusUpdate(st) {
       const mImg = $('mini-art');
       const mFb = $('mini-art-fallback');
       if (eff.trackId || eff.isRemote) {
-        const srcUrl = eff.isRemote ? `/api/connect/remote-art?t=${Date.now()}` : artUrl(eff.trackId);
+        const srcUrl = eff.isRemote ? `/api/connect/remote-art?t=${Date.now()}` : artUrl(eff.trackId, false, true);
         img.onload = () => {
           img.classList.remove('hidden');
           fb.classList.add('hidden');
@@ -1656,7 +1701,7 @@ function syncNowPlayingOverlay() {
     : (state.status?.dacName || 'FiiO KA13');
   $('np-btn-eq').classList.toggle('eq-on', !!state.bootstrap?.eq?.enabled);
 
-  const src = eff.isRemote ? `/api/connect/remote-art` : (eff.trackId ? artUrl(eff.trackId) : '');
+  const src = eff.isRemote ? `/api/connect/remote-art` : (eff.trackId ? artUrl(eff.trackId, false, true) : '');
   if (src) {
     const npImg = $('np-art');
     const npFb = $('np-art-fallback');
@@ -1688,6 +1733,7 @@ function syncNowPlayingOverlay() {
 // ── Renderizado de vistas del área central ───────────────────────────
 
 function renderMain() {
+  if (state._vScrollCleanup) { state._vScrollCleanup(); state._vScrollCleanup = null; }
   const root = $('content-scroll');
   root.classList.remove('view-enter');
   void root.offsetWidth;
@@ -1879,7 +1925,7 @@ function renderHome(root) {
 function renderSearch(root) {
   const q = state.searchQuery.trim().toLowerCase();
   const filtered = q ? state.tracks.filter((t) =>
-    t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q) || t.album.toLowerCase().includes(q)
+    (t.title || '').toLowerCase().includes(q) || (t.artist || '').toLowerCase().includes(q) || (t.album || '').toLowerCase().includes(q)
   ) : state.tracks.slice(0, 120);
 
   root.innerHTML = `
@@ -1890,13 +1936,34 @@ function renderSearch(root) {
     <div id="search-results"></div>`;
   const box = $('search-box');
   box.focus();
+  const runFtsSearch = (raw) => {
+    const reqId = ++state._searchReqId;
+    clearTimeout(state._searchTimer);
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      renderTracksBody($('search-results'), state.tracks.slice(0, 120), false);
+      return;
+    }
+    state._searchTimer = setTimeout(async () => {
+      try {
+        const page = await api(`/api/library?paged=1&q=${encodeURIComponent(trimmed)}&limit=300`);
+        if (reqId !== state._searchReqId || state.view !== 'search') return;
+        const items = page?.items || [];
+        renderTracksBody($('search-results'), items, false);
+      } catch (_) {}
+    }, 120);
+  };
   box.oninput = () => {
     state.searchQuery = box.value;
     const qq = state.searchQuery.trim().toLowerCase();
-    const list = qq ? state.tracks.filter((t) => t.title.toLowerCase().includes(qq) || t.artist.toLowerCase().includes(qq) || t.album.toLowerCase().includes(qq)) : state.tracks.slice(0, 120);
+    const list = qq ? state.tracks.filter((t) =>
+      (t.title || '').toLowerCase().includes(qq) || (t.artist || '').toLowerCase().includes(qq) || (t.album || '').toLowerCase().includes(qq)
+    ) : state.tracks.slice(0, 120);
     renderTracksBody($('search-results'), list, false);
+    runFtsSearch(state.searchQuery);
   };
   renderTracksBody($('search-results'), filtered, false);
+  if (q) runFtsSearch(state.searchQuery);
 }
 
 function renderAlbums(root) {
@@ -2023,24 +2090,60 @@ function renderTrackCollection(root, title, tracks, showBack = false) {
 }
 
 function renderTracksBody(mount, tracks, gridMode) {
+  if (state._vScrollCleanup) { state._vScrollCleanup(); state._vScrollCleanup = null; }
   if (!mount) return;
   if (!tracks.length) {
     mount.innerHTML = '<div class="lyrics-empty" style="height:160px;">Sin canciones</div>';
     return;
   }
 
-  const visible = tracks.slice(0, 400);
   if (gridMode) {
-    mount.innerHTML = `<div class="album-grid">${visible.map((t) => albumCardHtml(t, 'data-play-track', t.id)).join('')}</div>`;
-    mount.querySelectorAll('[data-play-track]').forEach((card) => {
-      card.onclick = () => playTrack(card.dataset.playTrack, tracks);
-    });
+    const BATCH = 120;
+    let rendered = Math.min(BATCH, tracks.length);
+    const grid = document.createElement('div');
+    grid.className = 'album-grid';
+    grid.innerHTML = tracks.slice(0, rendered).map((t) => albumCardHtml(t, 'data-play-track', t.id)).join('');
+    mount.innerHTML = '';
+    mount.appendChild(grid);
+    grid.onclick = (e) => {
+      const card = e.target.closest('[data-play-track]');
+      if (card) playTrack(card.dataset.playTrack, tracks);
+    };
+    if (rendered < tracks.length && typeof IntersectionObserver !== 'undefined') {
+      const sentinel = document.createElement('div');
+      sentinel.style.height = '1px';
+      mount.appendChild(sentinel);
+      const io = new IntersectionObserver((entries) => {
+        if (!entries.some((en) => en.isIntersecting)) return;
+        const nextEnd = Math.min(tracks.length, rendered + BATCH);
+        if (nextEnd <= rendered) return;
+        grid.insertAdjacentHTML('beforeend', tracks.slice(rendered, nextEnd).map((t) => albumCardHtml(t, 'data-play-track', t.id)).join(''));
+        rendered = nextEnd;
+        if (rendered >= tracks.length) { io.disconnect(); sentinel.remove(); }
+      }, { root: $('content-scroll'), rootMargin: '400px' });
+      io.observe(sentinel);
+      state._vScrollCleanup = () => io.disconnect();
+    }
     return;
   }
 
+  const scroller = $('content-scroll');
   const favSet = new Set(state.bootstrap?.collections?.favorites || []);
   const curId = state.status?.trackId || '';
-  mount.innerHTML = `<div class="track-list">${visible.map((t) => {
+  const ROW_H = 59;
+  const OVERSCAN = 10;
+
+  const container = document.createElement('div');
+  container.className = 'track-list-virtual';
+  container.style.cssText = `position:relative;height:${tracks.length * ROW_H}px;`;
+  const win = document.createElement('div');
+  win.className = 'track-list-window';
+  win.style.cssText = 'position:absolute;left:0;right:0;top:0;display:flex;flex-direction:column;gap:3px;will-change:transform;';
+  container.appendChild(win);
+  mount.innerHTML = '';
+  mount.appendChild(container);
+
+  const rowHtml = (t) => {
     const [bcls, btxt] = badgeClassAndText(t);
     const isFav = favSet.has(t.id);
     return `
@@ -2059,31 +2162,78 @@ function renderTracksBody(mount, tracks, gridMode) {
           <button class="tiny-btn" data-pl="${esc(t.id)}" title="Añadir a playlist">${SVG.plAdd}</button>
         </div>
       </div>`;
-  }).join('')}</div>`;
+  };
 
-  mount.querySelectorAll('.track-row').forEach((row) => {
-    row.onclick = () => playTrack(row.dataset.id, tracks);
-  });
-  mount.querySelectorAll('[data-fav]').forEach((b) => {
-    b.onclick = async (e) => {
+  let lastStart = -1;
+  let lastEnd = -1;
+  let rafId = 0;
+  let rowStride = ROW_H;
+
+  const paintWindow = () => {
+    rafId = 0;
+    if (!container.isConnected) return;
+    const scRect = scroller ? scroller.getBoundingClientRect() : { top: 0, height: window.innerHeight };
+    const ctRect = container.getBoundingClientRect();
+    const viewTop = Math.max(0, scRect.top - ctRect.top);
+    const viewH = Math.max(300, scRect.height || window.innerHeight);
+    const startIdx = Math.max(0, Math.floor(viewTop / rowStride) - OVERSCAN);
+    const endIdx = Math.min(tracks.length, Math.ceil((viewTop + viewH) / rowStride) + OVERSCAN);
+    if (startIdx === lastStart && endIdx === lastEnd) return;
+    lastStart = startIdx;
+    lastEnd = endIdx;
+    win.style.transform = `translate3d(0,${startIdx * rowStride}px,0)`;
+    win.innerHTML = tracks.slice(startIdx, endIdx).map(rowHtml).join('');
+    if (startIdx === 0 && win.firstElementChild && endIdx > 1) {
+      const measured = win.firstElementChild.getBoundingClientRect().height + 3;
+      if (measured > 30 && Math.abs(measured - rowStride) > 1.5) {
+        rowStride = measured;
+        container.style.height = `${tracks.length * rowStride}px`;
+      }
+    }
+  };
+
+  const onScroll = () => {
+    if (!rafId) rafId = requestAnimationFrame(paintWindow);
+  };
+
+  const onClick = async (e) => {
+    const favBtn = e.target.closest('[data-fav]');
+    if (favBtn) {
       e.stopPropagation();
-      const r = await api('/api/favorite', 'POST', { trackId: b.dataset.fav });
+      const r = await api('/api/favorite', 'POST', { trackId: favBtn.dataset.fav });
       state.bootstrap.collections = r.collections;
       toast(r.added ? 'Añadida a Favoritos' : 'Quitada de Favoritos');
       renderMain();
-    };
-  });
-  mount.querySelectorAll('[data-q]').forEach((b) => {
-    b.onclick = async (e) => {
+      return;
+    }
+    const qBtn = e.target.closest('[data-q]');
+    if (qBtn) {
       e.stopPropagation();
-      await api('/api/queue/add', 'POST', { trackId: b.dataset.q });
+      await api('/api/queue/add', 'POST', { trackId: qBtn.dataset.q });
       toast('Añadida a la cola');
       renderQueuePanels(true);
-    };
-  });
-  mount.querySelectorAll('[data-pl]').forEach((b) => {
-    b.onclick = (e) => { e.stopPropagation(); openPlaylistModal(b.dataset.pl); };
-  });
+      return;
+    }
+    const plBtn = e.target.closest('[data-pl]');
+    if (plBtn) {
+      e.stopPropagation();
+      openPlaylistModal(plBtn.dataset.pl);
+      return;
+    }
+    const row = e.target.closest('.track-row');
+    if (row && row.dataset.id) playTrack(row.dataset.id, tracks);
+  };
+
+  mount.onclick = onClick;
+  if (scroller) scroller.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll, { passive: true });
+  state._vScrollCleanup = () => {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    if (scroller) scroller.removeEventListener('scroll', onScroll);
+    window.removeEventListener('resize', onScroll);
+    if (mount.onclick === onClick) mount.onclick = null;
+  };
+  paintWindow();
 }
 
 async function playTrack(trackId, list) {
