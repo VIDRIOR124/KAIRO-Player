@@ -632,12 +632,64 @@ object NativeUsbBridge {
     external fun nativeDsdPcmSeek(handle: Long, seconds: Double): Boolean
     external fun nativeDsdPcmGetSacdJson(handle: Long): String
     external fun nativeDsdPcmSelectSacdTrack(handle: Long, trackIndex: Int): Boolean
+    external fun nativeDsdPcmSetOutputRate(handle: Long, targetRate: Int)
     external fun nativeDsdPcmClose(handle: Long)
     external fun nativeGetWaveform(outBuffer: FloatArray)
 
-    // ── EQ Paramétrico 64-bit ZDF SVF para ruta Sistema / Bluetooth ─────────
+    // ── Decodificador nativo FLAC -> PCM Float/16-bit (dr_flac + Resampler + EQ) ──
+    private external fun nativeFlacPcmOpen(fd: Int): Long
+    private external fun nativeFlacPcmGetInfo(handle: Long): DoubleArray
+    private external fun nativeFlacPcmSetOutputRate(handle: Long, targetRate: Int)
+    private external fun nativeFlacPcmReadDirect(
+        handle: Long,
+        outBuffer: java.nio.ByteBuffer,
+        maxOutFrames: Int,
+        outIs16Bit: Boolean,
+        outWave64: FloatArray?
+    ): Int
+    private external fun nativeFlacPcmSeek(handle: Long, seconds: Double): Boolean
+    private external fun nativeFlacPcmClose(handle: Long)
+
+    fun flacPcmOpen(fd: Int): Long {
+        if (!libraryLoaded || fd < 0) return 0L
+        return nativeFlacPcmOpen(fd)
+    }
+
+    fun flacPcmGetInfo(handle: Long): DoubleArray {
+        if (!libraryLoaded || handle == 0L) return DoubleArray(6)
+        return nativeFlacPcmGetInfo(handle)
+    }
+
+    fun flacPcmSetOutputRate(handle: Long, targetRate: Int) {
+        if (!libraryLoaded || handle == 0L || targetRate <= 0) return
+        nativeFlacPcmSetOutputRate(handle, targetRate)
+    }
+
+    fun flacPcmReadDirect(
+        handle: Long,
+        outBuffer: java.nio.ByteBuffer,
+        maxOutFrames: Int,
+        outIs16Bit: Boolean,
+        outWave64: FloatArray?
+    ): Int {
+        if (!libraryLoaded || handle == 0L || !outBuffer.isDirect || maxOutFrames <= 0) return 0
+        return nativeFlacPcmReadDirect(handle, outBuffer, maxOutFrames, outIs16Bit, outWave64)
+    }
+
+    fun flacPcmSeek(handle: Long, seconds: Double): Boolean {
+        if (!libraryLoaded || handle == 0L) return false
+        return nativeFlacPcmSeek(handle, seconds)
+    }
+
+    fun flacPcmClose(handle: Long) {
+        if (!libraryLoaded || handle == 0L) return
+        nativeFlacPcmClose(handle)
+    }
+
+    // ── EQ Paramétrico 64-bit ZDF SVF + Resampler para ruta Sistema / Bluetooth ──
     private external fun nativeSysEqSetSampleRate(sampleRate: Int)
     private external fun nativeSysEqReset()
+    private external fun nativeSysResamplerConfigure(srcRate: Int, outRate: Int, outChannels: Int)
     private external fun nativeSysEqConfigure(
         enabled: Boolean,
         preampDb: Double,
@@ -658,7 +710,9 @@ object NativeUsbBridge {
         inSizeBytes: Int,
         pcmEncoding: Int,
         outFloatBuffer: java.nio.ByteBuffer,
-        channels: Int,
+        inChannels: Int,
+        outChannels: Int,
+        outIs16Bit: Boolean,
         outWave64: FloatArray?
     ): Int
 
@@ -670,6 +724,11 @@ object NativeUsbBridge {
     fun sysEqReset() {
         if (!libraryLoaded) return
         nativeSysEqReset()
+    }
+
+    fun sysResamplerConfigure(srcRate: Int, outRate: Int, outChannels: Int) {
+        if (!libraryLoaded || srcRate <= 0 || outRate <= 0 || outChannels <= 0) return
+        nativeSysResamplerConfigure(srcRate, outRate, outChannels)
     }
 
     fun sysEqConfigure(
@@ -696,14 +755,18 @@ object NativeUsbBridge {
         inSizeBytes: Int,
         pcmEncoding: Int,
         outFloatBuffer: java.nio.ByteBuffer,
-        channels: Int,
+        inChannels: Int,
+        outChannels: Int,
+        outIs16Bit: Boolean,
         outWave64: FloatArray?
     ): Int {
-        if (!libraryLoaded || !inBuffer.isDirect || !outFloatBuffer.isDirect || inSizeBytes <= 0 || channels <= 0) {
+        if (!libraryLoaded || !inBuffer.isDirect || !outFloatBuffer.isDirect ||
+            inSizeBytes <= 0 || inChannels <= 0 || outChannels <= 0) {
             return 0
         }
         return nativeSysEqProcessDirect(
-            inBuffer, inOffset, inSizeBytes, pcmEncoding, outFloatBuffer, channels, outWave64
+            inBuffer, inOffset, inSizeBytes, pcmEncoding, outFloatBuffer,
+            inChannels, outChannels, outIs16Bit, outWave64
         )
     }
 }

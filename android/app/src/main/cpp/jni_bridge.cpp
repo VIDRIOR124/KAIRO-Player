@@ -10,11 +10,18 @@
 
 #include <jni.h>
 #include <algorithm>
+#include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
+
+#define DR_FLAC_NO_STDIO
+#include "third_party/dr_flac.h"
 
 #include "audio/audio_engine.h"
 #include "audio/flac_player.h"
@@ -670,11 +677,221 @@ Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeSysEqSetSampleRate(
     }
 }
 
+namespace {
+
+struct BiquadLpf {
+    double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
+    double z1[2] = {0.0, 0.0};
+    double z2[2] = {0.0, 0.0};
+    void reset() { z1[0] = z1[1] = z2[0] = z2[1] = 0.0; }
+    void configure(double fs, double fc, double q) {
+        if (fs <= 0.0) fs = 176400.0;
+        double w0 = 2.0 * 3.14159265358979323846 * std::min(fc, fs * 0.42) / fs;
+        double cw = std::cos(w0), sw = std::sin(w0);
+        double alpha = sw / (2.0 * q);
+        double a0 = 1.0 + alpha;
+        b0 = ((1.0 - cw) * 0.5) / a0;
+        b1 = (1.0 - cw) / a0;
+        b2 = ((1.0 - cw) * 0.5) / a0;
+        a1 = (-2.0 * cw) / a0;
+        a2 = (1.0 - alpha) / a0;
+        reset();
+    }
+    inline double process(double x, int ch) {
+        double y = b0 * x + z1[ch];
+        z1[ch] = b1 * x - a1 * y + z2[ch];
+        z2[ch] = b2 * x - a2 * y;
+        if (std::abs(z1[ch]) < 1e-30) z1[ch] = 0.0;
+        if (std::abs(z2[ch]) < 1e-30) z2[ch] = 0.0;
+        return y;
+    }
+};
+
+struct StereoResampler {
+    uint32_t src_rate = 48000;
+    uint32_t out_rate = 48000;
+    uint8_t channels = 2;
+    bool bypass = true;
+    bool use_lpf = false;
+    double ratio = 1.0;
+    double pos = 0.0;
+    bool primed = false;
+    double h[2][4]{};
+    BiquadLpf lpf[2]{};
+
+    void reset() {
+        lpf[0].reset();
+        lpf[1].reset();
+        std::memset(h, 0, sizeof(h));
+        pos = 0.0;
+        primed = false;
+    }
+
+    void configure(uint32_t in_sr, uint32_t out_sr, uint8_t ch) {
+        src_rate = std::max<uint32_t>(8000, in_sr);
+        out_rate = std::max<uint32_t>(8000, out_sr);
+        channels = std::clamp<uint8_t>(ch, 1, 2);
+        bypass = (src_rate == out_rate);
+        ratio = static_cast<double>(src_rate) / static_cast<double>(out_rate);
+        use_lpf = (src_rate > out_rate);
+        if (use_lpf) {
+            const double fc = std::min(static_cast<double>(out_rate) * 0.43,
+                                       static_cast<double>(src_rate) * 0.43);
+            lpf[0].configure(static_cast<double>(src_rate), fc, 0.5411961);
+            lpf[1].configure(static_cast<double>(src_rate), fc, 1.3065630);
+        }
+        reset();
+    }
+
+    inline void push_frame(double inL, double inR) {
+        if (use_lpf) {
+            inL = lpf[1].process(lpf[0].process(inL, 0), 0);
+            if (channels == 2) {
+                inR = lpf[1].process(lpf[0].process(inR, 1), 1);
+            } else {
+                inR = inL;
+            }
+        }
+        if (!primed) {
+            for (int i = 0; i < 4; ++i) {
+                h[0][i] = inL;
+                h[1][i] = inR;
+            }
+            pos = 0.0;
+            primed = true;
+            return;
+        }
+        h[0][0] = h[0][1]; h[0][1] = h[0][2]; h[0][2] = h[0][3]; h[0][3] = inL;
+        h[1][0] = h[1][1]; h[1][1] = h[1][2]; h[1][2] = h[1][3]; h[1][3] = inR;
+        pos -= 1.0;
+    }
+
+    inline bool can_emit() const {
+        return primed && pos < 1.0;
+    }
+
+    inline double catmull_rom(const double y[4], double t) const {
+        const double a0 = -0.5 * y[0] + 1.5 * y[1] - 1.5 * y[2] + 0.5 * y[3];
+        const double a1 = y[0] - 2.5 * y[1] + 2.0 * y[2] - 0.5 * y[3];
+        const double a2 = -0.5 * y[0] + 0.5 * y[2];
+        const double a3 = y[1];
+        const double val = ((a0 * t + a1) * t + a2) * t + a3;
+        return std::isfinite(val) ? std::clamp(val, -1.0, 1.0) : 0.0;
+    }
+
+    inline void emit_frame(float& outL, float& outR) {
+        const double t = std::clamp(pos, 0.0, 1.0);
+        outL = static_cast<float>(catmull_rom(h[0], t));
+        outR = (channels == 2) ? static_cast<float>(catmull_rom(h[1], t)) : outL;
+        pos += ratio;
+    }
+};
+
+static inline void downmix_to_out(const float* frame, uint32_t src_ch, uint8_t out_ch, double& outL, double& outR) {
+    if (src_ch == 1) {
+        outL = outR = frame[0];
+    } else if (src_ch == 2) {
+        outL = frame[0];
+        outR = (out_ch == 1) ? frame[0] : frame[1];
+    } else if (src_ch == 6) {
+        outL = 0.5 * (frame[0] + 0.70710678 * frame[2] + 0.70710678 * frame[4]);
+        outR = 0.5 * (frame[1] + 0.70710678 * frame[2] + 0.70710678 * frame[5]);
+        if (out_ch == 1) outL = outR = 0.5 * (outL + outR);
+    } else {
+        double sumL = 0.0, sumR = 0.0;
+        uint32_t cntL = 0, cntR = 0;
+        for (uint32_t c = 0; c < src_ch; ++c) {
+            if ((c & 1u) == 0u) { sumL += frame[c]; ++cntL; }
+            else { sumR += frame[c]; ++cntR; }
+        }
+        outL = (cntL > 0) ? (sumL / static_cast<double>(cntL)) : 0.0;
+        outR = (cntR > 0) ? (sumR / static_cast<double>(cntR)) : outL;
+        if (out_ch == 1) outL = outR = 0.5 * (outL + outR);
+    }
+}
+
+static inline void float_to_pcm16_inplace(float* buf, size_t total_samples) {
+    auto* dst = reinterpret_cast<int16_t*>(buf);
+    for (size_t i = 0; i < total_samples; ++i) {
+        const float s = std::isfinite(buf[i]) ? std::clamp(buf[i], -1.0f, 1.0f) : 0.0f;
+        dst[i] = static_cast<int16_t>(std::lrintf(s * 32767.0f));
+    }
+}
+
+static inline void fill_wave64(JNIEnv* env, const float* out_ptr, size_t frames, uint8_t channels, jfloatArray out_wave64) {
+    if (out_wave64 == nullptr || frames == 0 || env->GetArrayLength(out_wave64) < 64) return;
+    float bins[64]{};
+    for (size_t b = 0; b < 64; ++b) {
+        const size_t f = std::min((b * frames) / 64, frames - 1);
+        const size_t base = f * static_cast<size_t>(channels);
+        const float s = (channels >= 2)
+            ? (out_ptr[base] + out_ptr[base + 1]) * 0.5f
+            : out_ptr[base];
+        bins[b] = std::isfinite(s) ? std::clamp(s, -1.0f, 1.0f) : 0.0f;
+    }
+    env->SetFloatArrayRegion(out_wave64, 0, 64, bins);
+}
+
+std::mutex g_sys_resampler_mutex;
+StereoResampler g_sys_resampler;
+std::vector<float> g_sys_decode_scratch;
+
+struct FlacFdStreamCtx {
+    int fd = -1;
+    uint64_t size = 0;
+    uint64_t pos = 0;
+};
+
+struct FlacPcmDecoderHandle {
+    std::mutex mutex;
+    FlacFdStreamCtx io{};
+    drflac* flac = nullptr;
+    uint32_t src_rate = 44100;
+    uint32_t out_rate = 44100;
+    uint32_t src_channels = 2;
+    uint32_t bits_per_sample = 16;
+    uint8_t out_channels = 2;
+    uint64_t total_frames = 0;
+    uint64_t frames_read = 0;
+    StereoResampler resampler{};
+    std::vector<float> src_chunk;
+    size_t src_pos = 0;
+    size_t src_count = 0;
+
+    ~FlacPcmDecoderHandle() {
+        if (flac != nullptr) {
+            drflac_close(flac);
+            flac = nullptr;
+        }
+        if (io.fd >= 0) {
+            ::close(io.fd);
+            io.fd = -1;
+        }
+    }
+};
+
+} // anonymous namespace
+
 JNIEXPORT void JNICALL
 Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeSysEqReset(
     JNIEnv* /*env*/, jobject /*thiz*/)
 {
     g_system_eq.reset_states();
+    std::lock_guard<std::mutex> lk(g_sys_resampler_mutex);
+    g_sys_resampler.reset();
+}
+
+JNIEXPORT void JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeSysResamplerConfigure(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint src_rate, jint out_rate, jint out_channels)
+{
+    if (src_rate <= 0 || out_rate <= 0 || out_channels <= 0) return;
+    std::lock_guard<std::mutex> lk(g_sys_resampler_mutex);
+    g_sys_resampler.configure(
+        static_cast<uint32_t>(src_rate),
+        static_cast<uint32_t>(out_rate),
+        static_cast<uint8_t>(std::clamp<jint>(out_channels, 1, 2))
+    );
 }
 
 JNIEXPORT void JNICALL
@@ -732,11 +949,13 @@ Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeSysEqProcessDirect(
     jint in_size_bytes,
     jint pcm_encoding,
     jobject out_float_buf,
-    jint channels,
+    jint in_channels,
+    jint out_channels,
+    jboolean out_is_16bit,
     jfloatArray out_wave64)
 {
     if (!in_buf || !out_float_buf || in_offset < 0 || in_size_bytes <= 0 ||
-        channels <= 0 || channels > 8)
+        in_channels <= 0 || in_channels > 8 || out_channels <= 0 || out_channels > 2)
     {
         return 0;
     }
@@ -756,60 +975,363 @@ Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeSysEqProcessDirect(
         bytes_per_sample = 3;
     }
 
-    const jlong frame_bytes = static_cast<jlong>(channels) * bytes_per_sample;
-    const jlong out_frame_bytes = static_cast<jlong>(channels) * static_cast<jlong>(sizeof(float));
-    const jlong in_frames = static_cast<jlong>(in_size_bytes) / frame_bytes;
-    const jlong max_out_frames = out_cap / out_frame_bytes;
-    const size_t frames = static_cast<size_t>(std::max<jlong>(0, std::min(in_frames, max_out_frames)));
-    if (frames == 0) return 0;
+    const uint32_t src_ch = static_cast<uint32_t>(in_channels);
+    const uint8_t dst_ch = static_cast<uint8_t>(out_channels);
+    const jlong frame_bytes = static_cast<jlong>(src_ch) * bytes_per_sample;
+    const jlong out_frame_bytes = static_cast<jlong>(dst_ch) * static_cast<jlong>(sizeof(float));
+    const jlong in_frames_j = static_cast<jlong>(in_size_bytes) / frame_bytes;
+    const jlong max_out_frames_j = out_cap / out_frame_bytes;
+    if (in_frames_j <= 0 || max_out_frames_j <= 0) return 0;
 
-    const size_t total_samples = frames * static_cast<size_t>(channels);
+    const size_t in_frames = static_cast<size_t>(in_frames_j);
+    const size_t max_out_frames = static_cast<size_t>(max_out_frames_j);
     const uint8_t* src = in_ptr + in_offset;
 
-    if (pcm_encoding == 4) {
-        std::memcpy(out_ptr, src, total_samples * sizeof(float));
-    } else if (pcm_encoding == 21) {
-        constexpr float kInv24 = 1.0f / 8388608.0f;
-        for (size_t i = 0; i < total_samples; ++i) {
-            const uint8_t* s = src + i * 3;
-            const int32_t sample =
-                (static_cast<int32_t>(static_cast<int8_t>(s[2])) << 16) |
-                (static_cast<int32_t>(s[1]) << 8) |
-                static_cast<int32_t>(s[0]);
-            out_ptr[i] = static_cast<float>(sample) * kInv24;
+    auto decode_samples = [&](float* dst, size_t frames_to_decode) {
+        const size_t total_samples = frames_to_decode * src_ch;
+        if (pcm_encoding == 4) {
+            std::memcpy(dst, src, total_samples * sizeof(float));
+        } else if (pcm_encoding == 21) {
+            constexpr float kInv24 = 1.0f / 8388608.0f;
+            for (size_t i = 0; i < total_samples; ++i) {
+                const uint8_t* s = src + i * 3;
+                const int32_t sample =
+                    (static_cast<int32_t>(static_cast<int8_t>(s[2])) << 16) |
+                    (static_cast<int32_t>(s[1]) << 8) |
+                    static_cast<int32_t>(s[0]);
+                dst[i] = static_cast<float>(sample) * kInv24;
+            }
+        } else if (pcm_encoding == 22) {
+            constexpr float kInv32 = 1.0f / 2147483648.0f;
+            for (size_t i = 0; i < total_samples; ++i) {
+                int32_t v = 0;
+                std::memcpy(&v, src + i * 4, sizeof(v));
+                dst[i] = static_cast<float>(v) * kInv32;
+            }
+        } else {
+            constexpr float kInv16 = 1.0f / 32768.0f;
+            for (size_t i = 0; i < total_samples; ++i) {
+                int16_t v = 0;
+                std::memcpy(&v, src + i * 2, sizeof(v));
+                dst[i] = static_cast<float>(v) * kInv16;
+            }
         }
-    } else if (pcm_encoding == 22) {
-        constexpr float kInv32 = 1.0f / 2147483648.0f;
-        for (size_t i = 0; i < total_samples; ++i) {
-            int32_t v = 0;
-            std::memcpy(&v, src + i * 4, sizeof(v));
-            out_ptr[i] = static_cast<float>(v) * kInv32;
+    };
+
+    size_t out_frames = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_sys_resampler_mutex);
+        if (g_sys_resampler.bypass && src_ch == dst_ch) {
+            out_frames = std::min(in_frames, max_out_frames);
+            decode_samples(out_ptr, out_frames);
+        } else {
+            const size_t total_in_samples = in_frames * src_ch;
+            if (g_sys_decode_scratch.size() < total_in_samples) {
+                g_sys_decode_scratch.resize(total_in_samples);
+            }
+            decode_samples(g_sys_decode_scratch.data(), in_frames);
+            if (g_sys_resampler.bypass) {
+                out_frames = std::min(in_frames, max_out_frames);
+                for (size_t i = 0; i < out_frames; ++i) {
+                    double l = 0.0, r = 0.0;
+                    downmix_to_out(&g_sys_decode_scratch[i * src_ch], src_ch, dst_ch, l, r);
+                    if (dst_ch == 1) out_ptr[i] = static_cast<float>(l);
+                    else { out_ptr[i * 2] = static_cast<float>(l); out_ptr[i * 2 + 1] = static_cast<float>(r); }
+                }
+            } else {
+                size_t in_pos = 0;
+                while (out_frames < max_out_frames) {
+                    if (g_sys_resampler.can_emit()) {
+                        float l = 0.0f, r = 0.0f;
+                        g_sys_resampler.emit_frame(l, r);
+                        if (dst_ch == 1) out_ptr[out_frames] = l;
+                        else { out_ptr[out_frames * 2] = l; out_ptr[out_frames * 2 + 1] = r; }
+                        ++out_frames;
+                    } else {
+                        if (in_pos >= in_frames) break;
+                        double l = 0.0, r = 0.0;
+                        downmix_to_out(&g_sys_decode_scratch[in_pos * src_ch], src_ch, dst_ch, l, r);
+                        ++in_pos;
+                        g_sys_resampler.push_frame(l, r);
+                    }
+                }
+            }
         }
+    }
+
+    if (out_frames == 0) return 0;
+
+    g_system_eq.process_float(out_ptr, out_frames, dst_ch);
+    fill_wave64(env, out_ptr, out_frames, dst_ch, out_wave64);
+
+    if (out_is_16bit == JNI_TRUE) {
+        float_to_pcm16_inplace(out_ptr, out_frames * static_cast<size_t>(dst_ch));
+    }
+
+    return static_cast<jint>(out_frames);
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Decodificador nativo FLAC -> PCM Float / 16-bit (dr_flac + ZDF SVF + Resampler)
+// ═══════════════════════════════════════════════════════════════════════
+
+JNIEXPORT jlong JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeFlacPcmOpen(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint raw_fd)
+{
+    if (raw_fd < 0) return 0;
+    const int dup_fd = dup(raw_fd);
+    if (dup_fd < 0) return 0;
+
+    const off_t end_off = lseek(dup_fd, 0, SEEK_END);
+    if (end_off <= 0) {
+        ::close(dup_fd);
+        return 0;
+    }
+
+    auto* h = new FlacPcmDecoderHandle();
+    h->io.fd = dup_fd;
+    h->io.size = static_cast<uint64_t>(end_off);
+    h->io.pos = 0;
+
+    auto on_read = [](void* pUserData, void* pBufferOut, size_t bytesToRead) -> size_t {
+        auto* ctx = static_cast<FlacFdStreamCtx*>(pUserData);
+        if (ctx->pos >= ctx->size || bytesToRead == 0) return 0;
+
+        const size_t max_avail = static_cast<size_t>(
+            std::min<uint64_t>(bytesToRead, ctx->size - ctx->pos));
+        auto* dst = static_cast<uint8_t*>(pBufferOut);
+        size_t total = 0;
+
+        while (total < max_avail) {
+            const ssize_t n = pread(
+                ctx->fd,
+                dst + total,
+                max_avail - total,
+                static_cast<off_t>(ctx->pos + total)
+            );
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (n == 0) break;
+            total += static_cast<size_t>(n);
+        }
+        ctx->pos += total;
+        return total;
+    };
+
+    auto on_seek = [](void* pUserData, int offset, drflac_seek_origin origin) -> drflac_bool32 {
+        auto* ctx = static_cast<FlacFdStreamCtx*>(pUserData);
+        int64_t target = 0;
+        switch (origin) {
+            case DRFLAC_SEEK_SET: target = offset; break;
+            case DRFLAC_SEEK_CUR: target = static_cast<int64_t>(ctx->pos) + offset; break;
+            case DRFLAC_SEEK_END: target = static_cast<int64_t>(ctx->size) + offset; break;
+            default: return DRFLAC_FALSE;
+        }
+        if (target < 0 || static_cast<uint64_t>(target) > ctx->size) {
+            return DRFLAC_FALSE;
+        }
+        ctx->pos = static_cast<uint64_t>(target);
+        return DRFLAC_TRUE;
+    };
+
+    auto on_tell = [](void* pUserData, drflac_int64* pCursor) -> drflac_bool32 {
+        auto* ctx = static_cast<FlacFdStreamCtx*>(pUserData);
+        *pCursor = static_cast<drflac_int64>(ctx->pos);
+        return DRFLAC_TRUE;
+    };
+
+    drflac* flac = drflac_open(on_read, on_seek, on_tell, &h->io, nullptr);
+    if (flac == nullptr) {
+        LOGE("nativeFlacPcmOpen: drflac_open failed");
+        delete h;
+        return 0;
+    }
+
+    if (flac->channels == 0 || flac->channels > 8 ||
+        flac->sampleRate < 8000 || flac->sampleRate > 1536000 ||
+        flac->bitsPerSample < 4 || flac->bitsPerSample > 32 ||
+        flac->totalPCMFrameCount > (1ULL << 40)) {
+        LOGE("nativeFlacPcmOpen: invalid FLAC header (ch=%u sr=%u bits=%u frames=%llu)",
+             flac->channels, flac->sampleRate, flac->bitsPerSample,
+             static_cast<unsigned long long>(flac->totalPCMFrameCount));
+        drflac_close(flac);
+        delete h;
+        return 0;
+    }
+
+    h->flac = flac;
+    h->src_rate = flac->sampleRate;
+    h->out_rate = flac->sampleRate;
+    h->src_channels = flac->channels;
+    h->bits_per_sample = flac->bitsPerSample;
+    h->out_channels = (flac->channels == 1) ? 1 : 2;
+    h->total_frames = flac->totalPCMFrameCount;
+    h->frames_read = 0;
+    h->resampler.configure(h->src_rate, h->out_rate, h->out_channels);
+
+    LOGI("FLAC->PCM native opened: %u Hz / %u-bit / %u ch -> out %u ch (frames=%llu)",
+         h->src_rate, h->bits_per_sample, h->src_channels,
+         static_cast<unsigned>(h->out_channels),
+         static_cast<unsigned long long>(h->total_frames));
+    return reinterpret_cast<jlong>(h);
+}
+
+JNIEXPORT jdoubleArray JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeFlacPcmGetInfo(
+    JNIEnv* env, jobject /*thiz*/, jlong handle)
+{
+    auto* h = reinterpret_cast<FlacPcmDecoderHandle*>(handle);
+    jdoubleArray arr = env->NewDoubleArray(6);
+    if (!h || !arr) return arr;
+    std::lock_guard<std::mutex> lk(h->mutex);
+    const double sr = (h->src_rate > 0) ? static_cast<double>(h->src_rate) : 44100.0;
+    double vals[6] = {
+        static_cast<double>(h->src_rate),
+        static_cast<double>(h->out_rate),
+        static_cast<double>(h->out_channels),
+        static_cast<double>(h->bits_per_sample),
+        static_cast<double>(h->total_frames) / sr,
+        static_cast<double>(h->frames_read) / sr
+    };
+    env->SetDoubleArrayRegion(arr, 0, 6, vals);
+    return arr;
+}
+
+JNIEXPORT void JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeFlacPcmSetOutputRate(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint target_rate)
+{
+    auto* h = reinterpret_cast<FlacPcmDecoderHandle*>(handle);
+    if (!h || target_rate <= 0) return;
+    std::lock_guard<std::mutex> lk(h->mutex);
+    h->out_rate = static_cast<uint32_t>(target_rate);
+    h->resampler.configure(h->src_rate, h->out_rate, h->out_channels);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeFlacPcmReadDirect(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jlong handle,
+    jobject out_direct_buf,
+    jint max_out_frames,
+    jboolean out_is_16bit,
+    jfloatArray out_wave64)
+{
+    auto* h = reinterpret_cast<FlacPcmDecoderHandle*>(handle);
+    if (!h || !out_direct_buf || max_out_frames <= 0) return 0;
+
+    auto* out_ptr = static_cast<float*>(env->GetDirectBufferAddress(out_direct_buf));
+    const jlong out_cap = env->GetDirectBufferCapacity(out_direct_buf);
+    if (!out_ptr || out_cap <= 0) return 0;
+
+    std::lock_guard<std::mutex> lk(h->mutex);
+    if (!h->flac) return 0;
+
+    const uint8_t dst_ch = h->out_channels;
+    const jlong out_frame_bytes = static_cast<jlong>(dst_ch) * static_cast<jlong>(sizeof(float));
+    if (out_cap < static_cast<jlong>(max_out_frames) * out_frame_bytes) return 0;
+
+    const size_t max_frames = static_cast<size_t>(max_out_frames);
+    size_t out_written = 0;
+
+    if (h->resampler.bypass && h->src_channels == dst_ch) {
+        out_written = static_cast<size_t>(
+            drflac_read_pcm_frames_f32(h->flac, max_frames, out_ptr)
+        );
+        h->frames_read += out_written;
     } else {
-        constexpr float kInv16 = 1.0f / 32768.0f;
-        for (size_t i = 0; i < total_samples; ++i) {
-            int16_t v = 0;
-            std::memcpy(&v, src + i * 2, sizeof(v));
-            out_ptr[i] = static_cast<float>(v) * kInv16;
+        while (out_written < max_frames) {
+            if (h->resampler.bypass) {
+                if (h->src_pos >= h->src_count) {
+                    h->src_chunk.resize(2048 * h->src_channels);
+                    const auto got = static_cast<size_t>(
+                        drflac_read_pcm_frames_f32(h->flac, 2048, h->src_chunk.data())
+                    );
+                    h->src_pos = 0;
+                    h->src_count = got;
+                    if (got == 0) break;
+                }
+                double l = 0.0, r = 0.0;
+                downmix_to_out(&h->src_chunk[h->src_pos * h->src_channels], h->src_channels, dst_ch, l, r);
+                ++h->src_pos;
+                ++h->frames_read;
+                if (dst_ch == 1) out_ptr[out_written] = static_cast<float>(l);
+                else { out_ptr[out_written * 2] = static_cast<float>(l); out_ptr[out_written * 2 + 1] = static_cast<float>(r); }
+                ++out_written;
+            } else {
+                if (h->resampler.can_emit()) {
+                    float l = 0.0f, r = 0.0f;
+                    h->resampler.emit_frame(l, r);
+                    if (dst_ch == 1) out_ptr[out_written] = l;
+                    else { out_ptr[out_written * 2] = l; out_ptr[out_written * 2 + 1] = r; }
+                    ++out_written;
+                } else {
+                    if (h->src_pos >= h->src_count) {
+                        h->src_chunk.resize(2048 * h->src_channels);
+                        const auto got = static_cast<size_t>(
+                            drflac_read_pcm_frames_f32(h->flac, 2048, h->src_chunk.data())
+                        );
+                        h->src_pos = 0;
+                        h->src_count = got;
+                        if (got == 0) break;
+                    }
+                    double l = 0.0, r = 0.0;
+                    downmix_to_out(&h->src_chunk[h->src_pos * h->src_channels], h->src_channels, dst_ch, l, r);
+                    ++h->src_pos;
+                    ++h->frames_read;
+                    h->resampler.push_frame(l, r);
+                }
+            }
         }
     }
 
-    g_system_eq.process_float(out_ptr, frames, static_cast<uint8_t>(channels));
+    if (out_written == 0) return 0;
 
-    if (out_wave64 != nullptr && env->GetArrayLength(out_wave64) >= 64) {
-        float bins[64]{};
-        for (size_t b = 0; b < 64; ++b) {
-            const size_t f = std::min((b * frames) / 64, frames - 1);
-            const size_t base = f * static_cast<size_t>(channels);
-            const float s = (channels >= 2)
-                ? (out_ptr[base] + out_ptr[base + 1]) * 0.5f
-                : out_ptr[base];
-            bins[b] = std::clamp(s, -1.0f, 1.0f);
-        }
-        env->SetFloatArrayRegion(out_wave64, 0, 64, bins);
+    g_system_eq.process_float(out_ptr, out_written, dst_ch);
+    fill_wave64(env, out_ptr, out_written, dst_ch, out_wave64);
+
+    if (out_is_16bit == JNI_TRUE) {
+        float_to_pcm16_inplace(out_ptr, out_written * static_cast<size_t>(dst_ch));
     }
 
-    return static_cast<jint>(frames);
+    return static_cast<jint>(out_written);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeFlacPcmSeek(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jdouble seconds)
+{
+    auto* h = reinterpret_cast<FlacPcmDecoderHandle*>(handle);
+    if (!h) return JNI_FALSE;
+    std::lock_guard<std::mutex> lk(h->mutex);
+    if (!h->flac) return JNI_FALSE;
+
+    const double clamped_sec = std::max(0.0, static_cast<double>(seconds));
+    uint64_t target_frame = static_cast<uint64_t>(clamped_sec * static_cast<double>(h->src_rate));
+    if (h->total_frames > 0 && target_frame >= h->total_frames) {
+        target_frame = h->total_frames - 1;
+    }
+
+    const bool ok = (drflac_seek_to_pcm_frame(h->flac, target_frame) == DRFLAC_TRUE);
+    if (ok) {
+        h->frames_read = target_frame;
+        h->src_pos = 0;
+        h->src_count = 0;
+        h->resampler.reset();
+    }
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeFlacPcmClose(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle)
+{
+    auto* h = reinterpret_cast<FlacPcmDecoderHandle*>(handle);
+    delete h;
 }
 
 /**
@@ -975,32 +1497,6 @@ struct DsdFirDecimator {
     }
 
     inline void advance() { pos = (pos + 2) & 15; }
-};
-
-struct BiquadLpf {
-    double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
-    double z1[2] = {0.0, 0.0};
-    double z2[2] = {0.0, 0.0};
-    void reset() { z1[0] = z1[1] = z2[0] = z2[1] = 0.0; }
-    void configure(double fs, double fc, double q) {
-        if (fs <= 0.0) fs = 176400.0;
-        double w0 = 2.0 * 3.14159265358979323846 * std::min(fc, fs * 0.42) / fs;
-        double cw = std::cos(w0), sw = std::sin(w0);
-        double alpha = sw / (2.0 * q);
-        double a0 = 1.0 + alpha;
-        b0 = ((1.0 - cw) * 0.5) / a0;
-        b1 = (1.0 - cw) / a0;
-        b2 = ((1.0 - cw) * 0.5) / a0;
-        a1 = (-2.0 * cw) / a0;
-        a2 = (1.0 - alpha) / a0;
-        reset();
-    }
-    double process(double x, int ch) {
-        double y = b0 * x + z1[ch];
-        z1[ch] = b1 * x - a1 * y + z2[ch];
-        z2[ch] = b2 * x - a2 * y;
-        return y;
-    }
 };
 
 struct DsdPcmDecoderHandle {
@@ -1184,6 +1680,24 @@ Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeGetWaveform(
     float bins[64]{};
     g_session.engine.get_waveform(bins);
     env->SetFloatArrayRegion(out_buf, 0, 64, bins);
+}
+
+JNIEXPORT void JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeDsdPcmSetOutputRate(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint target_rate)
+{
+    auto* h = reinterpret_cast<DsdPcmDecoderHandle*>(handle);
+    if (!h || target_rate <= 0) return;
+    std::lock_guard<std::mutex> lk(h->mutex);
+    const uint32_t tr = static_cast<uint32_t>(target_rate);
+    if (tr == h->out_rate) return;
+    if (h->dop_rate > 0 && (h->dop_rate % tr) == 0) {
+        h->decim = std::max<uint32_t>(1, h->dop_rate / tr);
+        h->out_rate = h->dop_rate / h->decim;
+        h->fir.reset();
+        h->lpf[0].reset();
+        h->lpf[1].reset();
+    }
 }
 
 JNIEXPORT void JNICALL

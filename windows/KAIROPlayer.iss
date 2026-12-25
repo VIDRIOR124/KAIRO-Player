@@ -10,7 +10,7 @@
 #endif
 
 #define MyAppName "KAIRO Player"
-#define MyAppVersion "0.3.1-alpha"
+#define MyAppVersion "0.3.2-alpha"
 #define MyAppPublisher "VIDRIOR124"
 #define MyAppURL "https://github.com/VIDRIOR124/KAIRO-Player"
 #define MyAppExeName "KAIROPlayer.exe"
