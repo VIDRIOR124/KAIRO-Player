@@ -196,6 +196,15 @@
           <span class="sp-v" id="sp-dac">READY</span>
         </div>
         <div class="sp-status-tag" id="sp-mode-tag">STANDBY</div>
+        <button class="sp-panel-toggle" id="btn-sp-vu" title="True VU Meters (IEC 60268-17)" aria-label="Alternar vúmetros True VU">
+          <svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 0 1 16 0"/><line x1="12" y1="17" x2="16.5" y2="10.5"/><circle cx="12" cy="17" r="1.4"/></svg>
+        </button>
+        <button class="sp-panel-toggle" id="btn-sp-archive" title="Diario de Escucha Hi-Fi (Local)" aria-label="Abrir diario de escucha local">
+          <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><line x1="8" y1="16" x2="8" y2="12"/><line x1="12" y1="16" x2="12" y2="8"/><line x1="16" y1="16" x2="16" y2="11"/></svg>
+        </button>
+        <button class="sp-panel-toggle" id="btn-studio-lock" title="Studio / Bit-Perfect Lock" aria-label="Bloquear modo Studio Bit-Perfect">
+          <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+        </button>
         <button class="sp-panel-toggle" id="btn-toggle-right-panel" title="Mostrar u ocultar panel de letras / cola" data-i18n-title="panel_toggle_title" aria-label="Alternar panel derecho">
           <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
         </button>
@@ -288,6 +297,15 @@
         <button class="np-sync-btn" id="np-sync-plus">+0.5s</button>
         <button class="np-sync-btn" id="np-sync-search" title="Elegir otra versión en LRCLIB">LRCLIB</button>
       </div>
+      <button id="np-btn-booklet" class="np-icon-circle liquid-glass" title="Libreto digital, notas &amp; DR" aria-label="Abrir libreto digital y rango dinámico">
+        <svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h5a3 3 0 0 1 3 3v14a2 2 0 0 0-2-2H4z"/><path d="M20 5a2 2 0 0 0-2-2h-5a3 3 0 0 0-3 3v14a2 2 0 0 1 2-2h8z"/></svg>
+      </button>
+      <button id="np-btn-vu" class="np-icon-circle liquid-glass" title="True VU &amp; Fase estéreo" aria-label="Mostrar vúmetros True VU">
+        <svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 0 1 16 0"/><line x1="12" y1="17" x2="16.5" y2="10.5"/><circle cx="12" cy="17" r="1.4"/></svg>
+      </button>
+      <button id="np-btn-collector" class="np-icon-circle liquid-glass" title="Salvapantallas Collector Deck" aria-label="Abrir modo Collector Deck">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
+      </button>
       <button id="np-wave-toggle" class="np-icon-circle np-wave-btn liquid-glass" title="Waveform de fondo (ON/OFF)" aria-label="Activar o desactivar visualizador de onda">
         <svg viewBox="0 0 24 24"><path d="M2 12h2.5l2-6 3 12 3-14 3 14 2-6H22"/></svg>
       </button>
@@ -324,7 +342,12 @@
 
         <!-- Scrubber grueso estilo Apple Music / Android con barra vertical blanca -->
         <div class="np-seek-wrap">
+          <div id="np-loupe" class="np-loupe hidden">
+            <canvas id="np-loupe-canvas" width="220" height="36"></canvas>
+            <span id="np-loupe-time">00:00.0</span>
+          </div>
           <div id="np-scrubber" class="np-scrubber" role="slider" aria-label="Progreso">
+            <canvas id="np-scrub-wave" class="np-scrub-wave" width="320" height="24"></canvas>
             <div class="np-scrubber-track">
               <div id="np-scrubber-fill" class="np-scrubber-fill"></div>
             </div>
@@ -400,6 +423,7 @@
   </div>
 
   <script src="/i18n.js"></script>
+  <script src="/kairo_studio.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

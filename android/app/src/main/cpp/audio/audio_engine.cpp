@@ -573,6 +573,10 @@ void AudioEngine::configure_eq(
     eq_.configure(enabled, preamp_db, bands);
 }
 
+void AudioEngine::set_eq_solo_band(int band_idx) noexcept {
+    eq_.set_solo_band(band_idx);
+}
+
 void AudioEngine::set_software_volume(double linear_gain, bool muted) noexcept {
     sw_gain_.store(std::clamp(linear_gain, 0.0, 1.0), std::memory_order_relaxed);
     sw_muted_.store(muted, std::memory_order_relaxed);

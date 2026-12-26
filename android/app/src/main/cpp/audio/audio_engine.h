@@ -141,6 +141,8 @@ public:
         const std::array<EqBandConfig, ParametricEq64::kNumBands>& bands
     );
 
+    void set_eq_solo_band(int band_idx) noexcept;
+
     [[nodiscard]] bool is_eq_enabled() const noexcept {
         return eq_.is_enabled();
     }

@@ -280,7 +280,7 @@ bool open_mf_reader(const std::string& utf8_path, void*& out_reader,
         av_dict_set(&opts, "reconnect", "1", 0);
         av_dict_set(&opts, "reconnect_streamed", "1", 0);
         av_dict_set(&opts, "reconnect_delay_max", "5", 0);
-        av_dict_set(&opts, "user_agent", "KAIROPlayer/0.4.0", 0);
+        av_dict_set(&opts, "user_agent", "KAIROPlayer/0.5.0", 0);
         av_dict_set(&opts, "rw_timeout", "10000000", 0);
     }
     int open_rc = avformat_open_input(&r->fmt, utf8_path.c_str(), nullptr, &opts);
@@ -438,6 +438,10 @@ void DesktopAudioEngine::set_eq_config(
     const std::array<hifi::audio::EqBandConfig, hifi::audio::ParametricEq64::kNumBands>& bands
 ) {
     eq_.configure(enabled, preamp_db, bands);
+}
+
+void DesktopAudioEngine::set_eq_solo_band(int band_idx) {
+    eq_.set_solo_band(band_idx);
 }
 
 void DesktopAudioEngine::set_replay_gain_db(double gain_db) {
@@ -3470,6 +3474,9 @@ size_t DesktopAudioEngine::read_pcm_s32_locked(int32_t* dst_interleaved, size_t 
 void DesktopAudioEngine::push_waveform_s32(const int32_t* src_s32, uint32_t frames) {
     if (!src_s32 || frames == 0) return;
     constexpr int kBins = 64;
+    double sum_l2 = 0.0, sum_r2 = 0.0, sum_lr = 0.0;
+    double peak_l = 0.0, peak_r = 0.0;
+    uint32_t total_n = 0;
     for (int b = 0; b < kBins; ++b) {
         uint32_t start = (b * frames) / kBins;
         uint32_t end   = std::max(start + 1, ((b + 1) * frames) / kBins);
@@ -3477,27 +3484,58 @@ void DesktopAudioEngine::push_waveform_s32(const int32_t* src_s32, uint32_t fram
         double acc = 0.0;
         double peak = 0.0;
         for (uint32_t i = start; i < end; ++i) {
-            double s = (static_cast<double>(src_s32[i * 2]) + static_cast<double>(src_s32[i * 2 + 1])) * (0.5 / 2147483648.0);
+            double sl = static_cast<double>(src_s32[i * 2]) * (1.0 / 2147483648.0);
+            double sr = static_cast<double>(src_s32[i * 2 + 1]) * (1.0 / 2147483648.0);
+            double s = 0.5 * (sl + sr);
             acc += s;
             double a = std::abs(s);
             if (a > peak) peak = a;
+            sum_l2 += sl * sl;
+            sum_r2 += sr * sr;
+            sum_lr += sl * sr;
+            if (std::abs(sl) > peak_l) peak_l = std::abs(sl);
+            if (std::abs(sr) > peak_r) peak_r = std::abs(sr);
+            ++total_n;
         }
         double mean = acc / static_cast<double>(end - start);
         double val = (mean >= 0.0 ? 1.0 : -1.0) * (0.35 * std::abs(mean) + 0.65 * peak);
         wave_bins_[b].store(static_cast<float>(std::clamp(val, -1.0, 1.0)), std::memory_order_relaxed);
+    }
+    if (total_n > 0) {
+        double inv_n = 1.0 / static_cast<double>(total_n);
+        double rms_l = std::sqrt(sum_l2 * inv_n);
+        double rms_r = std::sqrt(sum_r2 * inv_n);
+        double denom = std::sqrt(sum_l2 * sum_r2);
+        double phase = (denom > 1e-12) ? std::clamp(sum_lr / denom, -1.0, 1.0) : 1.0;
+        meter_rms_l_.store(static_cast<float>(std::clamp(rms_l, 0.0, 1.0)), std::memory_order_relaxed);
+        meter_rms_r_.store(static_cast<float>(std::clamp(rms_r, 0.0, 1.0)), std::memory_order_relaxed);
+        meter_peak_l_.store(static_cast<float>(std::clamp(peak_l, 0.0, 1.0)), std::memory_order_relaxed);
+        meter_peak_r_.store(static_cast<float>(std::clamp(peak_r, 0.0, 1.0)), std::memory_order_relaxed);
+        meter_phase_.store(static_cast<float>(phase), std::memory_order_relaxed);
     }
 }
 
 void DesktopAudioEngine::push_waveform_dsd(const uint8_t* dop_pairs, uint32_t frames) {
     if (!dop_pairs || frames == 0) return;
     constexpr int kBins = 64;
+    double sum_sq = 0.0;
+    double pk = 0.0;
     for (int b = 0; b < kBins; ++b) {
         uint32_t idx = (b * frames) / kBins;
         if (idx >= frames) idx = frames - 1;
         const uint8_t* p = dop_pairs + idx * 4;
         double s = (static_cast<double>(kDsdLut.sum[p[0]] + kDsdLut.sum[p[1]] + kDsdLut.sum[p[2]] + kDsdLut.sum[p[3]])) / 32.0;
-        wave_bins_[b].store(static_cast<float>(std::clamp(s * 1.4, -1.0, 1.0)), std::memory_order_relaxed);
+        double c = std::clamp(s * 1.4, -1.0, 1.0);
+        wave_bins_[b].store(static_cast<float>(c), std::memory_order_relaxed);
+        sum_sq += c * c;
+        if (std::abs(c) > pk) pk = std::abs(c);
     }
+    double rms = std::sqrt(sum_sq / static_cast<double>(kBins)) * 0.55;
+    meter_rms_l_.store(static_cast<float>(rms), std::memory_order_relaxed);
+    meter_rms_r_.store(static_cast<float>(rms), std::memory_order_relaxed);
+    meter_peak_l_.store(static_cast<float>(pk * 0.8), std::memory_order_relaxed);
+    meter_peak_r_.store(static_cast<float>(pk * 0.8), std::memory_order_relaxed);
+    meter_phase_.store(1.0f, std::memory_order_relaxed);
 }
 
 std::array<float, 64> DesktopAudioEngine::get_waveform() const {
@@ -3508,6 +3546,152 @@ std::array<float, 64> DesktopAudioEngine::get_waveform() const {
     }
     for (int i = 0; i < 64; ++i) out[i] = wave_bins_[i].load(std::memory_order_relaxed);
     return out;
+}
+
+AudioMeters DesktopAudioEngine::get_meters() const {
+    AudioMeters m{};
+    if (state_.load(std::memory_order_acquire) != PlaybackState::PLAYING ||
+        paused_.load(std::memory_order_acquire)) {
+        return m;
+    }
+    m.rms_l      = meter_rms_l_.load(std::memory_order_relaxed);
+    m.rms_r      = meter_rms_r_.load(std::memory_order_relaxed);
+    m.peak_l     = meter_peak_l_.load(std::memory_order_relaxed);
+    m.peak_r     = meter_peak_r_.load(std::memory_order_relaxed);
+    m.phase_corr = meter_phase_.load(std::memory_order_relaxed);
+    return m;
+}
+
+TrackAnalysis DesktopAudioEngine::analyze_track_file(const std::string& utf8_path) {
+    TrackAnalysis res{};
+    if (utf8_path.empty()) return res;
+    std::string lower = utf8_path;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    constexpr int kBins = 120;
+    constexpr uint32_t kWin = 2048;
+    std::vector<double> block_rms;
+    block_rms.reserve(kBins);
+    res.envelope.reserve(kBins);
+    double global_peak = 0.0;
+    double global_sq   = 0.0;
+    uint64_t global_n  = 0;
+
+    auto push_window = [&](const std::vector<float>& mono_interleaved, size_t frames, uint32_t ch) {
+        if (frames == 0 || ch == 0) return;
+        double b_sq = 0.0, b_pk = 0.0;
+        size_t n = frames * ch;
+        for (size_t i = 0; i < n; ++i) {
+            double v = std::abs(static_cast<double>(mono_interleaved[i]));
+            b_sq += v * v;
+            if (v > b_pk) b_pk = v;
+        }
+        double r = std::sqrt(b_sq / static_cast<double>(n));
+        block_rms.push_back(r);
+        res.envelope.push_back(static_cast<float>(std::clamp(r * 1.35 + b_pk * 0.35, 0.0, 1.0)));
+        if (b_pk > global_peak) global_peak = b_pk;
+        global_sq += b_sq;
+        global_n  += n;
+    };
+
+    if (lower.ends_with(".flac")) {
+        drflac* fl = drflac_open_file(utf8_path.c_str(), nullptr);
+        if (fl && fl->totalPCMFrameCount > 0 && fl->channels > 0) {
+            uint64_t total = fl->totalPCMFrameCount;
+            std::vector<int32_t> buf(static_cast<size_t>(kWin) * fl->channels);
+            std::vector<float> fbuf(buf.size());
+            for (int b = 0; b < kBins; ++b) {
+                uint64_t pos = (static_cast<uint64_t>(b) * (total > kWin ? total - kWin : 0)) / kBins;
+                drflac_seek_to_pcm_frame(fl, pos);
+                drflac_uint64 got = drflac_read_pcm_frames_s32(fl, kWin, buf.data());
+                if (got == 0) continue;
+                size_t n = static_cast<size_t>(got) * fl->channels;
+                for (size_t i = 0; i < n; ++i) fbuf[i] = static_cast<float>(static_cast<double>(buf[i]) / 2147483648.0);
+                push_window(fbuf, static_cast<size_t>(got), fl->channels);
+            }
+            drflac_close(fl);
+        } else if (fl) {
+            drflac_close(fl);
+        }
+    } else if (lower.ends_with(".wav")) {
+        FILE* fp = fopen(utf8_path.c_str(), "rb");
+        if (fp) {
+            uint8_t hdr[12]{};
+            if (fread(hdr, 1, 12, fp) == 12 && std::memcmp(hdr, "RIFF", 4) == 0 && std::memcmp(hdr + 8, "WAVE", 4) == 0) {
+                uint16_t audio_fmt = 0, ch = 0, bits = 0;
+                uint64_t data_off = 0, data_sz = 0;
+                while (true) {
+                    uint8_t chdr[8]{};
+                    if (fread(chdr, 1, 8, fp) != 8) break;
+                    uint32_t csz = static_cast<uint32_t>(chdr[4]) | (static_cast<uint32_t>(chdr[5]) << 8) |
+                                   (static_cast<uint32_t>(chdr[6]) << 16) | (static_cast<uint32_t>(chdr[7]) << 24);
+                    if (std::memcmp(chdr, "fmt ", 4) == 0 && csz >= 16) {
+                        uint8_t fmtb[16]{};
+                        if (fread(fmtb, 1, 16, fp) == 16) {
+                            audio_fmt = static_cast<uint16_t>(fmtb[0] | (fmtb[1] << 8));
+                            ch = static_cast<uint16_t>(fmtb[2] | (fmtb[3] << 8));
+                            bits = static_cast<uint16_t>(fmtb[14] | (fmtb[15] << 8));
+                        }
+                        if (csz > 16) fseek(fp, static_cast<long>(csz - 16), SEEK_CUR);
+                    } else if (std::memcmp(chdr, "data", 4) == 0) {
+                        data_off = static_cast<uint64_t>(ftell(fp));
+                        data_sz = csz;
+                        break;
+                    } else {
+                        fseek(fp, static_cast<long>(csz + (csz & 1)), SEEK_CUR);
+                    }
+                }
+                uint32_t bps = bits / 8;
+                if ((audio_fmt == 1 || audio_fmt == 3) && ch > 0 && bps >= 2 && bps <= 4 && data_sz > 0) {
+                    uint64_t frame_sz = static_cast<uint64_t>(ch) * bps;
+                    uint64_t total_frames = data_sz / frame_sz;
+                    std::vector<uint8_t> raw(static_cast<size_t>(kWin) * frame_sz);
+                    std::vector<float> fbuf(static_cast<size_t>(kWin) * ch);
+                    for (int b = 0; b < kBins; ++b) {
+                        uint64_t pos = (static_cast<uint64_t>(b) * (total_frames > kWin ? total_frames - kWin : 0)) / kBins;
+                        fseek(fp, static_cast<long>(data_off + pos * frame_sz), SEEK_SET);
+                        size_t read_bytes = fread(raw.data(), 1, raw.size(), fp);
+                        size_t got = read_bytes / frame_sz;
+                        if (got == 0) continue;
+                        size_t n = got * ch;
+                        for (size_t i = 0; i < n; ++i) {
+                            const uint8_t* p = raw.data() + i * bps;
+                            float v = 0.0f;
+                            if (audio_fmt == 3 && bps == 4) {
+                                std::memcpy(&v, p, 4);
+                            } else if (bps == 2) {
+                                int16_t s16 = static_cast<int16_t>(p[0] | (p[1] << 8));
+                                v = static_cast<float>(s16) / 32768.0f;
+                            } else if (bps == 3) {
+                                int32_t s24 = (static_cast<int32_t>(p[0]) << 8) | (static_cast<int32_t>(p[1]) << 16) | (static_cast<int32_t>(p[2]) << 24);
+                                v = static_cast<float>(s24) / 2147483648.0f;
+                            } else if (bps == 4) {
+                                int32_t s32 = 0; std::memcpy(&s32, p, 4);
+                                v = static_cast<float>(static_cast<double>(s32) / 2147483648.0);
+                            }
+                            fbuf[i] = v;
+                        }
+                        push_window(fbuf, got, ch);
+                    }
+                }
+            }
+            fclose(fp);
+        }
+    }
+
+    if (block_rms.empty() || global_n == 0 || global_peak <= 1e-7) return res;
+    std::vector<double> sorted_rms = block_rms;
+    std::sort(sorted_rms.begin(), sorted_rms.end(), std::greater<double>());
+    size_t top_n = std::max<size_t>(1, sorted_rms.size() / 5);
+    double top_sq = 0.0;
+    for (size_t i = 0; i < top_n; ++i) top_sq += sorted_rms[i] * sorted_rms[i];
+    double rms_top = std::sqrt(top_sq / static_cast<double>(top_n));
+    double overall_rms = std::sqrt(global_sq / static_cast<double>(global_n));
+    res.true_peak_db = std::round((20.0 * std::log10(std::max(1e-7, global_peak))) * 100.0) / 100.0;
+    res.rms_db       = std::round((20.0 * std::log10(std::max(1e-7, overall_rms))) * 100.0) / 100.0;
+    double dr        = 20.0 * std::log10(std::max(1e-7, global_peak) / std::max(1e-7, rms_top));
+    res.dr_score     = std::round(std::clamp(dr, 1.0, 28.0) * 10.0) / 10.0;
+    res.ok           = true;
+    return res;
 }
 
 void DesktopAudioEngine::write_pcm_to_wasapi(uint8_t* dst, const int32_t* src_s32, uint32_t frames, const WasapiStreamFormat& fmt) {

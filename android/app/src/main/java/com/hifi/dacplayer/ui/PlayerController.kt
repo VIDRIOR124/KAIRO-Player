@@ -174,6 +174,10 @@ data class PlayerUiState(
     val showObiStrips: Boolean = true,
     val obiMode: String = "masters",
     val dynamicAccentEnabled: Boolean = false,
+    val safeVolumeCapEnabled: Boolean = true,
+    val safeVolumeCapPct: Int = 50,
+    val eqSoloBand: Int = -1,
+    val studioLockEnabled: Boolean = false,
     val showOnboarding: Boolean = false,
     val hybridUsbApi34Enabled: Boolean = false,
     val hybridUsbApi34Supported: Boolean = false,
@@ -304,6 +308,82 @@ class PlayerController(
         com.hifi.dacplayer.ui.theme.HiFiColors.setDynamicAccentEnabled(enabled)
         _uiState.update { it.copy(dynamicAccentEnabled = enabled) }
         showToast(if (enabled) "Acento dinámico activado" else "Acento Signal Orange fijo")
+    }
+
+    fun setSafeVolumeCap(enabled: Boolean, capPct: Int = _uiState.value.safeVolumeCapPct) {
+        val clean = capPct.coerceIn(15, 100)
+        volumePrefs.edit()
+            .putBoolean("safe_vol_cap_enabled", enabled)
+            .putInt("safe_vol_cap_pct", clean)
+            .apply()
+        _uiState.update { it.copy(safeVolumeCapEnabled = enabled, safeVolumeCapPct = clean) }
+        showToast(if (enabled) "Tope seguro USB DAC: $clean%" else "Tope seguro USB DAC desactivado")
+    }
+
+    fun setEqSoloBand(bandIdx: Int) {
+        val clean = if (bandIdx in 0..9) bandIdx else -1
+        com.hifi.dacplayer.nativeaudio.NativeUsbBridge.setEqSoloBand(clean)
+        _uiState.update { it.copy(eqSoloBand = clean) }
+        showToast(if (clean >= 0) "Band Solo: B${clean + 1}" else "Band Solo desactivado")
+    }
+
+    fun toggleStudioLock() {
+        val next = !_uiState.value.studioLockEnabled
+        _uiState.update { it.copy(studioLockEnabled = next) }
+        showToast(if (next) "Studio / Bit-Perfect Lock activado" else "Studio Lock desactivado")
+    }
+
+    fun recordListeningTick() {
+        val st = _uiState.value
+        if (!st.isAnythingPlaying) return
+        val bp = st.isDacConnected && (!st.eqState.enabled || st.dsdStatus.isActive)
+        val ed = volumePrefs.edit()
+        val key = if (bp) "arch_bp_sec" else "arch_dsp_sec"
+        ed.putLong(key, volumePrefs.getLong(key, 0L) + 1L)
+        val fmtKey = when {
+            st.isLiveRadio -> "arch_radio_sec"
+            st.dsdStatus.isActive -> "arch_dsd_sec"
+            st.currentTrack?.badge == AudioQualityBadge.HR -> "arch_hr_sec"
+            else -> "arch_sq_sec"
+        }
+        ed.putLong(fmtKey, volumePrefs.getLong(fmtKey, 0L) + 1L)
+        ed.apply()
+    }
+
+    fun loadListeningArchive(): Map<String, Long> = mapOf(
+        "bitPerfect" to volumePrefs.getLong("arch_bp_sec", 0L),
+        "dsp" to volumePrefs.getLong("arch_dsp_sec", 0L),
+        "dsd" to volumePrefs.getLong("arch_dsd_sec", 0L),
+        "hires" to volumePrefs.getLong("arch_hr_sec", 0L),
+        "sq" to volumePrefs.getLong("arch_sq_sec", 0L),
+        "radio" to volumePrefs.getLong("arch_radio_sec", 0L)
+    )
+
+    fun pairFromQrUri(rawUri: String): Boolean {
+        return runCatching {
+            val uri = android.net.Uri.parse(rawUri.trim())
+            if (uri.scheme != "kairo") return@runCatching false
+            val ip = uri.getQueryParameter("ip").orEmpty()
+            val pin = uri.getQueryParameter("pin").orEmpty()
+            val name = uri.getQueryParameter("name").orEmpty().ifBlank { ip }
+            val port = uri.getQueryParameter("port")?.toIntOrNull() ?: 47821
+            if (ip.isBlank() || pin.isBlank()) return@runCatching false
+            val peer = ConnectPeer(
+                deviceId = "qr_$ip",
+                deviceName = name,
+                platform = "windows",
+                ip = ip,
+                port = port,
+                dacName = "",
+                isPlaying = false,
+                trackTitle = "",
+                trackArtist = "",
+                lastSeenMs = System.currentTimeMillis()
+            )
+            pairWithPeer(peer, pin)
+            showToast("Emparejando con $name vía QR...")
+            true
+        }.getOrDefault(false)
     }
 
     fun completeOnboarding() {
@@ -449,6 +529,8 @@ class PlayerController(
         refreshConnectAuthUi()
         val hybridPref = volumePrefs.getBoolean("hybrid_usb_api34", false)
         val dynAccentPref = volumePrefs.getBoolean("dynamic_accent_enabled", false)
+        val safeCapOn = volumePrefs.getBoolean("safe_vol_cap_enabled", true)
+        val safeCapPct = volumePrefs.getInt("safe_vol_cap_pct", 50).coerceIn(15, 100)
         com.hifi.dacplayer.ui.theme.HiFiColors.setDynamicAccentEnabled(dynAccentPref)
         systemPlayer.setHybridUsbApi34Enabled(hybridPref)
         val probe = systemPlayer.probeApi34BitPerfectUsb()
@@ -459,6 +541,8 @@ class PlayerController(
                 showObiStrips = initialObiMode != "off",
                 obiMode = initialObiMode,
                 dynamicAccentEnabled = dynAccentPref,
+                safeVolumeCapEnabled = safeCapOn,
+                safeVolumeCapPct = safeCapPct,
                 showOnboarding = !volumePrefs.getBoolean("onboarding_done", false),
                 hybridUsbApi34Enabled = hybridPref,
                 hybridUsbApi34Supported = probe.supported,
@@ -3302,7 +3386,11 @@ class PlayerController(
 
                 if (connState is DacConnectionState.Connected) {
                     val cur = _uiState.value
-                    applyVolumeInternal(cur.volumePercent, cur.volumeMuted, applyToSystemAudioManager = false, showHud = false)
+                    val targetVol = if (cur.safeVolumeCapEnabled && cur.volumePercent > cur.safeVolumeCapPct) {
+                        showToast("Tope seguro aplicado: ${cur.safeVolumeCapPct}%")
+                        cur.safeVolumeCapPct
+                    } else cur.volumePercent
+                    applyVolumeInternal(targetVol, cur.volumeMuted, applyToSystemAudioManager = false, showHud = false)
                 } else {
                     syncSystemVolume(showHud = false)
                 }

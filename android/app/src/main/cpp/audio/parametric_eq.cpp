@@ -143,6 +143,15 @@ void ParametricEq64::configure(
     enabled_.store(enabled, std::memory_order_release);
 }
 
+void ParametricEq64::set_solo_band(int band_index) noexcept {
+    const int clean = (band_index >= 0 && band_index < static_cast<int>(kNumBands)) ? band_index : -1;
+    writer_solo_band_ = clean;
+    publish_slot(writer_sample_rate_, clean >= 0 ? 1.0 : writer_preamp_lin_);
+    solo_band_.store(clean, std::memory_order_release);
+    solo_active_.store(clean >= 0, std::memory_order_release);
+    reset_states();
+}
+
 ParametricEq64::SvfCoeffs ParametricEq64::compute_svf_coeffs(
     const EqBandConfig& cfg,
     double sample_rate) noexcept
@@ -232,12 +241,36 @@ void ParametricEq64::publish_slot(uint32_t sample_rate_hz, double preamp_lin) no
     slot.ramp_alpha   = compute_ramp_alpha(sample_rate_hz);
     slot.active_count = 0;
     const double sr   = static_cast<double>(sample_rate_hz);
-    for (size_t i = 0; i < kNumBands; ++i) {
-        const SvfCoeffs c = compute_svf_coeffs(writer_bands_[i], sr);
-        if (c.active) {
-            slot.active_band_idx[slot.active_count] = static_cast<uint8_t>(i);
-            slot.active_coeffs[slot.active_count]   = c;
-            ++slot.active_count;
+    if (writer_solo_band_ >= 0 && writer_solo_band_ < static_cast<int>(kNumBands) && sr > 0.0) {
+        const auto& cfg = writer_bands_[static_cast<size_t>(writer_solo_band_)];
+        const double nyquist = sr * 0.49;
+        const double f0 = std::clamp(cfg.freq_hz, 20.0, nyquist);
+        const double q  = std::clamp(cfg.q, 0.35, 16.0);
+        const double w  = std::clamp((kPi * f0) / sr, 1e-6, kPi * 0.49);
+        const double g  = std::tan(w);
+        const double k  = 1.0 / q;
+        const double denom = 1.0 + g * (g + k);
+        if (std::isfinite(denom) && denom >= 1e-18) {
+            SvfCoeffs c{};
+            c.a1 = 1.0 / denom;
+            c.a2 = g * c.a1;
+            c.a3 = g * c.a2;
+            c.m0 = 0.0;
+            c.m1 = k;
+            c.m2 = 0.0;
+            c.active = true;
+            slot.active_band_idx[0] = static_cast<uint8_t>(writer_solo_band_);
+            slot.active_coeffs[0]   = c;
+            slot.active_count       = 1;
+        }
+    } else {
+        for (size_t i = 0; i < kNumBands; ++i) {
+            const SvfCoeffs c = compute_svf_coeffs(writer_bands_[i], sr);
+            if (c.active) {
+                slot.active_band_idx[slot.active_count] = static_cast<uint8_t>(i);
+                slot.active_coeffs[slot.active_count]   = c;
+                ++slot.active_count;
+            }
         }
     }
     const uint8_t prev = exchange_slot_.exchange(

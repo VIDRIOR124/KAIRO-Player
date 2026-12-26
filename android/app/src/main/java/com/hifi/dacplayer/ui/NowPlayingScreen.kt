@@ -64,7 +64,10 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Devices
@@ -385,6 +388,9 @@ fun NowPlayingScreen(
     val ctx = LocalContext.current
     val uiPrefs = remember(ctx) { ctx.getSharedPreferences("hifi_ui_prefs", android.content.Context.MODE_PRIVATE) }
     var waveformEnabled by remember { mutableStateOf(uiPrefs.getBoolean("np_waveform_enabled", true)) }
+    var showVuPanel by remember { mutableStateOf(false) }
+    var showBookletDialog by remember { mutableStateOf(false) }
+    var showCollectorDeck by remember { mutableStateOf(false) }
     val localPosSec by controller.playbackPositionSec.collectAsState()
     val duration = if (isRemote) max((snap?.durationMs ?: 0L) / 1000.0, 0.0) else max(dsd.durationSeconds, 0.0)
     val rawPos = if (isRemote) (snap?.positionMs ?: 0L) / 1000.0 else localPosSec
@@ -550,33 +556,72 @@ fun NowPlayingScreen(
                         .clickable { centerMode = NowPlayingCenterMode.ARTWORK }
                 )
 
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            if (waveformEnabled) HiFiColors.AccentNowPlaying.copy(alpha = 0.22f)
-                            else Color(0xFF15171C)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xFF15171C))
+                            .border(1.dp, Color(0xFF2A2E38), RoundedCornerShape(4.dp))
+                            .clickable { showBookletDialog = true },
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Rounded.MenuBook, "Libreto y DR", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(16.dp)) }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (showVuPanel) HiFiColors.AccentNowPlaying.copy(alpha = 0.22f) else Color(0xFF15171C))
+                            .border(1.dp, if (showVuPanel) HiFiColors.AccentNowPlaying else Color(0xFF2A2E38), RoundedCornerShape(4.dp))
+                            .clickable { showVuPanel = !showVuPanel },
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Rounded.Speed, "True VU", tint = if (showVuPanel) HiFiColors.AccentNowPlaying else Color.White.copy(alpha = 0.78f), modifier = Modifier.size(16.dp)) }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xFF15171C))
+                            .border(1.dp, Color(0xFF2A2E38), RoundedCornerShape(4.dp))
+                            .clickable { showCollectorDeck = true },
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Rounded.Album, "Collector Deck", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(16.dp)) }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(
+                                if (waveformEnabled) HiFiColors.AccentNowPlaying.copy(alpha = 0.22f)
+                                else Color(0xFF15171C)
+                            )
+                            .border(
+                                1.dp,
+                                if (waveformEnabled) HiFiColors.AccentNowPlaying.copy(alpha = 0.7f)
+                                else Color(0xFF2A2E38),
+                                RoundedCornerShape(4.dp)
+                            )
+                            .clickable {
+                                waveformEnabled = !waveformEnabled
+                                uiPrefs.edit().putBoolean("np_waveform_enabled", waveformEnabled).apply()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = "Waveform ON/OFF",
+                            tint = if (waveformEnabled) Color.White else Color.White.copy(alpha = 0.52f),
+                            modifier = Modifier.size(18.dp)
                         )
-                        .border(
-                            1.dp,
-                            if (waveformEnabled) HiFiColors.AccentNowPlaying.copy(alpha = 0.7f)
-                            else Color(0xFF2A2E38),
-                            RoundedCornerShape(4.dp)
-                        )
-                        .clickable {
-                            waveformEnabled = !waveformEnabled
-                            uiPrefs.edit().putBoolean("np_waveform_enabled", waveformEnabled).apply()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = "Waveform ON/OFF",
-                        tint = if (waveformEnabled) Color.White else Color.White.copy(alpha = 0.52f),
-                        modifier = Modifier.size(18.dp)
-                    )
+                    }
                 }
+            }
+            if (showVuPanel) {
+                Spacer(modifier = Modifier.height(6.dp))
+                TrueVuMeterCard(controller = controller, isPlaying = uiState.isAnythingPlaying, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+            if (showBookletDialog) {
+                GatefoldBookletDialog(track = uiState.currentTrack, onDismiss = { showBookletDialog = false })
+            }
+            if (showCollectorDeck) {
+                CollectorDeckOverlay(uiState = uiState, controller = controller, onDismiss = { showCollectorDeck = false })
             }
 
             Spacer(modifier = Modifier.height(14.dp))

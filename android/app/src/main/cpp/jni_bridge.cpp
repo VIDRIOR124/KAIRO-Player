@@ -669,6 +669,20 @@ Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeConfigureEq(
 }
 
 JNIEXPORT void JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeSetEqSoloBand(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint band_idx)
+{
+    g_session.engine.set_eq_solo_band(static_cast<int>(band_idx));
+}
+
+JNIEXPORT void JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeSysEqSetSoloBand(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint band_idx)
+{
+    g_system_eq.set_solo_band(static_cast<int>(band_idx));
+}
+
+JNIEXPORT void JNICALL
 Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeSysEqSetSampleRate(
     JNIEnv* /*env*/, jobject /*thiz*/, jint sample_rate)
 {

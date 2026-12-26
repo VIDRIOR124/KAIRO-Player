@@ -110,6 +110,7 @@ struct GearProfile {
     std::vector<double> eqGains;
     std::string crossfeedMode = "OFF";
     std::string resampleMode  = "NATIVE";
+    std::string iemName;
     int         safeVolume    = -1;
 };
 
@@ -119,7 +120,7 @@ public:
     static constexpr int kHttpPort      = 47821;
     static constexpr size_t kHttpWorkerCount = 12;
     static constexpr int kMaxSseClients = 4;
-    static constexpr const char* kAppVersion = "0.4.0-alpha";
+    static constexpr const char* kAppVersion = "0.5.0-alpha";
     static constexpr const char* kGithubRepo = "VIDRIOR124/KAIRO-Player";
 
     AppBackend(std::string ui_dir, WindowHooks hooks);
@@ -341,6 +342,10 @@ private:
     // Estado de actualización automática (GitHub Releases)
     mutable std::mutex update_mutex_;
     AppUpdateState update_state_{.currentVersion = kAppVersion};
+
+    // Caché de análisis DR / True Peak / envelope waveform
+    std::mutex analysis_mutex_;
+    std::unordered_map<std::string, hifi::win::TrackAnalysis> analysis_cache_;
 };
 
 } // namespace hifi::native

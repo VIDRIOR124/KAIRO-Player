@@ -99,6 +99,14 @@ const state = {
   obiMode: localStorage.getItem('hifi_obi_mode') || (localStorage.getItem('hifi_show_obi') === '1' ? 'all' : 'masters'),
   dacTab: localStorage.getItem('hifi_dac_tab') || 'audio',
   hideMonitorDevices: localStorage.getItem('hifi_hide_hdmi') === '1',
+  eqRangeDb: Number(localStorage.getItem('hifi_eq_range') || '16'),
+  eqSoloBand: -1,
+  eqAutoGain: localStorage.getItem('hifi_eq_autogain') === '1',
+  genreHygiene: 'all',
+  genreRawMode: false,
+  songsHiResOnly: false,
+  studioLock: false,
+  trackEnvelope: [],
   lastDynAccent: '',
   dynC1: '160, 80, 140',
   dynC2: '80, 120, 200',
@@ -320,6 +328,14 @@ async function init() {
   connectEventStream();
   // Fallback ligero solo si SSE no está conectado (0 req/s en operación normal)
   setInterval(() => { if (!state.sseConnected) pollStatus(); }, 500);
+  // Registro local de escucha Hi-Fi (1s tick, cero telemetría externa)
+  setInterval(() => {
+    const eff = getEffectivePlayback();
+    if (eff && window.KairoStudio) {
+      window.KairoStudio.Archive.tick(eff);
+      if (window.KairoStudio.isCollectorOpen()) window.KairoStudio.updateCollectorDeck(eff);
+    }
+  }, 1000);
 }
 
 function connectEventStream() {
@@ -348,8 +364,10 @@ function connectEventStream() {
         if (w && w.active && Array.isArray(w.samples)) {
           for (let i = 0; i < 64; i++) state.waveTarget[i] = w.samples[i] || 0;
           state.waveSettled = false;
+          if (w.meters && window.KairoStudio) window.KairoStudio.VuController.updateMeters(w.meters);
         } else {
           state.waveTarget.fill(0);
+          if (window.KairoStudio) window.KairoStudio.VuController.updateMeters({ rmsL: 0, rmsR: 0, peakL: 0, peakR: 0, phase: 1 });
         }
       } catch (_) {}
     });
@@ -447,6 +465,43 @@ function bindChromeAndControls() {
   if (fsBtn) fsBtn.onclick = () => toggleFullscreen();
   $('tb-status-pill').onclick = () => openSignalPathModal();
   $('np-quality-capsule').onclick = () => openSignalPathModal();
+  $('btn-sp-vu')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (window.KairoStudio) {
+      const on = window.KairoStudio.VuController.toggle();
+      $('btn-sp-vu').classList.toggle('active', on);
+      if (on && state.sseConnected) api('/api/events/wave', 'POST', { enabled: true }).catch(() => {});
+    }
+  });
+  $('btn-sp-archive')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (window.KairoStudio) window.KairoStudio.Archive.openModal();
+  });
+  $('btn-studio-lock')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    state.studioLock = !state.studioLock;
+    document.body.classList.toggle('studio-lock', state.studioLock);
+    toast(state.studioLock ? 'Studio / Bit-Perfect Lock activado' : 'Studio Lock desactivado');
+  });
+  $('np-btn-vu')?.addEventListener('click', () => {
+    if (window.KairoStudio) {
+      const on = window.KairoStudio.VuController.toggle();
+      $('np-btn-vu').classList.toggle('active', on);
+    }
+  });
+  $('np-btn-booklet')?.addEventListener('click', () => {
+    const tr = state.tracksById.get(state.status?.trackId);
+    if (tr && window.KairoStudio) window.KairoStudio.openGatefoldModal(tr);
+    else toast('Reproduce una pista local para ver su libreto y DR');
+  });
+  $('np-btn-collector')?.addEventListener('click', () => {
+    if (window.KairoStudio) window.KairoStudio.toggleCollectorDeck(getEffectivePlayback());
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && window.KairoStudio && window.KairoStudio.isCollectorOpen()) {
+      window.KairoStudio.toggleCollectorDeck(null, false);
+    }
+  });
   $('btn-min').onclick = () => api('/api/window/minimize', 'POST');
   $('btn-max').onclick = () => api('/api/window/maximize', 'POST');
   $('btn-close').onclick = () => api('/api/window/close', 'POST');
@@ -551,11 +606,7 @@ function bindChromeAndControls() {
   };
   const spStrip = $('signal-path-strip');
   if (spStrip) {
-    spStrip.onclick = () => {
-      state.view = 'dac'; state.drilldown = null;
-      document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === 'dac'));
-      renderMain();
-    };
+    spStrip.onclick = () => openSignalPathModal();
   }
   $('btn-pill-lyrics').onclick = () => {
     if (state.rightOpen && state.rightMode === 'lyrics') state.rightOpen = false;
@@ -668,6 +719,56 @@ function bindChromeAndControls() {
 
   // Scrubber estilo Android / Apple Music (pista ancha + barra vertical blanca)
   const scrubber = $('np-scrubber');
+  const loupe = $('np-loupe');
+  const loupeTime = $('np-loupe-time');
+  const drawScrubWaveform = () => {
+    const wc = $('np-scrub-wave');
+    if (!wc) return;
+    const env = state.trackEnvelope || [];
+    const ctx = wc.getContext('2d');
+    const W = wc.width, H = wc.height;
+    ctx.clearRect(0, 0, W, H);
+    if (!env.length) return;
+    ctx.fillStyle = '#b0b4bf';
+    const step = W / env.length;
+    for (let i = 0; i < env.length; i++) {
+      const h = Math.max(2, env[i] * H);
+      ctx.fillRect(i * step, (H - h) / 2, Math.max(1, step - 1), h);
+    }
+  };
+  state._drawScrubWaveform = drawScrubWaveform;
+  const updateLoupe = (frac) => {
+    if (!loupe) return;
+    const eff = getEffectivePlayback();
+    if (!eff || eff.durationMs <= 0) { loupe.classList.add('hidden'); return; }
+    loupe.classList.remove('hidden');
+    const ms = frac * eff.durationMs;
+    if (loupeTime) {
+      const sec = Math.floor(ms / 1000), tenth = Math.floor((ms % 1000) / 100);
+      loupeTime.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}.${tenth}`;
+    }
+    const lc = $('np-loupe-canvas');
+    if (lc) {
+      const ctx = lc.getContext('2d'), W = lc.width, H = lc.height;
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#0d0e11'; ctx.fillRect(0, 0, W, H);
+      const env = state.trackEnvelope || [];
+      if (env.length) {
+        const center = Math.floor(frac * env.length);
+        const span = 18;
+        const barW = W / (span * 2 + 1);
+        for (let k = -span; k <= span; k++) {
+          const idx = center + k;
+          if (idx < 0 || idx >= env.length) continue;
+          const bh = Math.max(2, env[idx] * (H - 6));
+          ctx.fillStyle = k === 0 ? '#f26b3a' : '#8e93a0';
+          ctx.fillRect((k + span) * barW + 1, (H - bh) / 2, Math.max(1, barW - 2), bh);
+        }
+      }
+      ctx.fillStyle = '#f26b3a';
+      ctx.fillRect(W / 2 - 1, 0, 2, H);
+    }
+  };
   let scrubFrac = 0;
   const applyScrubVisual = (frac) => {
     scrubFrac = Math.max(0, Math.min(1, frac));
@@ -681,6 +782,7 @@ function bindChromeAndControls() {
       $('np-pos').textContent = fmtMs(curMs, true);
       $('np-rem').textContent = `-${fmtMs(Math.max(0, eff.durationMs - curMs), true)}`;
     }
+    if (state.npSeeking) updateLoupe(scrubFrac);
   };
   const fracFromPointer = (e) => {
     const rect = scrubber.getBoundingClientRect();
@@ -700,6 +802,7 @@ function bindChromeAndControls() {
     if (!state.npSeeking) return;
     state.npSeeking = false;
     scrubber.classList.remove('dragging');
+    if (loupe) loupe.classList.add('hidden');
     const eff = getEffectivePlayback();
     if (eff && eff.durationMs > 0) {
       api('/api/seek', 'POST', { seconds: scrubFrac * (eff.durationMs / 1000) });
@@ -833,6 +936,7 @@ function updateWaveformLifecycle() {
         if (w && w.active && Array.isArray(w.samples)) {
           for (let i = 0; i < 64; i++) state.waveTarget[i] = w.samples[i] || 0;
           state.waveSettled = false;
+          if (w.meters && window.KairoStudio) window.KairoStudio.VuController.updateMeters(w.meters);
         } else {
           state.waveTarget.fill(0);
         }
@@ -1170,6 +1274,16 @@ async function applyStatusUpdate(st) {
       document.querySelectorAll('.track-row').forEach((row) => {
         row.classList.toggle('playing', row.dataset.id === st.trackId);
       });
+      state.trackEnvelope = [];
+      state._drawScrubWaveform?.();
+      if (st.trackId && !st.controllingRemote && !st.isLiveRadio) {
+        api(`/api/track/analysis?id=${encodeURIComponent(st.trackId)}`).then((a) => {
+          if (a && a.ok && Array.isArray(a.envelope) && state.status?.trackId === st.trackId) {
+            state.trackEnvelope = a.envelope;
+            state._drawScrubWaveform?.();
+          }
+        }).catch(() => {});
+      }
     }
   }
 }
@@ -1544,17 +1658,19 @@ function syncLyricsPanel(eff) {
           return `<div class="lyric-break" data-idx="${i}" data-t="${l.t}"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>`;
         }
         const wordsHtml = l.words && l.words.length
-          ? l.words.map((w, wi) => `<span class="lw" data-wi="${wi}" data-t="${esc(w.text)}">${esc(w.text)}</span>`).join('')
+          ? l.words.map((w, wi) => `<span class="lw" data-wi="${wi}" data-wt="${Math.round(w.t || l.t)}" data-t="${esc(w.text)}">${esc(w.text)}</span>`).join('')
           : esc(l.text);
         return `<div class="lyric-line" data-idx="${i}" data-t="${l.t}">${wordsHtml}</div>`;
       }).join('');
       const nodes = Array.from(container.querySelectorAll('.lyric-line, .lyric-break'));
       nodes.forEach((el) => {
-        el.onclick = () => {
-          if (synced) {
-            state.lyricsUserScrollUntil = 0;
-            api('/api/seek', 'POST', { seconds: Number(el.dataset.t) / 1000 });
-          }
+        el.onclick = (e) => {
+          if (!synced) return;
+          const lw = e.target.closest('.lw[data-wt]');
+          const ms = lw ? Number(lw.dataset.wt) : Number(el.dataset.t);
+          if (!Number.isFinite(ms)) return;
+          state.lyricsUserScrollUntil = 0;
+          api('/api/seek', 'POST', { seconds: ms / 1000 });
         };
       });
       state.lyricCache.set(container, {
@@ -1866,7 +1982,29 @@ function renderMain() {
     case 'songs': renderTrackCollection(root, 'Canciones', state.tracks); break;
     case 'albums': renderAlbums(root); break;
     case 'artists': renderGrouped(root, 'Artistas', (t) => t.artist || 'Unknown Artist'); break;
-    case 'genres': renderGrouped(root, 'Géneros', (t) => t.genre || 'Sin género'); break;
+    case 'genres': {
+      const baseList = state.genreHygiene === 'no_genre'
+        ? state.tracks.filter((t) => !(t.genre || '').trim())
+        : (state.genreHygiene === 'no_art' ? state.tracks.filter((t) => !t.hasArtwork) : state.tracks);
+      const keyFn = (t) => state.genreRawMode
+        ? (t.genre || 'Sin género')
+        : (window.KairoStudio ? window.KairoStudio.normalizeGenre(t.genre) : (t.genre || 'Sin género'));
+      const gWrap = document.createElement('div');
+      const hBar = document.createElement('div');
+      hBar.className = 'hygiene-bar';
+      hBar.innerHTML = `
+        <button class="pill-btn ${state.genreHygiene === 'all' ? 'primary' : ''}" data-hyg="all">${t('hygiene_all')}</button>
+        <button class="pill-btn ${state.genreHygiene === 'no_genre' ? 'primary' : ''}" data-hyg="no_genre">${t('hygiene_no_genre')}</button>
+        <button class="pill-btn ${state.genreHygiene === 'no_art' ? 'primary' : ''}" data-hyg="no_art">${t('hygiene_no_art')}</button>
+        <button class="pill-btn ${state.genreRawMode ? 'primary' : ''}" id="btn-genre-raw">${t('hygiene_raw')}</button>`;
+      renderGrouped(gWrap, 'Géneros', keyFn, baseList);
+      root.innerHTML = '';
+      root.appendChild(hBar);
+      root.appendChild(gWrap);
+      hBar.querySelectorAll('[data-hyg]').forEach((b) => { b.onclick = () => { state.genreHygiene = b.dataset.hyg; renderMain(); }; });
+      $('btn-genre-raw').onclick = () => { state.genreRawMode = !state.genreRawMode; renderMain(); };
+      break;
+    }
     case 'composers': renderGrouped(root, 'Compositores & Obras', (t) => t.composer || t.work || 'Sin compositor'); break;
     case 'quality': renderGrouped(root, 'DSD / Hi-Res', (t) => ({ DSD: 'DSD / SACD', HIRES: 'Hi-Res 24-bit+', LOSSLESS: 'Lossless CD (SQ)', LOSSY: 'Standard' }[t.qualityTier] || 'Audio')); break;
     case 'folders': renderFolders(root); break;
@@ -1891,7 +2029,7 @@ function albumCardHtml(rep, clickAttr = 'data-album', clickVal = null) {
       <div class="album-art">
         <img loading="lazy" decoding="async" src="${artUrl(rep.id)}" onerror="this.style.display='none'" alt="" />
         ${SVG.note}
-        ${btxt ? `<div class="obi-strip ${bcls}"><span class="obi-cap">${bcls === 'dsd' ? 'SACD' : (bcls === 'hr' ? '24B' : 'PCM')}</span><span class="obi-rule"></span><span class="obi-jp">${bcls === 'dsd' ? '超高音質盤' : (bcls === 'hr' ? '高音質録音' : '原盤忠実')}</span><span class="obi-seal">${esc(btxt.replace('SACD ', '').replace('DSD64', 'DSD'))}</span></div>` : ''}
+        ${btxt ? `<div class="obi-strip ${bcls}" data-obi-track="${esc(rep.id)}" title="Abrir libreto digital y rango dinámico (DR)"><span class="obi-cap">${bcls === 'dsd' ? 'SACD' : (bcls === 'hr' ? '24B' : 'PCM')}</span><span class="obi-rule"></span><span class="obi-jp">${bcls === 'dsd' ? '超高音質盤' : (bcls === 'hr' ? '高音質録音' : '原盤忠実')}</span><span class="obi-seal">${esc(btxt.replace('SACD ', '').replace('DSD64', 'DSD'))}</span></div>` : ''}
       </div>
       <div class="album-name">${esc(clickAttr === 'data-play-track' ? rep.title : albumName)}</div>
       <div class="album-meta-row">
@@ -1902,6 +2040,13 @@ function albumCardHtml(rep, clickAttr = 'data-album', clickVal = null) {
 }
 
 function bindAlbumClicks(root) {
+  root.querySelectorAll('[data-obi-track]').forEach((obi) => {
+    obi.onclick = (e) => {
+      e.stopPropagation();
+      const tr = state.tracksById.get(obi.dataset.obiTrack);
+      if (tr && window.KairoStudio) window.KairoStudio.openGatefoldModal(tr);
+    };
+  });
   root.querySelectorAll('[data-album]').forEach((card) => {
     card.onclick = () => {
       const alb = card.dataset.album;
@@ -1946,7 +2091,7 @@ function renderHome(root) {
   // Géneros top con carátulas
   const gMap = new Map();
   for (const t of state.tracks) {
-    const g = t.genre || 'Sin género';
+    const g = window.KairoStudio ? window.KairoStudio.normalizeGenre(t.genre) : (t.genre || 'Sin género');
     if (!gMap.has(g)) gMap.set(g, []);
     gMap.get(g).push(t);
   }
@@ -2094,9 +2239,9 @@ function renderAlbums(root) {
   bindAlbumClicks(root);
 }
 
-function renderGrouped(root, title, keyFn) {
+function renderGrouped(root, title, keyFn, sourceTracks = null) {
   const map = new Map();
-  for (const t of state.tracks) {
+  for (const t of (sourceTracks || state.tracks)) {
     const k = keyFn(t);
     if (!map.has(k)) map.set(k, []);
     map.get(k).push(t);
@@ -2265,6 +2410,7 @@ function renderTracksBody(mount, tracks, gridMode) {
     <button class="${sortNow === 'TITLE' ? 'active' : ''}" data-csort="TITLE">Título / Artista</button>
     <button class="${sortNow === 'ARTIST' ? 'active' : ''}" data-csort="ARTIST">Álbum / Artista</button>
     <button class="${sortNow === 'QUALITY' ? 'active' : ''}" data-csort="QUALITY">Formato</button>
+    <button class="${sortNow === 'QUALITY' ? 'active' : ''}" data-csort="QUALITY">Rate / Bit</button>
     <button class="${sortNow === 'DURATION' ? 'active' : ''}" data-csort="DURATION">Duración</button>
     <span style="text-align:right">Acciones</span>`;
   mount.innerHTML = '';
@@ -2282,6 +2428,8 @@ function renderTracksBody(mount, tracks, gridMode) {
   const rowHtml = (t) => {
     const [bcls, btxt] = badgeClassAndText(t);
     const isFav = favSet.has(t.id);
+    const srTxt = t.sampleRateHz ? (t.sampleRateHz >= 1000000 ? `${(t.sampleRateHz / 1e6).toFixed(1)} MHz` : `${(t.sampleRateHz / 1000).toFixed(t.sampleRateHz % 1000 ? 1 : 0)} kHz`) : '—';
+    const techTxt = t.isDsd || t.isSacdIso ? `DSD · ${srTxt}` : `${srTxt}${t.bitDepth ? ` · ${t.bitDepth}b` : ''}`;
     return `
       <div class="track-row ${t.id === curId ? 'playing' : ''}" data-id="${esc(t.id)}">
         <div class="track-thumb"><img loading="lazy" src="${artUrl(t.id)}" onerror="this.style.display='none'" alt="" />${SVG.note}</div>
@@ -2291,6 +2439,7 @@ function renderTracksBody(mount, tracks, gridMode) {
         </div>
         <div class="track-album">${esc(t.album)}</div>
         <span class="q-badge ${bcls}">${esc(btxt)}</span>
+        <span class="track-tech">${esc(techTxt)}</span>
         <span class="track-dur">${fmtMs(t.durationMs)}</span>
         <div class="track-ops">
           <button class="tiny-btn ${isFav ? 'fav' : ''}" data-fav="${esc(t.id)}" title="Favorito">${SVG.heart}</button>
@@ -2498,10 +2647,30 @@ function renderRepos(root) {
   const nasUrl = localStorage.getItem('hifi_nas_url') || '';
   const nasUser = localStorage.getItem('hifi_nas_user') || '';
   const nasType = localStorage.getItem('hifi_nas_type') || 'subsonic';
+  let savedNas = [];
+  try { savedNas = JSON.parse(localStorage.getItem('kairo_saved_nas_v1') || '[]'); } catch (_) {}
   root.innerHTML = `
     <div class="narrow-admin-wrap">
     <h1 class="page-title">Repositorios &amp; NAS (Subsonic / WebDAV)</h1>
     <p class="page-sub">Conecta tu servidor Navidrome/Subsonic, carpeta WebDAV, Open Lossless Archive o registry.json con caché local.</p>
+    ${savedNas.length ? `
+      <div class="section-hdr" style="margin-top:4px;">Servidores guardados (${savedNas.length})</div>
+      <div class="nas-card-grid">
+        ${savedNas.map((srv, idx) => `
+          <div class="nas-server-card">
+            <div class="row-between">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                <span class="nas-led ${srv.ok === true ? 'ok' : (srv.ok === false ? 'err' : '')}"></span>
+                <span style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(srv.url)}</span>
+              </div>
+              <span class="q-badge">${esc((srv.type || 'subsonic').toUpperCase())}</span>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="pill-btn primary" style="padding:3px 9px;font-size:11px;" data-nas-use="${idx}">Explorar</button>
+              <button class="pill-btn" style="padding:3px 9px;font-size:11px;" data-nas-del="${idx}">Quitar</button>
+            </div>
+          </div>`).join('')}
+      </div>` : ''}
     <div class="panel-card" style="margin-bottom:14px;">
       <div style="font-size:12px;font-weight:700;letter-spacing:.05em;margin-bottom:8px;color:var(--accent);">SERVIDOR NAS / SELF-HOSTED (NAVIDROME · SUBSONIC · WEBDAV)</div>
       <div class="input-row" style="margin-bottom:8px;">
@@ -2550,9 +2719,31 @@ function renderRepos(root) {
     toast(type === 'subsonic' ? 'Consultando Navidrome / Subsonic...' : 'Listando carpeta WebDAV...');
     const endpoint = type === 'subsonic' ? '/api/repos/subsonic' : '/api/repos/webdav';
     state.repoItems = await api(endpoint, 'POST', { url, username, password, query });
+    try {
+      const list = JSON.parse(localStorage.getItem('kairo_saved_nas_v1') || '[]').filter((x) => x.url !== url);
+      list.unshift({ type, url, username, ok: state.repoItems.length > 0 });
+      localStorage.setItem('kairo_saved_nas_v1', JSON.stringify(list.slice(0, 8)));
+    } catch (_) {}
     toast(state.repoItems.length ? `${state.repoItems.length} pistas encontradas en NAS` : 'No se encontraron pistas (revisa URL o credenciales)');
     renderMain();
   };
+  root.querySelectorAll('[data-nas-use]').forEach((b) => {
+    b.onclick = () => {
+      const srv = savedNas[Number(b.dataset.nasUse)];
+      if (!srv) return;
+      $('nas-type').value = srv.type || 'subsonic';
+      $('nas-url').value = srv.url || '';
+      $('nas-user').value = srv.username || '';
+      $('btn-nas-fetch').click();
+    };
+  });
+  root.querySelectorAll('[data-nas-del]').forEach((b) => {
+    b.onclick = () => {
+      const next = savedNas.filter((_, i) => i !== Number(b.dataset.nasDel));
+      localStorage.setItem('kairo_saved_nas_v1', JSON.stringify(next));
+      renderMain();
+    };
+  });
   $('btn-repo-search').onclick = async () => {
     toast('Buscando en Open Lossless Archive...');
     state.repoItems = await api(`/api/repos/archive?q=${encodeURIComponent($('repo-q').value)}`);
@@ -2598,7 +2789,7 @@ function renderDacEq(root) {
       <div class="row-between" style="gap:10px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
           <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:700;color:var(--text);">KAIRO</span>
-          <span id="upd-cur-ver" style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);">v0.4.0-alpha</span>
+          <span id="upd-cur-ver" style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);">v0.5.0-alpha</span>
           <span id="upd-status-txt" style="font-size:11.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Comprueba actualizaciones oficiales (SHA-256)</span>
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0;">
@@ -2818,9 +3009,17 @@ function renderDacEq(root) {
           <button class="pill-btn" id="btn-eq-import-file" title="Equalizer APO / Peace / AutoEQ / squig.link / REW">${t('peq_load_apo')}</button>
           <button class="pill-btn" id="btn-eq-export-apo" title="Equalizer APO (.txt)">${t('peq_export_apo')}</button>
           <button class="pill-btn" id="btn-eq-auto-headroom">${t('peq_auto_headroom')}</button>
+          <button class="pill-btn" id="btn-eq-export-card" title="Exportar tarjeta PNG con código QR">${t('eq_export_card')}</button>
+          <button class="pill-btn ${state.eqAutoGain ? 'primary' : ''}" id="btn-eq-autogain" title="Compensa ganancia al comparar EQ ON/OFF">${t('eq_autogain')}</button>
           <button class="pill-btn" id="btn-open-abx">Test ABX</button>
           <button class="pill-btn ${eq.enabled ? 'primary' : ''}" id="btn-eq-toggle">${eq.enabled ? 'EQ: ON' : 'EQ: OFF'}</button>
         </div>
+      </div>
+
+      <div class="peq-scale-row">
+        <span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);">ESCALA:</span>
+        ${[6, 12, 18].map((r) => `<button class="pill-btn ${state.eqRangeDb === r ? 'primary' : ''}" data-eqrange="${r}" style="padding:2px 8px;font-size:10.5px;">±${r} dB</button>`).join('')}
+        <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);margin-left:auto;">Rueda: Q · Doble clic: ON/OFF banda · Arrastra: Freq/dB</span>
       </div>
 
       <div class="peq-canvas-wrap">
@@ -2861,7 +3060,10 @@ function renderDacEq(root) {
         return `<div class="peq-editor" id="peq-editor">
           <div class="row-between">
             <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:700;color:var(--text)">BANDA ${bi + 1} · ${['PEAKING (PK)', 'LOW SHELF (LSC)', 'HIGH SHELF (HSC)', 'LOW PASS (LP)', 'HIGH PASS (HP)'][ftIdx]}</span>
-            <button class="pill-btn ${sb.enabled !== false ? 'primary' : ''}" id="btn-band-toggle">${sb.enabled !== false ? 'BANDA: ON' : 'BANDA: OFF'}</button>
+            <div style="display:flex;gap:6px;">
+              <button class="pill-btn ${state.eqSoloBand === bi ? 'peq-solo-active' : ''}" id="btn-band-solo" title="Aislar esta banda en bandpass 0 dB">${t('eq_solo')}</button>
+              <button class="pill-btn ${sb.enabled !== false ? 'primary' : ''}" id="btn-band-toggle">${sb.enabled !== false ? 'BANDA: ON' : 'BANDA: OFF'}</button>
+            </div>
           </div>
           <div class="peq-type-row">
             ${[['PK', 0], ['LSC', 1], ['HSC', 2], ['LP', 3], ['HP', 4]].map(([lbl, tv]) =>
@@ -2968,7 +3170,7 @@ function renderDacEq(root) {
     const pWrap = $('upd-prog-wrap');
     const pBar = $('upd-prog-bar');
     if (!verEl || !u) return;
-    verEl.textContent = `v${u.currentVersion || '0.4.0-alpha'}`;
+    verEl.textContent = `v${u.currentVersion || '0.5.0-alpha'}`;
     txtEl.textContent = u.error || u.statusMessage || 'Sin comprobar';
     txtEl.style.color = u.error ? '#ff6b6b' : 'var(--text-2)';
     if (u.expectedSha256) {
@@ -3174,14 +3376,20 @@ function renderDacEq(root) {
       mount.innerHTML = '<div style="font-size:12px;color:var(--text-muted);padding:6px;">No se encontraron perfiles para ese modelo. Prueba con el fabricante (ej. Sony, Moondrop, Sennheiser) o importa un .txt de squig.link.</div>';
       return;
     }
-    mount.innerHTML = items.map((p, i) => `
+    mount.innerHTML = items.map((p, i) => {
+      const srcBadge = window.KairoStudio ? window.KairoStudio.detectAutoEqSource(p.source, p.name) : { label: 'AUTOEQ', cls: '' };
+      return `
       <div class="panel-card clickable row-between" style="margin:0;padding:10px 12px;" data-aeq="${i}">
         <div style="min-width:0;">
           <div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.name)}</div>
           <div style="font-size:11px;color:var(--text-2)">${esc(p.source)}</div>
         </div>
-        <span class="q-badge ${p.isOffline ? 'green' : 'sq'}">${p.isOffline ? 'INSTANT' : 'AUTOEQ DB'}</span>
-      </div>`).join('');
+        <div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">
+          <span class="q-badge ${srcBadge.cls}">${esc(srcBadge.label)}</span>
+          <span class="q-badge ${p.isOffline ? 'green' : 'sq'}">${p.isOffline ? 'INSTANT' : 'DB'}</span>
+        </div>
+      </div>`;
+    }).join('');
     mount.querySelectorAll('[data-aeq]').forEach((el) => {
       el.onclick = async () => {
         const p = items[Number(el.dataset.aeq)];
@@ -3200,6 +3408,22 @@ function renderDacEq(root) {
   $('btn-autoeq-search').onclick = () => runAutoEqSearch($('autoeq-q').value);
   $('autoeq-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') runAutoEqSearch($('autoeq-q').value); });
   $('btn-autoeq-txt').onclick = () => openAutoEqTxtModal();
+  // Drag & drop Equalizer APO / Squiglink .txt onto AutoEQ results card
+  const aeqCard = $('autoeq-results')?.closest('.panel-card');
+  if (aeqCard) {
+    aeqCard.ondragover = (e) => { e.preventDefault(); aeqCard.classList.add('autoeq-drop-active'); };
+    aeqCard.ondragleave = () => aeqCard.classList.remove('autoeq-drop-active');
+    aeqCard.ondrop = async (e) => {
+      e.preventDefault();
+      aeqCard.classList.remove('autoeq-drop-active');
+      const file = e.dataTransfer?.files?.[0];
+      if (!file) return;
+      const txt = await file.text();
+      const r = await api('/api/autoeq/import-txt', 'POST', { name: file.name.replace(/\.txt$/i, ''), txt });
+      if (r && r.ok) { state.bootstrap = r.bootstrap; toast(`Perfil importado: ${file.name}`); renderMain(); }
+      else toast('Formato .txt no reconocido (usa Equalizer APO / Squiglink)');
+    };
+  }
   runAutoEqSearch(state.autoeqQuery || '');
 
   $('btn-discord-toggle').onclick = async () => {
@@ -3335,9 +3559,28 @@ function renderDacEq(root) {
     const ctx = cv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const dbY = (db) => h * (1 - Math.max(0, Math.min(1, (db + 16) / 32)));
+    const rng = Math.max(6, Math.min(20, Number(state.eqRangeDb) || 16));
+    const dbY = (db) => h * (1 - Math.max(0, Math.min(1, (db + rng) / (rng * 2))));
     const fX = (f) => (Math.log(Math.max(20, Math.min(20000, f)) / 20) / Math.log(1000)) * w;
-    [-12, -6, 0, 6, 12].forEach((db) => {
+    // Live subtle RTA backdrop (perceptual 4.5 dB/oct tilt from waveform samples)
+    if (state.waveSmooth && state.status?.isPlaying) {
+      ctx.beginPath();
+      for (let i = 0; i < 32; i++) {
+        const frac = i / 31;
+        const bin = Math.min(63, i * 2);
+        const mag = Math.abs(state.waveSmooth[bin] || 0);
+        const tilt = frac * 0.16;
+        const y = h - Math.min(h * 0.85, (mag + tilt * mag) * h * 0.72);
+        if (i === 0) ctx.moveTo(0, h);
+        ctx.lineTo(frac * w, y);
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(176,180,191,0.08)';
+      ctx.fill();
+    }
+    const ticks = rng <= 6 ? [-4, -2, 0, 2, 4] : (rng <= 12 ? [-10, -5, 0, 5, 10] : [-12, -6, 0, 6, 12]);
+    ticks.forEach((db) => {
       const y = dbY(db);
       ctx.strokeStyle = db === 0 ? '#323642' : '#181b22';
       ctx.lineWidth = db === 0 ? 1.4 : 1;
@@ -3416,7 +3659,8 @@ function renderDacEq(root) {
       const bi = state.eqSelectedBand ?? 0;
       const b = eq.bands[bi];
       const freq = Math.round(20 * Math.pow(1000, px / rect.width));
-      const gain = Math.round(((1 - py / rect.height) * 32 - 16) * 10) / 10;
+      const rng = Math.max(6, Math.min(20, Number(state.eqRangeDb) || 16));
+      const gain = Math.round(((1 - py / rect.height) * (rng * 2) - rng) * 10) / 10;
       b.freqHz = Math.max(20, Math.min(20000, freq));
       if (b.type !== 3 && b.type !== 4) b.gainDb = Math.max(-15, Math.min(15, gain));
       b.enabled = true; eq.enabled = true; eq.presetName = 'Custom';
@@ -3430,9 +3674,57 @@ function renderDacEq(root) {
       pushEq();
     };
     cv.onmousedown = (e) => pickOrDrag(e, true);
+    cv.ondblclick = async (e) => {
+      const rect = cv.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      let best = state.eqSelectedBand ?? 0, bestD = 9999;
+      eq.bands.forEach((b, idx) => {
+        const bx = (Math.log(Math.max(20, Math.min(20000, b.freqHz)) / 20) / Math.log(1000)) * rect.width;
+        const d = Math.abs(px - bx);
+        if (d < bestD) { bestD = d; best = idx; }
+      });
+      state.eqSelectedBand = best;
+      eq.bands[best].enabled = eq.bands[best].enabled === false;
+      eq.presetName = 'Custom';
+      await pushEq(true);
+      renderMain();
+    };
+    cv.onwheel = (e) => {
+      e.preventDefault();
+      const bi = state.eqSelectedBand ?? 0;
+      const b = eq.bands[bi];
+      const delta = e.deltaY < 0 ? 1.15 : 0.87;
+      b.q = Math.max(0.2, Math.min(16, Math.round((Number(b.q || 1.414) * delta) * 100) / 100));
+      eq.enabled = true; eq.presetName = 'Custom';
+      const qSl = $('peq-q-sl'), qNum = $('peq-q-num');
+      if (qSl) qSl.value = b.q;
+      if (qNum) qNum.value = b.q.toFixed(2);
+      drawEqCurve(); pushEq();
+    };
     window.addEventListener('mousemove', (e) => { if (dragging) pickOrDrag(e, false); });
     window.addEventListener('mouseup', () => { dragging = false; });
   }
+  root.querySelectorAll('[data-eqrange]').forEach((btn) => {
+    btn.onclick = () => {
+      state.eqRangeDb = Number(btn.dataset.eqrange);
+      localStorage.setItem('hifi_eq_range', String(state.eqRangeDb));
+      drawEqCurve();
+      root.querySelectorAll('[data-eqrange]').forEach((b) => b.classList.toggle('primary', Number(b.dataset.eqrange) === state.eqRangeDb));
+    };
+  });
+  $('btn-eq-export-card')?.addEventListener('click', () => {
+    const dev = (state.bootstrap?.devices || []).find((d) => d.id === state.bootstrap?.selectedDeviceId);
+    if (window.KairoStudio) {
+      window.KairoStudio.exportEqCardPng(eq, dev?.name || 'KAIRO');
+      toast('Tarjeta Hardware EQ (PNG + QR) descargada');
+    }
+  });
+  $('btn-eq-autogain')?.addEventListener('click', () => {
+    state.eqAutoGain = !state.eqAutoGain;
+    localStorage.setItem('hifi_eq_autogain', state.eqAutoGain ? '1' : '0');
+    toast(state.eqAutoGain ? 'Auto-Gain activo al comparar bypass' : 'Auto-Gain desactivado');
+    renderMain();
+  });
 
   root.querySelectorAll('[data-lang]').forEach((btn) => {
     btn.onclick = () => {
@@ -3442,7 +3734,14 @@ function renderDacEq(root) {
     };
   });
   $('btn-open-abx').onclick = () => openAbxModal();
-  $('btn-eq-toggle').onclick = async () => { eq.enabled = !eq.enabled; await pushEq(true); renderMain(); };
+  $('btn-eq-toggle').onclick = async () => {
+    eq.enabled = !eq.enabled;
+    if (state.eqAutoGain) {
+      toast(eq.enabled ? `EQ ON (Preamp ${(eq.preampDb || 0).toFixed(1)} dB compensado)` : 'EQ Bypass (nivelado)');
+    }
+    await pushEq(true);
+    renderMain();
+  };
   $('btn-eq-auto-headroom').onclick = async () => {
     let peak = 0;
     for (let i = 0; i <= 160; i++) {
@@ -3508,6 +3807,13 @@ function renderDacEq(root) {
   const bi = Math.max(0, Math.min(9, state.eqSelectedBand ?? 0));
   const sb = eq.bands[bi];
   $('btn-band-toggle').onclick = async () => { sb.enabled = sb.enabled === false; eq.presetName = 'Custom'; await pushEq(true); renderMain(); };
+  $('btn-band-solo')?.addEventListener('click', async () => {
+    const nextSolo = (state.eqSoloBand === bi) ? -1 : bi;
+    state.eqSoloBand = nextSolo;
+    await api('/api/eq/solo', 'POST', { band: nextSolo });
+    toast(nextSolo >= 0 ? `Band Solo activo: B${nextSolo + 1} (${Math.round(sb.freqHz)} Hz)` : 'Band Solo desactivado');
+    renderMain();
+  });
   root.querySelectorAll('[data-ftype]').forEach((btn) => {
     btn.onclick = async () => { sb.type = Number(btn.dataset.ftype); eq.enabled = true; eq.presetName = 'Custom'; await pushEq(true); renderMain(); };
   });
@@ -3588,14 +3894,16 @@ function renderConnect(root) {
     </div>
 
     <div class="panel-card" style="margin-top:10px;">
-      <div class="row-between" style="margin-bottom:${(st.trustedDevices || []).length ? '10px' : '0'};">
-        <div>
-          <div style="font-size:13px;font-weight:600">PIN de emparejamiento LAN</div>
-          <div style="font-size:11.5px;color:var(--text-2)">Solo se pide la primera vez; después el dispositivo queda guardado</div>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <span style="font-family:Consolas,monospace;font-size:16px;font-weight:700;letter-spacing:0.18em;padding:4px 10px;border-radius:6px;background:var(--surface-2);border:1px solid var(--border);color:var(--accent);">${esc(st.connectPin || '------')}</span>
-          <button class="pill-btn" id="btn-regen-pin" aria-label="Generar nuevo PIN">Nuevo PIN</button>
+      <div class="qr-pair-wrap" style="margin-bottom:${dedupedTrusted.length ? '10px' : '0'};">
+        <div class="qr-canvas-box"><canvas id="connect-qr-canvas" width="112" height="112"></canvas></div>
+        <div style="flex:1;min-width:200px;">
+          <div style="font-size:13px;font-weight:600">PIN &amp; QR de emparejamiento LAN</div>
+          <div style="font-size:11.5px;color:var(--text-2);margin-bottom:8px;">Escanea o pega el código en Android (HiFi Connect). Solo se pide la primera vez.</div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-family:var(--font-mono);font-size:16px;font-weight:700;letter-spacing:0.18em;padding:4px 10px;border-radius:4px;background:var(--surface-2);border:1px solid var(--border);color:var(--crimson);">${esc(st.connectPin || '------')}</span>
+            <button class="pill-btn" id="btn-regen-pin" aria-label="Generar nuevo PIN">Nuevo PIN</button>
+            <button class="pill-btn" id="btn-copy-pair-uri" style="font-size:11px;">Copiar código QR</button>
+          </div>
         </div>
       </div>
       ${dedupedTrusted.length ? `
@@ -3710,6 +4018,15 @@ function renderConnect(root) {
       }).join('') : '<div class="panel-card" style="color:var(--text-2);font-size:12.5px;">Sin resultados en el dispositivo remoto.</div>'}</div>`;
     })()}</div>`;
 
+  const qrCanvas = $('connect-qr-canvas');
+  const pairUri = `kairo://pair?ip=${encodeURIComponent(b.localIp || '')}&port=47821&pin=${encodeURIComponent(st.connectPin || '')}&name=${encodeURIComponent(b.localDeviceName || 'PC')}`;
+  if (qrCanvas && window.KairoStudio && b.localIp) {
+    window.KairoStudio.drawQrToCanvas(qrCanvas, pairUri, '#0d0e11', '#f1efea');
+  }
+  $('btn-copy-pair-uri')?.addEventListener('click', () => {
+    navigator.clipboard?.writeText(pairUri).catch(() => {});
+    toast('URI de emparejamiento copiada');
+  });
   $('btn-handoff-pull')?.addEventListener('click', async () => {
     toast('Transfiriendo reproducción a este PC...');
     const r = await api('/api/connect/handoff', 'POST', { direction: 'pull' });
@@ -4111,10 +4428,12 @@ function openSignalPathModal() {
 
   const card = $('modal-card');
   $('modal-backdrop').classList.remove('hidden');
+  const osResampWarn = resampled || (!st.isExclusive && !st.isDop && !st.isNativeDsd && st.isActive);
   card.innerHTML = `
     <div class="row-between" style="margin-bottom:14px;">
-      <h3>Signal Path</h3>
+      <h3>Inspector de Ruta de Señal</h3>
       <div style="display:flex;gap:6px;">
+        <button class="pill-btn" id="sp-open-dac">DAC &amp; EQ</button>
         <button class="pill-btn" id="sp-open-abx">Test ABX</button>
         <button class="pill-btn" onclick="$('modal-backdrop').classList.add('hidden')">Cerrar</button>
       </div>
@@ -4126,6 +4445,7 @@ function openSignalPathModal() {
         <div style="font-size:11.5px;color:var(--text-2)">${esc(st.trackId ? `${st.title || ''} — ${st.artist || ''}` : 'Reproduce una pista para inspeccionar la ruta')}</div>
       </div>
     </div>
+    ${osResampWarn ? `<div class="panel-card" style="margin-top:8px;margin-bottom:10px;padding:8px 12px;border-color:#e5b546;font-size:11.5px;color:#e5b546;">Aviso: el mezclador compartido del SO o el remuestreo (${fmtRate(srcRate)} → ${fmtRate(outRate)}) está interviniendo en la señal.</div>` : ''}
     <div class="sp-chain">
       ${nodes.map((n) => `
         <div class="sp-node">
@@ -4136,6 +4456,12 @@ function openSignalPathModal() {
           </div>
         </div>`).join('')}
     </div>`;
+  $('sp-open-dac')?.addEventListener('click', () => {
+    $('modal-backdrop').classList.add('hidden');
+    state.view = 'dac'; state.drilldown = null;
+    document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === 'dac'));
+    renderMain();
+  });
   const abxBtn = $('sp-open-abx');
   if (abxBtn) abxBtn.onclick = () => openAbxModal();
 }
@@ -4174,6 +4500,8 @@ function openAbxModal() {
   let activeSlot = 'A';
   let xIsB = Math.random() >= 0.5;
   let trials = 0;
+  let targetTrials = 10;
+  let abxAutoGain = true;
   let correct = 0;
   let lastResult = '';
 
@@ -4199,16 +4527,21 @@ function openAbxModal() {
     const m = modes[testKey];
     const pct = trials > 0 ? Math.round((correct / trials) * 100) : 0;
     const pval = binomP(correct, trials);
-    const sig = trials >= 5 ? (pval < 0.05 ? `p=${pval.toFixed(3)} (Significativo)` : `p=${pval.toFixed(3)} (No concluyente)`) : 'Mínimo 5 rondas para p-value';
+    const sig = trials >= 5 ? (pval < 0.01 ? `p=${pval.toFixed(4)} (Muy significativo <0.01)` : (pval < 0.05 ? `p=${pval.toFixed(4)} (Significativo <0.05)` : `p=${pval.toFixed(4)} (No concluyente)`)) : `Objetivo: ${targetTrials} rondas`;
     const card = $('modal-card');
     $('modal-backdrop').classList.remove('hidden');
     card.innerHTML = `
       <div class="row-between" style="margin-bottom:12px;">
-        <h3>Test ABX Ciego</h3>
+        <h3>Asistente Doble Ciego ABX</h3>
         <button class="pill-btn" id="abx-close">Cerrar y restaurar</button>
       </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
         ${Object.entries(modes).map(([k, v]) => `<button class="pill-btn ${testKey === k ? 'primary' : ''}" data-abx-m="${k}">${v.label}</button>`).join('')}
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+        <span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);">ENSAYOS:</span>
+        ${[8, 10, 12, 16].map((n) => `<button class="pill-btn ${targetTrials === n ? 'primary' : ''}" data-abx-n="${n}" style="padding:2px 8px;font-size:11px;">${n}</button>`).join('')}
+        <button class="pill-btn ${abxAutoGain ? 'primary' : ''}" id="abx-ag-toggle" style="margin-left:auto;padding:2px 9px;font-size:11px;">Auto-Gain: ${abxAutoGain ? 'ON' : 'OFF'}</button>
       </div>
       <div style="font-size:12px;color:var(--text-2);margin-bottom:12px;">
         Reproduce una pista, alterna en vivo entre <b>A</b>, <b>B</b> y <b>X (incógnita)</b> y adivina si X corresponde a A o B:
@@ -4231,6 +4564,8 @@ function openAbxModal() {
       </div>`;
 
     $('abx-close').onclick = restoreOriginal;
+    $('abx-ag-toggle')?.addEventListener('click', () => { abxAutoGain = !abxAutoGain; render(); });
+    card.querySelectorAll('[data-abx-n]').forEach((b) => { b.onclick = () => { targetTrials = Number(b.dataset.abxN); render(); }; });
     card.querySelectorAll('[data-abx-m]').forEach((b) => {
       b.onclick = async () => {
         testKey = b.dataset.abxM;

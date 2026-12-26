@@ -198,7 +198,8 @@ fun HiFiConnectDialog(
                                         }
                                     }
 
-                                    // Volumen remoto de la PC
+                                    // Volumen remoto de la PC + Dial HUD rotativo táctil
+                                    var showRotaryDial by remember { mutableStateOf(false) }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         IconButton(onClick = { controller.toggleMute(showHud = false) }, modifier = Modifier.size(32.dp)) {
                                             Icon(
@@ -223,6 +224,26 @@ fun HiFiConnectDialog(
                                             color = HiFiColors.TextSecondary,
                                             fontSize = 11.sp,
                                             fontFamily = FontFamily.Monospace
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            "Dial HUD",
+                                            color = if (showRotaryDial) HiFiColors.AccentOnFill else HiFiColors.AccentNowPlaying,
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(if (showRotaryDial) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
+                                                .clickable { showRotaryDial = !showRotaryDial }
+                                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    if (showRotaryDial) {
+                                        AnalogVolumeDial(
+                                            volumePct = snap?.volumePercent ?: uiState.volumePercent,
+                                            onChangeVolume = { controller.setVolumePercent(it, showHud = false) },
+                                            modifier = Modifier.align(Alignment.CenterHorizontally)
                                         )
                                     }
 
@@ -317,6 +338,40 @@ fun HiFiConnectDialog(
                                     Spacer(Modifier.width(6.dp))
                                     IconButton(onClick = { controller.regenerateConnectPin() }, modifier = Modifier.size(30.dp)) {
                                         Icon(Icons.Rounded.Refresh, "Generar nuevo PIN", tint = HiFiColors.TextSecondary, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                                if (uiState.localIp.isNotBlank() && uiState.connectPin.isNotBlank()) {
+                                    val pairUri = remember(uiState.localIp, uiState.connectPin) {
+                                        "kairo://pair?ip=${uiState.localIp}&port=47821&pin=${uiState.connectPin}&name=Android"
+                                    }
+                                    val qrBmp = remember(pairUri) { KairoStudio.generateQrBitmap(pairUri, 200) }
+                                    var qrPaste by remember { mutableStateOf("") }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Image(
+                                            bitmap = qrBmp.asImageBitmap(),
+                                            contentDescription = "QR HiFi Connect",
+                                            modifier = Modifier.size(84.dp).clip(RoundedCornerShape(4.dp))
+                                        )
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            OutlinedTextField(
+                                                value = qrPaste,
+                                                onValueChange = { qrPaste = it },
+                                                placeholder = { Text("Pegar kairo://pair?...", fontSize = 11.sp) },
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(4.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            Button(
+                                                onClick = { if (controller.pairFromQrUri(qrPaste)) qrPaste = "" },
+                                                shape = RoundedCornerShape(4.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying, contentColor = HiFiColors.AccentOnFill),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                            ) { Text("Vincular URI QR", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                        }
                                     }
                                 }
                                 if (uiState.trustedDevices.isNotEmpty()) {

@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +61,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -89,8 +93,13 @@ fun EqualizerScreen(
     val eq = uiState.eqState
     val context = LocalContext.current
     var selectedBandIndex by remember { mutableIntStateOf(0) }
+    var rangeDb by remember { mutableFloatStateOf(16f) }
+    var showAbxDialog by remember { mutableStateOf(false) }
     val selectedBand = eq.bands.getOrElse(selectedBandIndex) { eq.bands.first() }
     val isDsdBypassed = uiState.dsdStatus.isActive && !uiState.dsdStatus.isPcmContainer
+    if (showAbxDialog) {
+        AbxBlindTestDialog(uiState = uiState, controller = controller, onDismiss = { showAbxDialog = false })
+    }
 
     val importApoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -279,11 +288,53 @@ fun EqualizerScreen(
             }
         }
 
-        // 2. Gráfica de Respuesta en Frecuencia (20 Hz - 20 kHz logarítmico, +/- 15 dB)
+        // 2. Gráfica Pro-Q 4 interactiva (arrastra nodos Freq/dB, escala ±6/±12/±16 dB)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(6f to "±6 dB", 12f to "±12 dB", 16f to "±16 dB").forEach { (rVal, rLbl) ->
+                val sel = rangeDb == rVal
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (sel) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
+                        .clickable { rangeDb = rVal }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(rLbl, color = if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(HiFiColors.SurfaceElevated)
+                    .clickable { showAbxDialog = true }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) { Text("ABX", color = HiFiColors.AccentDsd, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(HiFiColors.SurfaceElevated)
+                    .clickable {
+                        val ok = KairoStudio.saveEqCardPng(context, eq)
+                        Toast.makeText(context, if (ok) "Tarjeta EQ (PNG + QR) guardada en Pictures/KAIRO" else "Error guardando tarjeta", Toast.LENGTH_SHORT).show()
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) { Text("QR PNG", color = HiFiColors.AccentNowPlaying, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+        }
         FrequencyResponseGraph(
             eq = eq,
             selectedBandIndex = selectedBandIndex,
-            isDsdBypassed = isDsdBypassed
+            isDsdBypassed = isDsdBypassed,
+            rangeDb = rangeDb,
+            onSelectBand = { selectedBandIndex = it },
+            onDragBand = { idx, newFreq, newGain ->
+                val b = eq.bands.getOrNull(idx) ?: return@FrequencyResponseGraph
+                controller.updateEqBand(b.copy(freqHz = newFreq, gainDb = newGain, enabled = true))
+            }
         )
 
         // 2b. Barra de archivos Equalizer APO (.txt) + Auto-Headroom
@@ -475,16 +526,34 @@ fun EqualizerScreen(
                         fontSize = 12.sp,
                         color = HiFiColors.TextPrimary
                     )
-                    Switch(
-                        checked = selectedBand.enabled,
-                        onCheckedChange = { en ->
-                            controller.updateEqBand(selectedBand.copy(enabled = en))
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = HiFiColors.AccentNowPlaying
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val soloActive = uiState.eqSoloBand == selectedBand.index
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (soloActive) HiFiColors.AccentDsd else HiFiColors.SurfaceElevated)
+                                .clickable { controller.setEqSoloBand(if (soloActive) -1 else selectedBand.index) }
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                "SOLO",
+                                color = if (soloActive) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Switch(
+                            checked = selectedBand.enabled,
+                            onCheckedChange = { en ->
+                                controller.updateEqBand(selectedBand.copy(enabled = en))
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = HiFiColors.AccentOnFill,
+                                checkedTrackColor = HiFiColors.AccentNowPlaying
+                            )
                         )
-                    )
+                    }
                 }
 
                 // Tipo de filtro (PK, LS, HS, LP, HP)
@@ -652,7 +721,10 @@ fun EqualizerScreen(
 private fun FrequencyResponseGraph(
     eq: EqState,
     selectedBandIndex: Int,
-    isDsdBypassed: Boolean
+    isDsdBypassed: Boolean,
+    rangeDb: Float = 16f,
+    onSelectBand: (Int) -> Unit = {},
+    onDragBand: (Int, Double, Double) -> Unit = { _, _, _ -> }
 ) {
     val curveColor = when {
         isDsdBypassed || !eq.enabled -> HiFiColors.AccentBitPerfect
@@ -671,11 +743,38 @@ private fun FrequencyResponseGraph(
                     .height(175.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(Color(0xFF050508))
+                    .pointerInput(eq, rangeDb, selectedBandIndex) {
+                        detectDragGestures(
+                            onDragStart = { start ->
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                val h = size.height.toFloat().coerceAtLeast(1f)
+                                var best = selectedBandIndex
+                                var bestDist = 64f
+                                eq.bands.forEachIndexed { idx, b ->
+                                    val bx = freqToLogFraction(b.freqHz) * w
+                                    val by = h * (1f - ((b.gainDb.toFloat() + rangeDb) / (rangeDb * 2f)).coerceIn(0f, 1f))
+                                    val d = kotlin.math.hypot(start.x - bx, start.y - by)
+                                    if (d < bestDist) { bestDist = d; best = idx }
+                                }
+                                onSelectBand(best)
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                val h = size.height.toFloat().coerceAtLeast(1f)
+                                val fx = (change.position.x / w).coerceIn(0f, 1f)
+                                val fy = (change.position.y / h).coerceIn(0f, 1f)
+                                val nf = logFractionToFreq(fx)
+                                val ng = ((1f - fy) * (rangeDb * 2f) - rangeDb).coerceIn(-15f, 15f)
+                                onDragBand(selectedBandIndex, nf, (ng * 10f).roundToInt() / 10.0)
+                            }
+                        )
+                    }
             ) {
                 val w = size.width
                 val h = size.height
-                val minDb = -16f
-                val maxDb = 16f
+                val minDb = -rangeDb
+                val maxDb = rangeDb
 
                 fun dbToY(db: Float): Float {
                     val norm = ((db - minDb) / (maxDb - minDb)).coerceIn(0f, 1f)
@@ -856,19 +955,28 @@ private fun AutoEqHeadphoneFinderCard(
                             Text(prof.name, color = HiFiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Text(prof.source, color = HiFiColors.TextSecondary, fontSize = 11.sp)
                         }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(HiFiColors.AccentNowPlaying)
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = if (prof.isOffline) AppI18n.tr("common_apply") else "AUTOEQ DB",
-                                color = HiFiColors.AccentOnFill,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp
-                            )
+                        val (srcLbl, srcCol) = KairoStudio.detectAutoEqSource(prof.source, prof.name)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .border(1.dp, srcCol.copy(alpha = 0.6f), RoundedCornerShape(2.dp))
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                            ) { Text(srcLbl, color = srcCol, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 9.sp) }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(HiFiColors.AccentNowPlaying)
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = if (prof.isOffline) AppI18n.tr("common_apply") else "DB",
+                                    color = HiFiColors.AccentOnFill,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                )
+                            }
                         }
                     }
                 }

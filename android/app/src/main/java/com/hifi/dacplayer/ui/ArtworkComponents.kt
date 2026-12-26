@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,7 +59,8 @@ fun TrackArtwork(
     isCircle: Boolean = false,
     cornerRadius: Dp = 3.dp,
     decodePx: Int = 256,
-    showObi: Boolean = true
+    showObi: Boolean = true,
+    onObiClick: (() -> Unit)? = null
 ) {
     val cachedBmp = remember(track?.id, decodePx) {
         controller.getCachedArtwork(track, decodePx)
@@ -152,6 +154,7 @@ fun TrackArtwork(
                             .align(Alignment.CenterStart)
                             .fillMaxHeight()
                             .width(24.dp)
+                            .then(if (onObiClick != null) Modifier.clickable { onObiClick() } else Modifier)
                             .background(Brush.horizontalGradient(paperColors))
                             .drawBehind {
                                 // Pliegue de lomo izquierdo + grano de papel washi + sombra proyectada sobre carátula

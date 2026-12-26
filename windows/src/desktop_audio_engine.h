@@ -107,6 +107,22 @@ struct DjMixStatus {
     std::string last_mixed_path;
 };
 
+struct AudioMeters {
+    float rms_l      = 0.0f;
+    float rms_r      = 0.0f;
+    float peak_l     = 0.0f;
+    float peak_r     = 0.0f;
+    float phase_corr = 1.0f;
+};
+
+struct TrackAnalysis {
+    bool               ok           = false;
+    double             dr_score     = 0.0;
+    double             true_peak_db = -99.0;
+    double             rms_db       = -99.0;
+    std::vector<float> envelope;
+};
+
 class DesktopAudioEngine {
 public:
     DesktopAudioEngine();
@@ -117,6 +133,7 @@ public:
     void set_output_config(const std::string& device_id, OutputMode mode);
     void set_eq_config(bool enabled, double preamp_db,
                        const std::array<hifi::audio::EqBandConfig, hifi::audio::ParametricEq64::kNumBands>& bands);
+    void set_eq_solo_band(int band_idx);
     void set_replay_gain_db(double gain_db);
     void set_crossfeed_mode(const std::string& mode); // "OFF", "SOFT", "BAUER", "MEIER"
     void set_resample_mode(const std::string& mode);  // "NATIVE", "X2", "X4", "96000", "192000", "384000"
@@ -163,6 +180,8 @@ public:
 
     [[nodiscard]] PlaybackStatus get_status() const;
     [[nodiscard]] std::array<float, 64> get_waveform() const;
+    [[nodiscard]] AudioMeters get_meters() const;
+    static TrackAnalysis analyze_track_file(const std::string& utf8_path);
     [[nodiscard]] std::string get_sacd_album_json() const;
     [[nodiscard]] std::string probe_sacd_iso_json(const std::string& utf8_path) const;
 
@@ -365,6 +384,11 @@ private:
     std::atomic<double>        duration_atomic_{0.0};
     std::atomic<bool>          active_is_dsd_{false};
     std::array<std::atomic<float>, 64> wave_bins_{};
+    std::atomic<float>         meter_rms_l_{0.0f};
+    std::atomic<float>         meter_rms_r_{0.0f};
+    std::atomic<float>         meter_peak_l_{0.0f};
+    std::atomic<float>         meter_peak_r_{0.0f};
+    std::atomic<float>         meter_phase_{1.0f};
     std::atomic<bool>          active_is_dop_{false};
     std::atomic<bool>          active_is_native_dsd_{false};
     std::atomic<bool>          active_is_exclusive_{false};

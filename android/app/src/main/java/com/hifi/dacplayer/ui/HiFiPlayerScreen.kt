@@ -80,7 +80,10 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -167,8 +170,8 @@ import com.hifi.dacplayer.util.DiagnosticLog
 import kotlinx.coroutines.delay
 
 private enum class LibraryTab(private val titleKey: String, private val shortKey: String, val icon: ImageVector) {
-    SONGS("tab_library", "tab_songs", Icons.Rounded.MusicNote),
-    BROWSE("tab_browse", "tab_browse", Icons.Rounded.LibraryMusic),
+    HOME("tab_home", "tab_home", Icons.Rounded.Home),
+    LIBRARY("tab_library", "tab_library", Icons.Rounded.LibraryMusic),
     RADIO("tab_radio", "tab_radio", Icons.Rounded.Radio),
     NETWORK("tab_network", "tab_network", Icons.Rounded.Devices),
     AUDIO("tab_audio", "tab_audio", Icons.Rounded.Tune);
@@ -211,11 +214,15 @@ fun HiFiPlayerScreen(
     val uiState by controller.uiState.collectAsState()
     val appCtx = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { AppI18n.init(appCtx) }
-    var activeTab by remember { mutableStateOf(LibraryTab.SONGS) }
+    var activeTab by remember { mutableStateOf(LibraryTab.HOME) }
     var browseSubTab by remember { mutableStateOf(0) }
     var networkSubTab by remember { mutableStateOf(0) }
     var audioSubTab by remember { mutableStateOf(0) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showSignalInspector by remember { mutableStateOf(false) }
+    var showAbxDialog by remember { mutableStateOf(false) }
+    var showArchiveDialog by remember { mutableStateOf(false) }
+    var bookletTrack by remember { mutableStateOf<LibraryTrack?>(null) }
     var browseCategory by remember { mutableStateOf(BrowseCategory.ALBUMS) }
     var isNowPlayingExpanded by remember { mutableStateOf(false) }
     var isGridMode by remember { mutableStateOf(false) }
@@ -237,9 +244,17 @@ fun HiFiPlayerScreen(
         HiFiColors.updateDynamicAccentFromBitmap(bmp)
     }
 
+    // Registro local de escucha Hi-Fi (1s tick)
+    LaunchedEffect(uiState.isAnythingPlaying) {
+        while (uiState.isAnythingPlaying) {
+            delay(1000L)
+            controller.recordListeningTick()
+        }
+    }
+
     // Botón / Gesto Atrás estilo Android & Apple Music
     BackHandler(
-        enabled = isNowPlayingExpanded || searchVisible || selectedCollection != null || activeTab != LibraryTab.SONGS
+        enabled = isNowPlayingExpanded || searchVisible || selectedCollection != null || activeTab != LibraryTab.HOME
     ) {
         when {
             isNowPlayingExpanded -> isNowPlayingExpanded = false
@@ -248,7 +263,7 @@ fun HiFiPlayerScreen(
                 searchQuery = ""
             }
             selectedCollection != null -> selectedCollection = null
-            activeTab != LibraryTab.SONGS -> activeTab = LibraryTab.SONGS
+            activeTab != LibraryTab.HOME -> activeTab = LibraryTab.HOME
         }
     }
 
@@ -266,7 +281,7 @@ fun HiFiPlayerScreen(
                 it.album.ifBlank { it.folderName } == col.name
             }
             is CollectionView.Genre -> uiState.libraryTracks.filter {
-                it.genre.ifBlank { "Uncategorized" } == col.name
+                KairoStudio.normalizeGenre(it.genre) == col.name
             }
             is CollectionView.Composer -> uiState.libraryTracks.filter {
                 it.composer.ifBlank { "Sin compositor" } == col.name
@@ -304,6 +319,27 @@ fun HiFiPlayerScreen(
             controller = controller,
             onDismiss = { showConnectDialog = false }
         )
+    }
+
+    if (showSignalInspector) {
+        SignalPathInspectorDialog(
+            uiState = uiState,
+            onDismiss = { showSignalInspector = false },
+            onOpenDac = { activeTab = LibraryTab.AUDIO; audioSubTab = 0 },
+            onOpenAbx = { showAbxDialog = true }
+        )
+    }
+
+    if (showAbxDialog) {
+        AbxBlindTestDialog(uiState = uiState, controller = controller, onDismiss = { showAbxDialog = false })
+    }
+
+    if (showArchiveDialog) {
+        ListeningArchiveDialog(controller = controller, onDismiss = { showArchiveDialog = false })
+    }
+
+    if (bookletTrack != null) {
+        GatefoldBookletDialog(track = bookletTrack, onDismiss = { bookletTrack = null })
     }
 
     if (playlistTargetTrack != null) {
@@ -357,10 +393,10 @@ fun HiFiPlayerScreen(
                     uiState = uiState,
                     connectActive = uiState.isControllingRemote,
                     connectPeersCount = uiState.connectPeers.size,
+                    studioLock = uiState.studioLockEnabled,
+                    onToggleStudioLock = { controller.toggleStudioLock() },
                     onOpenAudioDac = {
-                        selectedCollection = null
-                        activeTab = LibraryTab.AUDIO
-                        audioSubTab = 0
+                        showSignalInspector = true
                     },
                     onOpenConnect = { showConnectDialog = true },
                     onClearSubFilter = { selectedCollection = null },
@@ -440,47 +476,57 @@ fun HiFiPlayerScreen(
                                     controller = controller
                                 )
                             }
-                            LibraryTab.SONGS -> {
-                                val playlistId = (selectedCollection as? CollectionView.Playlist)?.playlistId
-                                SongsTabContent(
+                            LibraryTab.HOME -> {
+                                HomeTabContent(
                                     uiState = uiState,
-                                    tracks = filteredTracks,
-                                    isGridMode = isGridMode,
-                                    onToggleGrid = { isGridMode = !isGridMode },
+                                    controller = controller,
                                     onAddFolder = onPickMusicFolder,
-                                    onPickSingleFile = onPickSingleFile,
-                                    onOpenDacTab = {
-                                        activeTab = LibraryTab.AUDIO
-                                        audioSubTab = 0
+                                    onOpenLibrary = { sub ->
+                                        activeTab = LibraryTab.LIBRARY
+                                        browseSubTab = sub
                                     },
-                                    onRequestAddToPlaylist = { playlistTargetTrack = it },
-                                    activePlaylistId = playlistId,
-                                    controller = controller
+                                    onOpenArchive = { showArchiveDialog = true },
+                                    onOpenBooklet = { bookletTrack = it }
                                 )
                             }
-                            LibraryTab.BROWSE -> {
+                            LibraryTab.LIBRARY -> {
+                                val playlistId = (selectedCollection as? CollectionView.Playlist)?.playlistId
                                 Column(modifier = Modifier.fillMaxSize()) {
                                     KairoSubTabBar(
-                                        tabs = listOf(AppI18n.tr("subtab_explore"), AppI18n.tr("subtab_folders")),
+                                        tabs = listOf(AppI18n.tr("subtab_songs"), AppI18n.tr("subtab_explore"), AppI18n.tr("subtab_folders")),
                                         selectedIndex = browseSubTab,
                                         onSelect = { browseSubTab = it }
                                     )
                                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                        if (browseSubTab == 0) {
-                                            BrowseTabContent(
+                                        when (browseSubTab) {
+                                            0 -> SongsTabContent(
+                                                uiState = uiState,
+                                                tracks = filteredTracks,
+                                                isGridMode = isGridMode,
+                                                onToggleGrid = { isGridMode = !isGridMode },
+                                                onAddFolder = onPickMusicFolder,
+                                                onPickSingleFile = onPickSingleFile,
+                                                onOpenDacTab = {
+                                                    activeTab = LibraryTab.AUDIO
+                                                    audioSubTab = 0
+                                                },
+                                                onRequestAddToPlaylist = { playlistTargetTrack = it },
+                                                activePlaylistId = playlistId,
+                                                controller = controller
+                                            )
+                                            1 -> BrowseTabContent(
                                                 uiState = uiState,
                                                 category = browseCategory,
                                                 onSelectCategory = { browseCategory = it },
                                                 controller = controller,
                                                 onOpenCollection = { col ->
                                                     selectedCollection = col
-                                                    activeTab = LibraryTab.SONGS
+                                                    browseSubTab = 0
                                                 },
                                                 onRequestAddToPlaylist = { playlistTargetTrack = it },
                                                 onAddFolder = onPickMusicFolder
                                             )
-                                        } else {
-                                            FoldersTabContent(
+                                            else -> FoldersTabContent(
                                                 uiState = uiState,
                                                 controller = controller,
                                                 onAddFolder = onPickMusicFolder,
@@ -591,7 +637,7 @@ fun HiFiPlayerScreen(
                     }
                 }
 
-                if (!isTablet) {
+                if (!isTablet && !uiState.studioLockEnabled) {
                     BottomAppleTabBar(
                         activeTab = activeTab,
                         isDacConnected = uiState.isDacConnected,
@@ -878,6 +924,8 @@ private fun TopLibraryBar(
     uiState: PlayerUiState,
     connectActive: Boolean,
     connectPeersCount: Int,
+    studioLock: Boolean,
+    onToggleStudioLock: () -> Unit,
     onOpenAudioDac: () -> Unit,
     onOpenConnect: () -> Unit,
     onClearSubFilter: () -> Unit,
@@ -949,8 +997,16 @@ private fun TopLibraryBar(
                 maxLines = 1
             )
         }
-        Spacer(Modifier.width(4.dp))
-        IconButton(onClick = onOpenConnect, modifier = Modifier.size(38.dp)) {
+        Spacer(Modifier.width(2.dp))
+        IconButton(onClick = onToggleStudioLock, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = if (studioLock) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                contentDescription = "Studio / Bit-Perfect Lock",
+                tint = if (studioLock) HiFiColors.AccentBitPerfect else HiFiColors.TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        IconButton(onClick = onOpenConnect, modifier = Modifier.size(36.dp)) {
             Icon(
                 imageVector = Icons.Rounded.Devices,
                 contentDescription = "HiFi Connect Devices",
@@ -978,6 +1034,107 @@ private fun TopLibraryBar(
                 modifier = Modifier.size(20.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun HomeTabContent(
+    uiState: PlayerUiState,
+    controller: PlayerController,
+    onAddFolder: () -> Unit,
+    onOpenLibrary: (Int) -> Unit,
+    onOpenArchive: () -> Unit,
+    onOpenBooklet: (LibraryTrack) -> Unit
+) {
+    val tracks = uiState.libraryTracks
+    val dsdTracks = remember(tracks) { tracks.filter { it.isDsdOrIso } }
+    val hrTracks = remember(tracks) { tracks.filter { !it.isDsdOrIso && it.badge == AudioQualityBadge.HR } }
+    val masters = remember(dsdTracks, hrTracks) {
+        (dsdTracks + hrTracks).distinctBy { it.album.ifBlank { it.folderName } }.take(12)
+    }
+    val recent = remember(tracks) {
+        tracks.distinctBy { it.album.ifBlank { it.folderName } }.take(12)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    val shuf = tracks.shuffled()
+                    if (shuf.isNotEmpty()) controller.playTrackFromList(shuf.first(), shuf)
+                },
+                enabled = tracks.isNotEmpty(),
+                shape = RoundedCornerShape(4.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying, contentColor = HiFiColors.AccentOnFill),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Aleatorio Hi-Fi", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = onOpenArchive,
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(1.dp, HiFiColors.BorderStrong)
+            ) {
+                Text("Archivo", color = HiFiColors.TextPrimary, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (tracks.isEmpty()) {
+            Card(colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface), border = BorderStroke(1.dp, HiFiColors.BorderSubtle), shape = RoundedCornerShape(4.dp)) {
+                Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Tu biblioteca Hi-Fi está lista", color = HiFiColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Button(onClick = onAddFolder, shape = RoundedCornerShape(4.dp), colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying, contentColor = HiFiColors.AccentOnFill)) {
+                        Text("Añadir carpeta", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        } else {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    Triple("PISTAS", "${tracks.size}", HiFiColors.TextPrimary),
+                    Triple("DSD", "${dsdTracks.size}", HiFiColors.AccentDsd),
+                    Triple("HI-RES", "${hrTracks.size}", HiFiColors.AccentBitPerfect),
+                    Triple("FAVS", "${uiState.favoriteTrackIds.size}", HiFiColors.AccentNowPlaying)
+                ).forEach { (k, v, col) ->
+                    Column(
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).background(HiFiColors.Surface).border(1.dp, HiFiColors.BorderSubtle, RoundedCornerShape(4.dp)).clickable { onOpenLibrary(0) }.padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(k, color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp)
+                        Text(v, color = col, fontFamily = KairoMonoFont, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            if (masters.isNotEmpty()) {
+                Text("MASTERS DSD & HI-RES", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    masters.forEach { tr ->
+                        Column(modifier = Modifier.width(126.dp).clickable { controller.playTrackFromList(tr, tracks) }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            TrackArtwork(track = tr, controller = controller, size = 126.dp, cornerRadius = 3.dp, decodePx = 256, showObi = true, onObiClick = { onOpenBooklet(tr) })
+                            Text(tr.album.ifBlank { tr.title }, color = HiFiColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr.artist, color = HiFiColors.TextSecondary, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            Text("RECIENTES EN BIBLIOTECA", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                recent.forEach { tr ->
+                    Column(modifier = Modifier.width(114.dp).clickable { controller.playTrackFromList(tr, tracks) }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        TrackArtwork(track = tr, controller = controller, size = 114.dp, cornerRadius = 3.dp, decodePx = 256, showObi = true, onObiClick = { onOpenBooklet(tr) })
+                        Text(tr.album.ifBlank { tr.title }, color = HiFiColors.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr.artist, color = HiFiColors.TextSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(164.dp))
     }
 }
 
@@ -1717,7 +1874,7 @@ private fun BrowseTabContent(
             BrowseCategory.GENRES -> {
                 val genres = remember(uiState.libraryTracks) {
                     uiState.libraryTracks
-                        .groupBy { it.genre.ifBlank { "Uncategorized" } }
+                        .groupBy { KairoStudio.normalizeGenre(it.genre) }
                         .entries
                         .sortedByDescending { it.value.size }
                 }
@@ -2807,6 +2964,38 @@ private fun DacHardwareTabContent(
                     TelemetryRow("USB Endpoint", "IF#${stats.activeInterface} alt=${stats.activeAltSetting} EP 0x${String.format("%02X", stats.endpointAddress)}")
                     TelemetryRow("DAC Clock (FB)", "${stats.feedbackRateHz} Hz")
                     TelemetryRow("URBs / XRuns", "${stats.urbsCompleted} / ${stats.underrunEvents}")
+                }
+            }
+        }
+
+        // Tope seguro de volumen al conectar USB DAC (Audio Rack)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
+            border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
+            shape = RoundedCornerShape(4.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("TOPE SEGURO USB DAC (${uiState.safeVolumeCapPct}%)", color = HiFiColors.AccentBitPerfect, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Limita el volumen al conectar un DAC para proteger audífonos e IEMs.", color = HiFiColors.TextSecondary, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = uiState.safeVolumeCapEnabled,
+                        onCheckedChange = { controller.setSafeVolumeCap(it, uiState.safeVolumeCapPct) }
+                    )
+                }
+                if (uiState.safeVolumeCapEnabled) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(35, 50, 65, 80).forEach { pct ->
+                            val sel = uiState.safeVolumeCapPct == pct
+                            Box(
+                                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (sel) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated).clickable { controller.setSafeVolumeCap(true, pct) }.padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text("$pct%", color = if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary, fontFamily = KairoMonoFont, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             }
         }

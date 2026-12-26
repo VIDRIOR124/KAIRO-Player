@@ -687,6 +687,8 @@ object NativeUsbBridge {
     }
 
     // ── EQ Paramétrico 64-bit ZDF SVF + Resampler para ruta Sistema / Bluetooth ──
+    private external fun nativeSetEqSoloBand(bandIdx: Int)
+    private external fun nativeSysEqSetSoloBand(bandIdx: Int)
     private external fun nativeSysEqSetSampleRate(sampleRate: Int)
     private external fun nativeSysEqReset()
     private external fun nativeSysResamplerConfigure(srcRate: Int, outRate: Int, outChannels: Int)
@@ -715,6 +717,12 @@ object NativeUsbBridge {
         outIs16Bit: Boolean,
         outWave64: FloatArray?
     ): Int
+
+    fun setEqSoloBand(bandIdx: Int) {
+        if (!libraryLoaded) return
+        nativeSetEqSoloBand(bandIdx)
+        nativeSysEqSetSoloBand(bandIdx)
+    }
 
     fun sysEqSetSampleRate(sampleRate: Int) {
         if (!libraryLoaded || sampleRate <= 0) return

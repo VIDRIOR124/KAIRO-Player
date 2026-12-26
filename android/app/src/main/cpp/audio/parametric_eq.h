@@ -58,8 +58,15 @@ public:
         const std::array<EqBandConfig, kNumBands>& bands
     ) noexcept;
 
+    /** Aísla una banda (0..9) en modo bandpass 0 dB constante, o -1 para volver a normal. */
+    void set_solo_band(int band_index) noexcept;
+
+    [[nodiscard]] int solo_band() const noexcept {
+        return solo_band_.load(std::memory_order_acquire);
+    }
+
     [[nodiscard]] bool is_enabled() const noexcept {
-        return enabled_.load(std::memory_order_acquire);
+        return enabled_.load(std::memory_order_acquire) || solo_active_.load(std::memory_order_acquire);
     }
 
     /**
@@ -123,6 +130,8 @@ private:
     static constexpr uint8_t kTripleSlotMask = 0x03u;
 
     std::atomic<bool>     enabled_{false};
+    std::atomic<bool>     solo_active_{false};
+    std::atomic<int>      solo_band_{-1};
     std::atomic<uint8_t>  exchange_slot_{2};
     std::atomic<uint64_t> reset_gen_{0};
 
@@ -131,6 +140,7 @@ private:
     uint32_t writer_sample_rate_ = 48000;
     double   writer_preamp_db_   = 0.0;
     double   writer_preamp_lin_  = 1.0;
+    int      writer_solo_band_   = -1;
     std::array<EqBandConfig, kNumBands> writer_bands_{};
 
     // Triple buffer lock-free de coeficientes (sin mutex / wait-free SPSC)

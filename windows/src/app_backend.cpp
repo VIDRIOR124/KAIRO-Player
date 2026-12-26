@@ -621,6 +621,7 @@ void AppBackend::load_integrations_config() {
                     gp.eqPresetName  = o.value("eqPresetName", std::string("Flat (Bit-Perfect)"));
                     gp.crossfeedMode = o.value("crossfeedMode", std::string("OFF"));
                     gp.resampleMode  = o.value("resampleMode", std::string("NATIVE"));
+                    gp.iemName       = o.value("iemName", std::string(""));
                     gp.safeVolume    = o.value("safeVolume", -1);
                     if (o.contains("eqGains") && o["eqGains"].is_array()) {
                         for (const auto& g : o["eqGains"]) if (g.is_number()) gp.eqGains.push_back(g.get<double>());
@@ -706,7 +707,7 @@ void AppBackend::save_integrations_config() {
                     {"outputMode", gp.outputMode}, {"eqEnabled", gp.eqEnabled},
                     {"eqPreampDb", gp.eqPreampDb}, {"eqPresetName", gp.eqPresetName},
                     {"eqGains", gp.eqGains}, {"crossfeedMode", gp.crossfeedMode},
-                    {"resampleMode", gp.resampleMode}, {"safeVolume", gp.safeVolume}
+                    {"resampleMode", gp.resampleMode}, {"iemName", gp.iemName}, {"safeVolume", gp.safeVolume}
                 };
             }
             return gmap;
@@ -803,7 +804,7 @@ bool AppBackend::winhttp_request(
     uc.dwUrlPathLength  = 2048;
     if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &uc)) return false;
 
-    HINTERNET hSession = WinHttpOpen(L"KAIROPlayer/0.4.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    HINTERNET hSession = WinHttpOpen(L"KAIROPlayer/0.5.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSession) return false;
     WinHttpSetTimeouts(hSession, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
@@ -866,7 +867,7 @@ bool AppBackend::winhttp_request(
     };
 
     curl_easy_setopt(curl, CURLOPT_URL, full_url.c_str());
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "KAIROPlayer/0.4.0");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "KAIROPlayer/0.5.0");
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, static_cast<long>(timeout_ms));
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(std::min(timeout_ms, 5000)));
@@ -2596,7 +2597,7 @@ json AppBackend::build_bootstrap_json() {
                     {"outputMode", gp.outputMode}, {"eqEnabled", gp.eqEnabled},
                     {"eqPreampDb", gp.eqPreampDb}, {"eqPresetName", gp.eqPresetName},
                     {"eqGains", gp.eqGains}, {"crossfeedMode", gp.crossfeedMode},
-                    {"resampleMode", gp.resampleMode}, {"safeVolume", gp.safeVolume}
+                    {"resampleMode", gp.resampleMode}, {"iemName", gp.iemName}, {"safeVolume", gp.safeVolume}
                 };
             }
             return gmap;
@@ -3393,13 +3394,19 @@ void AppBackend::handle_sse_stream(uintptr_t sock_raw, const std::string& cors_o
         bool want_wave = sse_wave_wanted_.load(std::memory_order_acquire) && playing;
         if (want_wave) {
             auto wf = engine_.get_waveform();
+            auto mt = engine_.get_meters();
             std::ostringstream ws;
             ws << "event: wave\ndata: {\"active\":true,\"samples\":[";
             for (size_t i = 0; i < wf.size(); ++i) {
                 if (i > 0) ws << ',';
                 ws << (std::round(wf[i] * 1000.0f) / 1000.0f);
             }
-            ws << "]}\n\n";
+            ws << "],\"meters\":{\"rmsL\":" << (std::round(mt.rms_l * 10000.0f) / 10000.0f)
+               << ",\"rmsR\":" << (std::round(mt.rms_r * 10000.0f) / 10000.0f)
+               << ",\"peakL\":" << (std::round(mt.peak_l * 10000.0f) / 10000.0f)
+               << ",\"peakR\":" << (std::round(mt.peak_r * 10000.0f) / 10000.0f)
+               << ",\"phase\":" << (std::round(mt.phase_corr * 1000.0f) / 1000.0f)
+               << "}}\n\n";
             std::string ev = ws.str();
             if (!send_all(s, ev.data(), ev.size())) return;
             last_wave_active = true;
@@ -3689,7 +3696,7 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         }
 
         // ── Archivos estáticos de la UI (WebView2) ─────────────────────
-        if (method == "GET" && (path == "/" || path == "/index.html" || path == "/style.css" || path == "/app.js" || path == "/i18n.js")) {
+        if (method == "GET" && (path == "/" || path == "/index.html" || path == "/style.css" || path == "/app.js" || path == "/i18n.js" || path == "/kairo_studio.js")) {
             std::string fname = (path == "/") ? "index.html" : path.substr(1);
             std::string mime = "text/html; charset=utf-8";
             if (fname.ends_with(".css")) mime = "text/css; charset=utf-8";
@@ -3966,10 +3973,21 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         send_json(s, build_ui_status_json());
     } else if (method == "GET" && path == "/api/waveform") {
         auto wf = engine_.get_waveform();
+        auto mt = engine_.get_meters();
         auto st = engine_.get_status();
         json arr = json::array();
         for (float v : wf) arr.push_back(std::round(v * 1000.0f) / 1000.0f);
-        send_json(s, {{"active", st.state == hifi::win::PlaybackState::PLAYING}, {"samples", arr}});
+        send_json(s, {
+            {"active", st.state == hifi::win::PlaybackState::PLAYING},
+            {"samples", arr},
+            {"meters", {
+                {"rmsL", std::round(mt.rms_l * 10000.0f) / 10000.0f},
+                {"rmsR", std::round(mt.rms_r * 10000.0f) / 10000.0f},
+                {"peakL", std::round(mt.peak_l * 10000.0f) / 10000.0f},
+                {"peakR", std::round(mt.peak_r * 10000.0f) / 10000.0f},
+                {"phase", std::round(mt.phase_corr * 1000.0f) / 1000.0f}
+            }}
+        });
     } else if (method == "POST" && path == "/api/events/wave") {
         json p = parse_body();
         sse_wave_wanted_.store(p.value("enabled", false), std::memory_order_release);
@@ -4081,7 +4099,10 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
                 applied_profile = gp.deviceName;
             }
         }
-        if (safe_vol >= 0) engine_.set_volume_percent(safe_vol);
+        if (safe_vol >= 0) {
+            int cur_v = engine_.get_status().volume_percent;
+            if (cur_v > safe_vol) engine_.set_volume_percent(safe_vol);
+        }
         engine_.set_output_config(dev_id, static_cast<hifi::win::OutputMode>(mode));
         auto st = engine_.get_status();
         if (st.state == hifi::win::PlaybackState::PLAYING || st.state == hifi::win::PlaybackState::PAUSED) {
@@ -4114,7 +4135,12 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
             for (const auto& b : eq_bands_) gp.eqGains.push_back(b.gain_db);
             gp.crossfeedMode = crossfeed_mode_;
             gp.resampleMode  = resample_mode_;
-            gp.safeVolume    = save_vol ? cur_vol : -1;
+            gp.iemName       = p.value("iemName", std::string(""));
+            if (p.contains("safeVolume") && p["safeVolume"].is_number()) {
+                gp.safeVolume = std::clamp(p["safeVolume"].get<int>(), -1, 100);
+            } else {
+                gp.safeVolume = save_vol ? cur_vol : -1;
+            }
             gear_profiles_[dev_id] = std::move(gp);
         }
         save_integrations_config();
@@ -4148,6 +4174,132 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         }
         save_integrations_config();
         send_json(s, {{"ok", true}});
+    } else if (method == "POST" && path == "/api/eq/solo") {
+        int band = parse_body().value("band", -1);
+        engine_.set_eq_solo_band(band);
+        send_json(s, {{"ok", true}, {"band", band}});
+    } else if (method == "GET" && path == "/api/track/analysis") {
+        std::string id = qparams.count("id") ? qparams["id"] : "";
+        TrackRecord tr;
+        if (id.empty() || !library_.find_track_by_id(id, tr)) {
+            send_json(s, {{"ok", false}}, 404);
+        } else {
+            hifi::win::TrackAnalysis ta;
+            bool cached = false;
+            {
+                std::lock_guard<std::mutex> lk(analysis_mutex_);
+                auto it = analysis_cache_.find(id);
+                if (it != analysis_cache_.end()) { ta = it->second; cached = true; }
+            }
+            if (!cached) {
+                ta = hifi::win::DesktopAudioEngine::analyze_track_file(tr.filePath);
+                std::lock_guard<std::mutex> lk(analysis_mutex_);
+                if (analysis_cache_.size() >= 128) analysis_cache_.clear();
+                analysis_cache_[id] = ta;
+            }
+            json env = json::array();
+            for (float v : ta.envelope) env.push_back(std::round(v * 1000.0f) / 1000.0f);
+            send_json(s, {
+                {"ok", ta.ok},
+                {"dr", ta.dr_score},
+                {"truePeakDb", ta.true_peak_db},
+                {"rmsDb", ta.rms_db},
+                {"envelope", env}
+            });
+        }
+    } else if (method == "GET" && path == "/api/album/booklet") {
+        std::string tid = qparams.count("trackId") ? qparams["trackId"] : "";
+        TrackRecord tr;
+        if (tid.empty() || !library_.find_track_by_id(tid, tr)) {
+            send_json(s, {{"ok", false}, {"files", json::array()}}, 404);
+        } else {
+            fs::path base = hifi_fs_path(tr.filePath).parent_path();
+            json files = json::array();
+            auto is_allowed = [](const std::string& ext) {
+                return ext == ".pdf" || ext == ".jpg" || ext == ".jpeg" || ext == ".png" ||
+                       ext == ".webp" || ext == ".txt" || ext == ".log" || ext == ".nfo";
+            };
+            auto scan_dir = [&](const fs::path& dir, const std::string& prefix) {
+                std::error_code ec;
+                if (!fs::exists(dir, ec) || !fs::is_directory(dir, ec)) return;
+                for (const auto& entry : fs::directory_iterator(dir, ec)) {
+                    if (files.size() >= 40) break;
+                    if (!entry.is_regular_file(ec)) continue;
+                    std::string name = hifi_path_to_utf8(entry.path().filename());
+                    std::string ext = hifi_path_to_utf8(entry.path().extension());
+                    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    if (!is_allowed(ext)) continue;
+                    std::string rel = prefix.empty() ? name : (prefix + "/" + name);
+                    std::string kind = (ext == ".pdf") ? "pdf" : ((ext == ".txt" || ext == ".log" || ext == ".nfo") ? "text" : "image");
+                    files.push_back({
+                        {"name", name},
+                        {"rel", rel},
+                        {"kind", kind},
+                        {"size", static_cast<int64_t>(entry.file_size(ec))}
+                    });
+                }
+            };
+            scan_dir(base, "");
+            std::error_code ec2;
+            if (fs::exists(base, ec2) && fs::is_directory(base, ec2)) {
+                for (const auto& sub : fs::directory_iterator(base, ec2)) {
+                    if (files.size() >= 40) break;
+                    if (!sub.is_directory(ec2)) continue;
+                    std::string sn = hifi_path_to_utf8(sub.path().filename());
+                    std::string sl = sn;
+                    std::transform(sl.begin(), sl.end(), sl.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    if (sl.find("scan") != std::string::npos || sl.find("booklet") != std::string::npos ||
+                        sl.find("artwork") != std::string::npos || sl.find("cover") != std::string::npos ||
+                        sl.find("note") != std::string::npos) {
+                        scan_dir(sub.path(), sn);
+                    }
+                }
+            }
+            send_json(s, {{"ok", true}, {"folder", hifi_path_to_utf8(base)}, {"files", files}});
+        }
+    } else if (method == "GET" && path == "/api/album/booklet-file") {
+        std::string tid = qparams.count("trackId") ? qparams["trackId"] : "";
+        std::string rel = qparams.count("rel") ? qparams["rel"] : "";
+        TrackRecord tr;
+        bool bad_rel = rel.empty() || rel.find("..") != std::string::npos ||
+                       rel.find(':') != std::string::npos ||
+                       rel.front() == '/' || rel.front() == '\\' ||
+                       rel.find('\0') != std::string::npos;
+        if (bad_rel || tid.empty() || !library_.find_track_by_id(tid, tr)) {
+            send_http(s, 403, "text/plain", "Forbidden", 9);
+        } else {
+            std::error_code ec;
+            fs::path base_canon = fs::weakly_canonical(hifi_fs_path(tr.filePath).parent_path(), ec);
+            fs::path target_canon = fs::weakly_canonical(base_canon / hifi_fs_path(rel), ec);
+            std::string b_str = hifi_path_to_utf8(base_canon);
+            std::string t_str = hifi_path_to_utf8(target_canon);
+            if (!b_str.empty() && b_str.back() != '/' && b_str.back() != '\\') {
+                b_str += static_cast<char>(fs::path::preferred_separator);
+            }
+            if (ec || b_str.empty() || t_str.rfind(b_str, 0) != 0 || !fs::is_regular_file(target_canon, ec)) {
+                send_http(s, 403, "text/plain", "Forbidden", 9);
+            } else {
+                std::string ext = hifi_path_to_utf8(target_canon.extension());
+                std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                std::string mime;
+                if (ext == ".pdf") mime = "application/pdf";
+                else if (ext == ".jpg" || ext == ".jpeg") mime = "image/jpeg";
+                else if (ext == ".png") mime = "image/png";
+                else if (ext == ".webp") mime = "image/webp";
+                else if (ext == ".txt" || ext == ".log" || ext == ".nfo") mime = "text/plain; charset=utf-8";
+                if (mime.empty()) {
+                    send_http(s, 403, "text/plain", "Unsupported file type", 21);
+                } else {
+                    std::ifstream bf(target_canon, std::ios::binary);
+                    if (!bf.is_open()) {
+                        send_http(s, 404, "text/plain", "Not Found", 9);
+                    } else {
+                        std::string bytes((std::istreambuf_iterator<char>(bf)), std::istreambuf_iterator<char>());
+                        send_http(s, 200, mime, bytes.data(), bytes.size(), "Cache-Control: private, max-age=300\r\n");
+                    }
+                }
+            }
+        }
     } else if (method == "POST" && path == "/api/queue/add") {
         TrackRecord tr;
         if (library_.find_track_by_id(parse_body().value("trackId", ""), tr)) {
