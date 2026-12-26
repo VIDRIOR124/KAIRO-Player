@@ -3787,3 +3787,178 @@ body.fullscreen-mode #titlebar::after {
   border-color: var(--crimson);
 }
 
+/* ── Radio en vivo (Radio Browser, solo reproducción directa) ── */
+.radio-layout {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.radio-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: sticky;
+  top: 8px;
+}
+.radio-country-select {
+  width: 100%;
+  background: #14161b;
+  border: 1px solid #2a2e38;
+  border-radius: 6px;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  padding: 7px 10px;
+  margin-bottom: 6px;
+}
+.radio-tag-btn {
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  padding: 6px 10px;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+.radio-tag-btn:hover { background: #1c1f26; color: var(--text); }
+.radio-tag-btn.active { background: #262932; color: #fff; font-weight: 600; border-color: #363b48; }
+.radio-tag-btn.flac.active { color: var(--green); border-color: rgba(56, 201, 118, 0.45); background: rgba(56, 201, 118, 0.1); }
+.radio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 12px;
+}
+.radio-card {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+.radio-card:hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, 0.25); }
+.radio-card.playing { border-color: var(--crimson); box-shadow: 0 0 0 1px var(--crimson); }
+.radio-card-art {
+  position: absolute;
+  inset: 0 0 28px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+.radio-card-art img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.radio-card-fallback {
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.25;
+  padding: 0 6px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.radio-card-meta {
+  position: relative;
+  z-index: 2;
+  background: rgba(8, 9, 12, 0.72);
+  padding: 5px 8px;
+}
+.radio-card-name {
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.radio-card-sub {
+  font-size: 9.5px;
+  font-family: var(--font-mono);
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.radio-fav-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.45);
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.radio-fav-btn svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; }
+.radio-fav-btn.active { color: var(--crimson); }
+.radio-fav-btn.active svg { fill: currentColor; }
+.radio-live-pill {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 3;
+  background: #e53935;
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.4px;
+}
+.radio-flac-pill {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 3;
+  background: rgba(12, 38, 24, 0.85);
+  border: 1px solid rgba(56, 201, 118, 0.45);
+  color: var(--green);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+
+/* ── Sub-pestañas para biblioteca remota dedicada ── */
+.rlib-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.rlib-tab {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #17191f;
+  border: 1px solid #282c36;
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.rlib-tab.active {
+  background: rgba(56, 201, 118, 0.14);
+  border-color: var(--green);
+  color: var(--green);
+  font-weight: 600;
+}
+@media (max-width: 780px) {
+  .radio-layout { grid-template-columns: 1fr; }
+}
+

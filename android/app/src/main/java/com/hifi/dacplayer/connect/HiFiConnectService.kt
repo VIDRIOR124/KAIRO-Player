@@ -76,7 +76,8 @@ data class DownloadedStreamResult(
     val ok: Boolean,
     val extension: String = "",
     val contentType: String = "",
-    val sizeBytes: Long = 0L
+    val sizeBytes: Long = 0L,
+    val error: String = ""
 )
 
 data class RemoteQueueItem(
@@ -207,7 +208,15 @@ class HiFiConnectService(
                         dacName = o.optString("dacName", "")
                     )
                     savedPeersMap[sp.deviceId] = sp
+                    savedPeerTokens[sp.deviceId]?.let { tok -> savedIpTokens[ip] = tok }
                 }
+            }
+        }
+        runCatching {
+            val ipJson = JSONObject(authPrefs.getString("saved_ip_tokens", "{}") ?: "{}")
+            ipJson.keys().forEach { ip ->
+                val tok = ipJson.optString(ip, "")
+                if (tok.isNotBlank()) savedIpTokens[ip] = tok
             }
         }
     }
@@ -219,6 +228,8 @@ class HiFiConnectService(
         }
         val pJson = JSONObject()
         savedPeerTokens.forEach { (id, tok) -> pJson.put(id, tok) }
+        val ipJson = JSONObject()
+        savedIpTokens.forEach { (ip, tok) -> ipJson.put(ip, tok) }
         val sJson = JSONObject()
         savedPeersMap.forEach { (id, sp) ->
             sJson.put(
@@ -236,8 +247,9 @@ class HiFiConnectService(
             .putString("connect_pin", connectPin)
             .putString("trusted_incoming", tJson.toString())
             .putString("saved_peer_tokens", pJson.toString())
+            .putString("saved_ip_tokens", ipJson.toString())
             .putString("saved_peers", sJson.toString())
-            .apply()
+            .commit()
     }
 
     fun getConnectPin(): String = connectPin
@@ -318,10 +330,70 @@ class HiFiConnectService(
                 return it
             }
         }
+        savedPeersMap.values.firstOrNull { it.ip == ip }?.let { sp ->
+            savedPeerTokens[sp.deviceId]?.let {
+                savedIpTokens[ip] = it
+                return it
+            }
+        }
         return savedIpTokens[ip]
     }
 
-    fun isPeerPaired(deviceId: String): Boolean = savedPeerTokens.containsKey(deviceId)
+    private fun reconcileDiscoveredPeer(peer: ConnectPeer) {
+        var changed = false
+        val saved = savedPeersMap[peer.deviceId]
+        if (saved != null) {
+            savedPeerTokens[peer.deviceId]?.let { tok ->
+                if (savedIpTokens[peer.ip] != tok) {
+                    savedIpTokens[peer.ip] = tok
+                    changed = true
+                }
+            }
+            if (saved.ip != peer.ip || saved.port != peer.port ||
+                saved.deviceName != peer.deviceName ||
+                (peer.dacName.isNotBlank() && saved.dacName != peer.dacName)
+            ) {
+                savedPeersMap[peer.deviceId] = saved.copy(
+                    ip = peer.ip,
+                    port = peer.port,
+                    deviceName = peer.deviceName,
+                    dacName = peer.dacName.ifBlank { saved.dacName }
+                )
+                changed = true
+            }
+        } else {
+            // Auto-migración si el PC/peer cambió su deviceId antiguo (antes de v0.3.3-alpha)
+            val legacy = savedPeersMap.values.firstOrNull {
+                it.deviceName.equals(peer.deviceName, ignoreCase = true) &&
+                    it.platform.equals(peer.platform, ignoreCase = true)
+            }
+            if (legacy != null) {
+                val oldId = legacy.deviceId
+                savedPeerTokens[oldId]?.let { tok ->
+                    savedPeerTokens[peer.deviceId] = tok
+                    savedIpTokens[peer.ip] = tok
+                }
+                trustedIncoming[oldId]?.let { entry ->
+                    trustedIncoming[peer.deviceId] = peer.deviceName to entry.second
+                }
+                savedPeersMap.remove(oldId)
+                savedPeersMap[peer.deviceId] = legacy.copy(
+                    deviceId = peer.deviceId,
+                    deviceName = peer.deviceName,
+                    ip = peer.ip,
+                    port = peer.port,
+                    dacName = peer.dacName.ifBlank { legacy.dacName }
+                )
+                changed = true
+            }
+        }
+        if (changed) saveAuthState()
+    }
+
+    fun isPeerPaired(deviceId: String): Boolean =
+        savedPeerTokens.containsKey(deviceId) ||
+            peersMap[deviceId]?.let { savedIpTokens.containsKey(it.ip) } == true ||
+            savedPeersMap[deviceId]?.let { savedIpTokens.containsKey(it.ip) } == true
 
     private fun attachAuth(conn: HttpURLConnection, ip: String, deviceId: String? = null) {
         getTokenForPeer(deviceId, ip)?.let { tok ->
@@ -331,6 +403,10 @@ class HiFiConnectService(
 
     suspend fun pairWithPeer(peer: ConnectPeer, pin: String): Result<String> = withContext(Dispatchers.IO) {
         try {
+            val returnTok = trustedIncoming[peer.deviceId]?.second
+                ?: UUID.randomUUID().toString().replace("-", "")
+            trustedIncoming[peer.deviceId] = peer.deviceName to returnTok
+
             val conn = (URL("http://${peer.ip}:${peer.port}/api/connect/pair").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
@@ -341,6 +417,9 @@ class HiFiConnectService(
             val payload = JSONObject().apply {
                 put("deviceId", localDeviceId)
                 put("deviceName", hostBridge.getDeviceName())
+                put("platform", "ANDROID")
+                put("port", HTTP_PORT)
+                put("returnToken", returnTok)
                 put("pin", pin.trim())
             }.toString().toByteArray(Charsets.UTF_8)
             try {
@@ -355,6 +434,7 @@ class HiFiConnectService(
                 savedPeerTokens[peer.deviceId] = tok
                 savedPeerTokens[realId] = tok
                 savedIpTokens[peer.ip] = tok
+                trustedIncoming[realId] = peer.deviceName to returnTok
                 savePeer(peer.copy(deviceId = realId))
                 Result.success(tok)
             } finally {
@@ -504,7 +584,7 @@ class HiFiConnectService(
         val platform = attrs["platform"]?.let { String(it, Charsets.UTF_8) }.orEmpty().ifBlank { "WINDOWS" }
         val dac = attrs["dacName"]?.let { String(it, Charsets.UTF_8) }.orEmpty()
         val existing = peersMap[id]
-        peersMap[id] = ConnectPeer(
+        val discovered = ConnectPeer(
             deviceId = id,
             deviceName = name,
             platform = platform,
@@ -516,6 +596,8 @@ class HiFiConnectService(
             trackArtist = existing?.trackArtist.orEmpty(),
             lastSeenMs = System.currentTimeMillis()
         )
+        peersMap[id] = discovered
+        reconcileDiscoveredPeer(discovered)
         publishPeers()
     }
 
@@ -657,7 +739,7 @@ class HiFiConnectService(
                         val id = o.optString("deviceId")
                         if (id.isBlank() || id == localDeviceId) return@runCatching
                         val ip = pkt.address.hostAddress ?: return@runCatching
-                        peersMap[id] = ConnectPeer(
+                        val discovered = ConnectPeer(
                             deviceId = id,
                             deviceName = o.optString("deviceName", "HiFi Device"),
                             platform = o.optString("platform", "WINDOWS"),
@@ -669,6 +751,8 @@ class HiFiConnectService(
                             trackArtist = o.optString("trackArtist", ""),
                             lastSeenMs = System.currentTimeMillis()
                         )
+                        peersMap[id] = discovered
+                        reconcileDiscoveredPeer(discovered)
                         publishPeers()
                     }
                 }
@@ -756,10 +840,28 @@ class HiFiConnectService(
                 val pin = p.optString("pin", "").trim()
                 val devId = p.optString("deviceId", "").trim()
                 val devName = p.optString("deviceName", "PC").ifBlank { "PC" }
+                val returnTok = p.optString("returnToken", "").trim()
+                val devPlatform = p.optString("platform", "WINDOWS").ifBlank { "WINDOWS" }
+                val devPort = p.optInt("port", HTTP_PORT).let { if (it in 1..65535) it else HTTP_PORT }
+                val remoteIp = sock.inetAddress?.hostAddress.orEmpty()
                 if (pin == connectPin && devId.isNotBlank()) {
                     val existing = trustedIncoming[devId]?.second
                     val tok = existing ?: UUID.randomUUID().toString().replace("-", "")
                     trustedIncoming[devId] = devName to tok
+                    if (returnTok.isNotBlank()) {
+                        savedPeerTokens[devId] = returnTok
+                        if (remoteIp.isNotBlank()) savedIpTokens[remoteIp] = returnTok
+                    }
+                    if (remoteIp.isNotBlank()) {
+                        savedPeersMap[devId] = SavedPeer(
+                            deviceId = devId,
+                            deviceName = devName,
+                            platform = devPlatform,
+                            ip = remoteIp,
+                            port = devPort,
+                            dacName = savedPeersMap[devId]?.dacName.orEmpty()
+                        )
+                    }
                     saveAuthState()
                     val resp = JSONObject().apply {
                         put("ok", true)
@@ -964,12 +1066,12 @@ class HiFiConnectService(
 
     // ── Cliente Remoto (Android controlando PC Windows) ──────────────────
 
-    suspend fun fetchRemoteState(ip: String, port: Int): RemoteDeviceSnapshot? = withContext(Dispatchers.IO) {
+    suspend fun fetchRemoteState(ip: String, port: Int, deviceId: String? = null): RemoteDeviceSnapshot? = withContext(Dispatchers.IO) {
         runCatching {
             val conn = (URL("http://$ip:$port/api/state").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 2500
                 readTimeout = 2500
-                attachAuth(this, ip)
+                attachAuth(this, ip, deviceId)
             }
             try {
                 if (conn.responseCode != 200) return@withContext null
@@ -1043,12 +1145,12 @@ class HiFiConnectService(
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
-    suspend fun fetchRemoteArtwork(ip: String, port: Int): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun fetchRemoteArtwork(ip: String, port: Int, deviceId: String? = null): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
             val conn = (URL("http://$ip:$port/api/artwork").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 2500
                 readTimeout = 3000
-                attachAuth(this, ip)
+                attachAuth(this, ip, deviceId)
             }
             try {
                 if (conn.responseCode != 200) null
@@ -1062,14 +1164,14 @@ class HiFiConnectService(
         }.getOrNull()
     }
 
-    suspend fun fetchRemoteTrackArtwork(ip: String, port: Int, trackId: String): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun fetchRemoteTrackArtwork(ip: String, port: Int, trackId: String, deviceId: String? = null): Bitmap? = withContext(Dispatchers.IO) {
         if (trackId.isBlank()) return@withContext null
         runCatching {
             val enc = URLEncoder.encode(trackId, "UTF-8")
             val conn = (URL("http://$ip:$port/api/track-art?id=$enc").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 2500
                 readTimeout = 3000
-                attachAuth(this, ip)
+                attachAuth(this, ip, deviceId)
             }
             try {
                 if (conn.responseCode != 200) null
@@ -1087,7 +1189,8 @@ class HiFiConnectService(
         ip: String,
         port: Int,
         query: String = "",
-        limit: Int = 500
+        limit: Int = 500,
+        deviceId: String? = null
     ): List<RemoteLibraryItem> = withContext(Dispatchers.IO) {
         runCatching {
             val enc = URLEncoder.encode(query, "UTF-8")
@@ -1095,7 +1198,7 @@ class HiFiConnectService(
             val conn = (URL("http://$ip:$port/api/library?q=$enc&limit=$safeLimit").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 3500
                 readTimeout = 5000
-                attachAuth(this, ip)
+                attachAuth(this, ip, deviceId)
             }
             try {
                 if (conn.responseCode != 200) return@withContext emptyList()
@@ -1153,12 +1256,12 @@ class HiFiConnectService(
         }.getOrDefault(false)
     }
 
-    suspend fun fetchRemoteCollectionsSync(ip: String, port: Int): JSONObject? = withContext(Dispatchers.IO) {
+    suspend fun fetchRemoteCollectionsSync(ip: String, port: Int, deviceId: String? = null): JSONObject? = withContext(Dispatchers.IO) {
         runCatching {
             val conn = (URL("http://$ip:$port/api/sync/collections").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 3500
                 readTimeout = 4500
-                attachAuth(this, ip)
+                attachAuth(this, ip, deviceId)
             }
             try {
                 if (conn.responseCode != 200) null
@@ -1169,7 +1272,7 @@ class HiFiConnectService(
         }.getOrNull()
     }
 
-    suspend fun pushCollectionsSync(ip: String, port: Int, payload: JSONObject): Boolean = withContext(Dispatchers.IO) {
+    suspend fun pushCollectionsSync(ip: String, port: Int, payload: JSONObject, deviceId: String? = null): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val conn = (URL("http://$ip:$port/api/sync/collections").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -1177,7 +1280,7 @@ class HiFiConnectService(
                 connectTimeout = 3500
                 readTimeout = 4500
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                attachAuth(this, ip)
+                attachAuth(this, ip, deviceId)
             }
             try {
                 conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
@@ -1230,18 +1333,25 @@ class HiFiConnectService(
         port: Int,
         trackId: String,
         destFile: java.io.File,
+        deviceId: String? = null,
         onProgress: ((Float) -> Unit)? = null
     ): DownloadedStreamResult =
         withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 val enc = URLEncoder.encode(trackId, "UTF-8")
                 val conn = (URL("http://$ip:$port/api/stream?id=$enc").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 5000
-                    readTimeout = 90000
-                    attachAuth(this, ip)
+                    connectTimeout = 8000
+                    readTimeout = 180_000
+                    attachAuth(this, ip, deviceId)
                 }
                 try {
-                    if (conn.responseCode != 200) return@withContext DownloadedStreamResult(ok = false)
+                    val code = conn.responseCode
+                    if (code == 401) {
+                        return@withContext DownloadedStreamResult(ok = false, error = "Requiere emparejar (HTTP 401)")
+                    }
+                    if (code != 200 && code != 206) {
+                        return@withContext DownloadedStreamResult(ok = false, error = "HTTP $code")
+                    }
                     val total = conn.contentLengthLong
                     val headerExt = conn.getHeaderField("X-Track-Extension").orEmpty()
                     val cType = conn.contentType.orEmpty()
@@ -1273,7 +1383,7 @@ class HiFiConnectService(
                         }
                     }
                     if (written <= 256L) {
-                        DownloadedStreamResult(ok = false)
+                        DownloadedStreamResult(ok = false, error = "Archivo vacío o truncado")
                     } else {
                         val ext = detectAudioExtension(head, headLen, headerExt, cType)
                         DownloadedStreamResult(ok = true, extension = ext, contentType = cType, sizeBytes = written)
@@ -1281,6 +1391,8 @@ class HiFiConnectService(
                 } finally {
                     conn.disconnect()
                 }
-            }.getOrDefault(DownloadedStreamResult(ok = false))
+            } catch (e: Exception) {
+                DownloadedStreamResult(ok = false, error = e.message ?: "Error de red")
+            }
         }
 }

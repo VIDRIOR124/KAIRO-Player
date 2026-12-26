@@ -88,6 +88,18 @@ struct LyricLineItem {
     std::string text;
 };
 
+struct RadioStationEntry {
+    std::string uuid;
+    std::string name;
+    std::string url;
+    std::string favicon;
+    std::string country;
+    std::string tags;
+    std::string codec;
+    int         bitrate  = 0;
+    bool        isCustom = false;
+};
+
 struct GearProfile {
     std::string deviceId;
     std::string deviceName;
@@ -107,7 +119,7 @@ public:
     static constexpr int kHttpPort      = 47821;
     static constexpr size_t kHttpWorkerCount = 12;
     static constexpr int kMaxSseClients = 4;
-    static constexpr const char* kAppVersion = "0.3.2-alpha";
+    static constexpr const char* kAppVersion = "0.3.3-alpha";
     static constexpr const char* kGithubRepo = "VIDRIOR124/KAIRO-Player";
 
     AppBackend(std::string ui_dir, WindowHooks hooks);
@@ -211,6 +223,12 @@ private:
     void start_update_check();
     void start_update_install();
 
+    // Radio por internet (Radio Browser API + favoritos locales, solo reproducción directa)
+    nlohmann::json fetch_radio_stations(const std::string& country, const std::string& tag, const std::string& query, int limit);
+    std::string resolve_playlist_url(const std::string& raw_url);
+    bool play_radio_station(const RadioStationEntry& station, std::string& out_resolved_url, std::string& out_err);
+    nlohmann::json build_radio_favorites_json() const;
+
     std::string ui_dir_;
     WindowHooks hooks_;
     hifi::win::DesktopAudioEngine engine_;
@@ -312,6 +330,13 @@ private:
     std::unordered_map<std::string, TrustedDeviceEntry> trusted_incoming_;
     std::unordered_map<std::string, std::string> saved_peer_tokens_;
     std::unordered_map<std::string, SavedPeerEntry> saved_peers_;
+
+    // Radio por internet
+    mutable std::mutex radio_mutex_;
+    std::vector<RadioStationEntry> radio_favorites_;
+    std::unordered_map<std::string, std::pair<int64_t, nlohmann::json>> radio_cache_;
+    bool is_live_radio_ = false;
+    std::string radio_favicon_url_;
 
     // Estado de actualización automática (GitHub Releases)
     mutable std::mutex update_mutex_;

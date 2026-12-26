@@ -58,6 +58,16 @@ const state = {
   status: null,
   repoItems: [],
   remoteLib: [],
+  remoteLibQuery: '',
+  remoteLibTab: 'albums', // 'songs' | 'albums' | 'artists' | 'hires'
+  remoteLibDrill: null,   // { kind: 'album'|'artist', name: string, tracks: [] }
+  radioStations: [],
+  radioFavorites: [],
+  radioCountry: 'Mexico',
+  radioTag: 'all',
+  radioQuery: '',
+  radioLoading: false,
+  radioShowAdd: false,
   browsePeer: null,
   remoteLibQuery: '',
   remoteDownloads: {},
@@ -979,7 +989,7 @@ async function applyStatusUpdate(st) {
     $('pill-artist').style.color = eff.isRemote ? 'var(--green)' : '';
 
     const badge = $('pill-badge');
-    const btxt = eff.isRemote ? 'CONNECT' : (st.isDop ? 'DoP' : (st.isNativeDsd ? 'DSD' : (st.isBitPerfect ? 'BP' : '')));
+    const btxt = st.isLiveRadio ? 'EN VIVO' : (eff.isRemote ? 'CONNECT' : (st.isDop ? 'DoP' : (st.isNativeDsd ? 'DSD' : (st.isBitPerfect ? 'BP' : ''))));
     if (btxt) { badge.textContent = btxt; badge.classList.remove('hidden'); } else badge.classList.add('hidden');
 
     // Sincronizar Mini-Player compacto
@@ -1015,14 +1025,21 @@ async function applyStatusUpdate(st) {
     $('pill-seek-fill').style.background = eff.isRemote ? 'var(--green)' : 'var(--crimson)';
     $('mini-seek-fill').style.background = eff.isRemote ? 'var(--green)' : 'var(--crimson)';
 
-    const aKey = eff.isRemote ? `rem_${eff.trackId}_${eff.title}` : `loc_${eff.trackId}`;
+    const aKey = st.isLiveRadio ? `radio_${st.radioFaviconUrl || eff.trackId}` : (eff.isRemote ? `rem_${eff.trackId}_${eff.title}` : `loc_${eff.trackId}`);
     if (aKey !== state.lastArtKey) {
       state.lastArtKey = aKey;
       const img = $('pill-art');
       const fb = $('pill-art-fallback');
       const mImg = $('mini-art');
       const mFb = $('mini-art-fallback');
-      if (eff.trackId || eff.isRemote) {
+      if (st.isLiveRadio && st.radioFaviconUrl) {
+        img.onload = () => {
+          img.classList.remove('hidden'); fb.classList.add('hidden');
+          mImg.src = img.src; mImg.classList.remove('hidden'); mFb.classList.add('hidden');
+        };
+        img.onerror = () => { img.classList.add('hidden'); fb.classList.remove('hidden'); mImg.classList.add('hidden'); mFb.classList.remove('hidden'); };
+        img.src = st.radioFaviconUrl;
+      } else if (eff.trackId || eff.isRemote) {
         const srcUrl = eff.isRemote ? `/api/connect/remote-art?t=${Date.now()}` : artUrl(eff.trackId, false, true);
         img.onload = () => {
           img.classList.remove('hidden');
@@ -1673,25 +1690,22 @@ function syncNowPlayingOverlay() {
   $('np-cover-box').classList.toggle('paused', !eff.isPlaying);
 
   if (!state.npSeeking) {
-    const dur = eff.durationMs || 0;
-    const pos = Math.min(dur, eff.positionMs || 0);
-    const pct = dur > 0 ? Math.max(0, Math.min(100, (pos / dur) * 100)) : 0;
-    $('np-pos').textContent = fmtMs(pos, true);
-    $('np-rem').textContent = `-${fmtMs(Math.max(0, dur - pos), true)}`;
-    $('np-scrubber').style.setProperty('--pct', `${pct}%`);
-    $('np-scrubber-fill').style.width = `${pct}%`;
-    $('np-scrubber-thumb').style.left = `${pct}%`;
-  }
-
-  if (!state.npSeeking) {
-    const dur = eff.durationMs || 0;
-    const pos = Math.min(dur, eff.positionMs || 0);
-    const pct = dur > 0 ? Math.max(0, Math.min(100, (pos / dur) * 100)) : 0;
-    $('np-pos').textContent = fmtMs(pos, true);
-    $('np-rem').textContent = `-${fmtMs(Math.max(0, dur - pos), true)}`;
-    $('np-scrubber').style.setProperty('--pct', `${pct}%`);
-    $('np-scrubber-fill').style.width = `${pct}%`;
-    $('np-scrubber-thumb').style.left = `${pct}%`;
+    if (state.status?.isLiveRadio) {
+      $('np-pos').textContent = 'EN VIVO';
+      $('np-rem').textContent = 'STREAM';
+      $('np-scrubber').style.setProperty('--pct', '100%');
+      $('np-scrubber-fill').style.width = '100%';
+      $('np-scrubber-thumb').style.left = '100%';
+    } else {
+      const dur = eff.durationMs || 0;
+      const pos = Math.min(dur, eff.positionMs || 0);
+      const pct = dur > 0 ? Math.max(0, Math.min(100, (pos / dur) * 100)) : 0;
+      $('np-pos').textContent = fmtMs(pos, true);
+      $('np-rem').textContent = `-${fmtMs(Math.max(0, dur - pos), true)}`;
+      $('np-scrubber').style.setProperty('--pct', `${pct}%`);
+      $('np-scrubber-fill').style.width = `${pct}%`;
+      $('np-scrubber-thumb').style.left = `${pct}%`;
+    }
   }
 
   $('np-icon-play').classList.toggle('hidden', eff.isPlaying);
@@ -1754,6 +1768,8 @@ function renderMain() {
   }
   switch (state.view) {
     case 'home': renderHome(root); break;
+    case 'radio': renderRadio(root); break;
+    case 'remote-lib': renderRemoteLibrary(root); break;
     case 'search': renderSearch(root); break;
     case 'recent': renderTrackCollection(root, 'Agregados recientemente', [...state.tracks].sort((a, b) => (b.addedEpochMs || 0) - (a.addedEpochMs || 0))); break;
     case 'songs': renderTrackCollection(root, 'Canciones', state.tracks); break;
@@ -2460,6 +2476,25 @@ function renderDacEq(root) {
 
   root.innerHTML = `
     <h1 class="page-title">DAC Bit-Perfect &amp; EQ 64-bit</h1>
+
+    <div class="section-hdr" style="margin-top:6px;">Actualizaciones (GitHub Releases)</div>
+    <div class="panel-card" id="update-card" style="margin-bottom:16px;">
+      <div class="row-between" style="margin-bottom:8px;">
+        <div>
+          <div style="font-size:13.5px;font-weight:600">KAIRO Player <span id="upd-cur-ver" style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);margin-left:6px;">v0.3.3-alpha</span></div>
+          <div id="upd-status-txt" style="font-size:11.5px;color:var(--text-2)">Comprueba si hay una nueva versión oficial verificada por SHA-256</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="pill-btn" id="btn-upd-check">Buscar actualización</button>
+          <button class="pill-btn primary" id="btn-upd-install" style="display:none">Descargar e instalar</button>
+        </div>
+      </div>
+      <div id="upd-sha-txt" style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);display:none;margin-bottom:6px;"></div>
+      <div id="upd-prog-wrap" style="height:6px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden;display:none;">
+        <div id="upd-prog-bar" style="height:100%;width:0%;background:var(--accent);transition:width .2s;"></div>
+      </div>
+    </div>
+
     <div class="panel-card ${st.isBitPerfect ? 'active' : ''}">
       <div class="row-between">
         <div>
@@ -2744,24 +2779,6 @@ function renderDacEq(root) {
       </div>
     </div>
 
-    <div class="section-hdr" style="margin-top:22px;">Actualizaciones (GitHub Releases)</div>
-    <div class="panel-card" id="update-card">
-      <div class="row-between" style="margin-bottom:8px;">
-        <div>
-          <div style="font-size:13.5px;font-weight:600">KAIRO Player <span id="upd-cur-ver" style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);margin-left:6px;">v0.2.0-alpha</span></div>
-          <div id="upd-status-txt" style="font-size:11.5px;color:var(--text-2)">Comprueba si hay una nueva versión oficial verificada por SHA-256</div>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button class="pill-btn" id="btn-upd-check">Buscar actualización</button>
-          <button class="pill-btn primary" id="btn-upd-install" style="display:none">Descargar e instalar</button>
-        </div>
-      </div>
-      <div id="upd-sha-txt" style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);display:none;margin-bottom:6px;"></div>
-      <div id="upd-prog-wrap" style="height:6px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden;display:none;">
-        <div id="upd-prog-bar" style="height:100%;width:0%;background:var(--accent);transition:width .2s;"></div>
-      </div>
-    </div>
-
     <div class="section-hdr" style="margin-top:22px;">Atajos Globales (Windows)</div>
     <div class="panel-card">
       <div style="font-size:12px;color:var(--text-2);margin-bottom:10px;">Funcionan incluso con la app minimizada o en segundo plano. Haz clic en un botón y presiona la nueva combinación (Esc para cancelar):</div>
@@ -2796,7 +2813,7 @@ function renderDacEq(root) {
     const pWrap = $('upd-prog-wrap');
     const pBar = $('upd-prog-bar');
     if (!verEl || !u) return;
-    verEl.textContent = `v${u.currentVersion || '0.2.0-alpha'}`;
+    verEl.textContent = `v${u.currentVersion || '0.3.3-alpha'}`;
     txtEl.textContent = u.error || u.statusMessage || 'Sin comprobar';
     txtEl.style.color = u.error ? '#ff6b6b' : 'var(--text-2)';
     if (u.expectedSha256) {
@@ -3661,10 +3678,12 @@ function renderConnect(root) {
       if (!peerObj) return;
       state.browsePeer = peerObj;
       state.remoteLibQuery = '';
-      toast(`Cargando biblioteca de ${peerObj.deviceName}...`);
-      await loadRemoteLibrary(peerObj, '');
-      if (!state.remoteLib.length) toast(`Sin pistas o requiere emparejar con ${peerObj.deviceName}`);
+      state.remoteLibDrill = null;
+      state.remoteLibTab = 'albums';
+      state.view = 'remote-lib';
       renderMain();
+      await loadRemoteLibrary(peerObj, '');
+      if (state.view === 'remote-lib') renderMain();
     };
   });
   root.querySelectorAll('[data-peer]').forEach((el) => {
@@ -4161,6 +4180,404 @@ function openOnboardingModal(force = false) {
     };
   };
   draw();
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Radio en vivo (Radio Browser API — solo reproducción directa)
+// ═══════════════════════════════════════════════════════════════════════
+const RADIO_COUNTRIES = [
+  ['Mexico', 'México'],
+  ['United States', 'Estados Unidos'],
+  ['Spain', 'España'],
+  ['Argentina', 'Argentina'],
+  ['Colombia', 'Colombia'],
+  ['United Kingdom', 'Reino Unido'],
+  ['Japan', 'Japón'],
+  ['Germany', 'Alemania'],
+  ['France', 'Francia'],
+  ['Brazil', 'Brasil'],
+  ['ALL', 'Todo el mundo']
+];
+
+const RADIO_TAGS = [
+  ['favorites', 'Tus estaciones'],
+  ['all', 'Todo'],
+  ['flac', 'FLAC / Hi-Res'],
+  ['pop', 'Pop'],
+  ['rock', 'Rock'],
+  ['80s', '80s'],
+  ['90s', '90s'],
+  ['jazz', 'Jazz'],
+  ['classical', 'Clásica'],
+  ['electronic', 'Electrónica'],
+  ['ambient', 'Lo-Fi / Chill'],
+  ['mexican', 'Regional'],
+  ['cumbia', 'Cumbia'],
+  ['salsa', 'Salsa'],
+  ['news', 'Noticias']
+];
+
+const RADIO_GRADIENTS = [
+  'linear-gradient(155deg,#3a2449,#1b1224)',
+  'linear-gradient(155deg,#1d3b4d,#0f1e28)',
+  'linear-gradient(155deg,#4b2428,#221013)',
+  'linear-gradient(155deg,#203d31,#102019)',
+  'linear-gradient(155deg,#4a351e,#22180e)',
+  'linear-gradient(155deg,#272d4e,#131629)'
+];
+
+function radioHashGrad(name) {
+  let h = 0;
+  for (let i = 0; i < (name || '').length; i++) h = ((h << 5) - h + name.charCodeAt(i)) | 0;
+  return RADIO_GRADIENTS[Math.abs(h) % RADIO_GRADIENTS.length];
+}
+
+async function fetchRadioList() {
+  state.radioLoading = true;
+  const qs = `country=${encodeURIComponent(state.radioCountry)}&tag=${encodeURIComponent(state.radioTag)}&q=${encodeURIComponent(state.radioQuery || '')}&limit=90`;
+  try {
+    const [items, favs] = await Promise.all([api(`/api/radio/stations?${qs}`), api('/api/radio/favorites')]);
+    state.radioStations = Array.isArray(items) ? items : [];
+    state.radioFavorites = Array.isArray(favs) ? favs : [];
+  } catch (_) {
+    state.radioStations = [];
+  }
+  state.radioLoading = false;
+  if (state.view === 'radio') {
+    const active = document.activeElement;
+    const keepFocus = active && active.id === 'radio-search-in';
+    const caret = keepFocus ? active.selectionStart : null;
+    renderRadio($('stage-content'));
+    if (keepFocus) {
+      const ni = $('radio-search-in');
+      if (ni) {
+        ni.focus();
+        try { if (caret !== null) ni.setSelectionRange(caret, caret); } catch (_) {}
+      }
+    }
+  }
+}
+
+function renderRadio(root) {
+  if (!root) return;
+  if (!state._radioInitialized) {
+    state._radioInitialized = true;
+    fetchRadioList();
+  }
+  const st = state.status || {};
+  const activeUrl = st.isLiveRadio ? (st.trackId || '') : '';
+  const favSet = new Set((state.radioFavorites || []).map((f) => f.url));
+
+  root.innerHTML = `
+    <div class="row-between" style="margin-bottom:14px;gap:12px;flex-wrap:wrap;">
+      <div>
+        <h1 class="page-title" style="margin:0;">Radio</h1>
+        <div style="font-size:12px;color:var(--text-2);margin-top:2px;">Streams públicos en vivo (Radio Browser) · Solo reproducción directa</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <div class="folder-search-bar" style="width:240px;margin:0;">
+          ${SVG.search}
+          <input id="radio-search-in" type="text" placeholder="Buscar estaciones..." value="${esc(state.radioQuery || '')}" autocomplete="off" />
+        </div>
+        <button class="pill-btn primary" id="btn-radio-add">+ Añadir URL</button>
+      </div>
+    </div>
+
+    ${state.radioShowAdd ? `
+      <div class="panel-card" style="margin-bottom:16px;">
+        <div style="font-size:13px;font-weight:600;margin-bottom:8px;">Añadir estación personalizada</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input class="text-input" id="radio-custom-name" placeholder="Nombre (ej. Radio Paradise FLAC)" style="flex:1;min-width:180px;" />
+          <input class="text-input" id="radio-custom-url" placeholder="https://stream.ejemplo.com/live" style="flex:2;min-width:240px;" />
+          <button class="pill-btn primary" id="btn-radio-custom-save">Guardar</button>
+          <button class="pill-btn" id="btn-radio-custom-cancel">Cancelar</button>
+        </div>
+      </div>` : ''}
+
+    <div class="radio-layout">
+      <div class="radio-filters">
+        <select class="radio-country-select" id="radio-country-sel">
+          ${RADIO_COUNTRIES.map(([k, lbl]) => `<option value="${esc(k)}" ${state.radioCountry === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+        </select>
+        ${RADIO_TAGS.map(([k, lbl]) => `<button class="radio-tag-btn ${k === 'flac' ? 'flac' : ''} ${state.radioTag === k ? 'active' : ''}" data-rtag="${esc(k)}">${esc(lbl)}</button>`).join('')}
+      </div>
+      <div>
+        ${state.radioLoading && !state.radioStations.length
+          ? '<div class="panel-card" style="color:var(--text-2);font-size:13px;">Cargando estaciones en vivo...</div>'
+          : (state.radioStations.length
+            ? `<div class="radio-grid">
+                ${state.radioStations.map((s, idx) => {
+                  const isFav = s.isFavorite || favSet.has(s.url);
+                  const isPlaying = st.isLiveRadio && (activeUrl === `radio_${s.uuid}`);
+                  const isFlac = /^flac$/i.test(s.codec || '');
+                  const sub = `${(s.codec || '').toUpperCase()}${s.bitrate > 0 ? ` ${s.bitrate}k` : ''}`.trim() || s.country || 'LIVE';
+                  return `
+                    <div class="radio-card ${isPlaying ? 'playing' : ''}" style="background:${radioHashGrad(s.name)}" data-ridx="${idx}">
+                      ${isPlaying ? '<span class="radio-live-pill">LIVE</span>' : (isFlac ? '<span class="radio-flac-pill">FLAC</span>' : '')}
+                      <button class="radio-fav-btn ${isFav ? 'active' : ''}" data-rfav="${idx}" title="Favorito">${SVG.heart}</button>
+                      <div class="radio-card-art">
+                        ${s.favicon
+                          ? `<img loading="lazy" src="${esc(s.favicon)}" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';" alt="" /><div class="radio-card-fallback" style="display:none">${esc(s.name)}</div>`
+                          : `<div class="radio-card-fallback">${esc(s.name)}</div>`}
+                      </div>
+                      <div class="radio-card-meta">
+                        <div class="radio-card-name">${esc(s.name)}</div>
+                        <div class="radio-card-sub">${esc(sub)}</div>
+                      </div>
+                    </div>`;
+                }).join('')}
+              </div>`
+            : `<div class="panel-card" style="color:var(--text-2);font-size:13px;">${state.radioTag === 'favorites' ? 'Aún no tienes estaciones en Tus estaciones.' : 'No se encontraron estaciones para este filtro.'}</div>`)}
+      </div>
+    </div>`;
+
+  $('radio-country-sel').onchange = (e) => {
+    state.radioCountry = e.target.value;
+    if (state.radioTag === 'favorites') state.radioTag = 'all';
+    fetchRadioList();
+  };
+  root.querySelectorAll('[data-rtag]').forEach((btn) => {
+    btn.onclick = () => {
+      state.radioTag = btn.dataset.rtag;
+      fetchRadioList();
+    };
+  });
+  const rin = $('radio-search-in');
+  if (rin) {
+    rin.oninput = () => {
+      state.radioQuery = rin.value;
+      clearTimeout(state._radioSearchTimer);
+      state._radioSearchTimer = setTimeout(() => fetchRadioList(), 280);
+    };
+  }
+  $('btn-radio-add').onclick = () => { state.radioShowAdd = !state.radioShowAdd; renderRadio(root); };
+  $('btn-radio-custom-cancel')?.addEventListener('click', () => { state.radioShowAdd = false; renderRadio(root); });
+  $('btn-radio-custom-save')?.addEventListener('click', async () => {
+    const name = ($('radio-custom-name')?.value || '').trim();
+    const url = ($('radio-custom-url')?.value || '').trim();
+    const r = await api('/api/radio/custom', 'POST', { name, url });
+    if (r.ok) {
+      state.radioShowAdd = false;
+      state.radioTag = 'favorites';
+      toast('Estación añadida');
+      fetchRadioList();
+    } else toast(r.error || 'URL inválida');
+  });
+  root.querySelectorAll('[data-rfav]').forEach((btn) => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      const s = state.radioStations[Number(btn.dataset.rfav)];
+      if (!s) return;
+      const r = await api('/api/radio/favorite/toggle', 'POST', s);
+      if (r.ok) {
+        s.isFavorite = r.isFavorite;
+        state.radioFavorites = r.favorites || [];
+        toast(r.isFavorite ? 'Añadida a Tus estaciones' : 'Quitada de Tus estaciones');
+        if (state.radioTag === 'favorites') fetchRadioList();
+        else renderRadio(root);
+      }
+    };
+  });
+  root.querySelectorAll('[data-ridx]').forEach((card) => {
+    card.onclick = async () => {
+      const s = state.radioStations[Number(card.dataset.ridx)];
+      if (!s) return;
+      toast(`Conectando radio: ${s.name}...`);
+      const r = await api('/api/radio/play', 'POST', s);
+      if (r.ok) {
+        toast(`EN VIVO: ${s.name}`);
+        pollStatus();
+        renderRadio(root);
+      } else {
+        toast(r.error || `No se pudo abrir ${s.name}`);
+      }
+    };
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Biblioteca Remota Dedicada (PC <-> Android LAN)
+// ═══════════════════════════════════════════════════════════════════════
+function renderRemoteLibrary(root) {
+  const st = state.status || {};
+  const peer = state.browsePeer || (st.controllingRemote ? st.activeRemotePeer : null);
+  if (!peer) {
+    state.view = 'connect';
+    renderConnect(root);
+    return;
+  }
+
+  const all = state.remoteLib || [];
+  const localKeys = new Set(state.tracks.map((t) => `${(t.title || '').toLowerCase().trim()}|${(t.artist || '').toLowerCase().trim()}`));
+  const hiRes = all.filter((it) => /dsd|sacd|hr|hi.?res|24b/i.test(it.qualityBadge || it.quality || '') || (it.sampleRateHz || 0) >= 88200 || /^(dsf|dff|iso)$/i.test(it.extension || ''));
+
+  const albumMap = new Map();
+  const artistMap = new Map();
+  all.forEach((it) => {
+    const alb = it.album || 'Sin álbum';
+    if (!albumMap.has(alb)) albumMap.set(alb, { name: alb, artist: it.artist || 'Varios artistas', sampleId: it.id, tracks: [] });
+    albumMap.get(alb).tracks.push(it);
+    const art = it.artist || 'Desconocido';
+    if (!artistMap.has(art)) artistMap.set(art, { name: art, sampleId: it.id, albums: new Set(), tracks: [] });
+    const ag = artistMap.get(art);
+    ag.albums.add(alb);
+    ag.tracks.push(it);
+  });
+
+  const drill = state.remoteLibDrill;
+  const renderRows = (list) => list.length ? list.slice(0, 400).map((it, idx) => {
+    const badgeTxt = it.qualityBadge || it.quality || (it.extension || '').toUpperCase();
+    const badgeCls = /dsd|sacd/i.test(badgeTxt) ? 'dsd' : (/hr|hi.?res|24b/i.test(badgeTxt) ? 'hr' : (/sq|flac|wav|alac/i.test(badgeTxt) ? 'sq' : ''));
+    const dlSt = state.remoteDownloads[it.id] || '';
+    const alreadyLocal = localKeys.has(`${(it.title || '').toLowerCase().trim()}|${(it.artist || '').toLowerCase().trim()}`);
+    const isStreaming = state.remoteStreamingId === it.id;
+    return `
+      <div class="track-row" data-rlib-stream="${idx}">
+        <div class="track-thumb"><img loading="lazy" src="${artUrl(it.id, true, false, peer.deviceId)}" onerror="this.style.display='none'" alt="" />${SVG.note}</div>
+        <div class="track-main"><div class="track-title">${esc(it.title)}</div><div class="track-sub">${esc(it.artist)}${it.album ? ` · ${esc(it.album)}` : ''}</div></div>
+        ${badgeTxt ? `<span class="q-badge ${badgeCls}">${esc(badgeTxt)}</span>` : ''}
+        <button class="pill-btn" style="padding:4px 10px;font-size:11px;" data-rlib-stream="${idx}" ${isStreaming ? 'disabled' : ''}>${isStreaming ? 'Cargando...' : 'En PC'}</button>
+        <button class="tiny-btn ${dlSt === 'done' || alreadyLocal ? 'fav' : ''}" data-rlib-dl="${idx}" ${dlSt === 'downloading' ? 'disabled' : ''} title="Descargar a este PC">${dlSt === 'done' || alreadyLocal ? SVG.check : (dlSt === 'downloading' ? '…' : SVG.download)}</button>
+      </div>`;
+  }).join('') : '<div class="panel-card" style="color:var(--text-2);font-size:12.5px;">Sin canciones en este dispositivo remoto.</div>';
+
+  const activeList = drill ? drill.tracks : (state.remoteLibTab === 'hires' ? hiRes : all);
+
+  root.innerHTML = `
+    <div class="row-between" style="margin-bottom:12px;gap:10px;flex-wrap:wrap;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button class="pill-btn" id="btn-rlib-back" style="padding:5px 10px;">← ${drill ? 'Volver' : 'Dispositivos'}</button>
+        <div>
+          <h1 class="page-title" style="margin:0;font-size:22px;">${esc(drill ? drill.name : peer.deviceName)}</h1>
+          <div style="font-size:11.5px;color:var(--green);font-family:var(--font-mono);">${esc(drill ? `${drill.tracks.length} canciones` : `${peer.ip || ''} · ${all.length} canciones`)}</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        ${activeList.length ? `<button class="pill-btn primary" id="btn-rlib-bulk">Descargar faltantes (${activeList.length})</button>` : ''}
+      </div>
+    </div>
+
+    <div class="folder-search-bar" style="margin-bottom:12px;">
+      ${SVG.search}
+      <input id="rlib-search" type="text" placeholder="Buscar en ${esc(peer.deviceName)} (título, artista, álbum)..." value="${esc(state.remoteLibQuery || '')}" autocomplete="off" />
+    </div>
+
+    ${!drill ? `
+      <div class="rlib-tabs">
+        ${[['albums', `Álbumes (${albumMap.size})`], ['artists', `Artistas (${artistMap.size})`], ['songs', `Canciones (${all.length})`], ['hires', `Hi-Res / DSD (${hiRes.length})`]].map(([k, lbl]) =>
+          `<button class="rlib-tab ${state.remoteLibTab === k ? 'active' : ''}" data-rlib-tab="${k}">${lbl}</button>`
+        ).join('')}
+      </div>` : ''}
+
+    ${(() => {
+      if (drill || state.remoteLibTab === 'songs' || state.remoteLibTab === 'hires') {
+        return `<div class="track-list">${renderRows(activeList)}</div>`;
+      }
+      if (state.remoteLibTab === 'albums') {
+        const albums = [...albumMap.values()].sort((a, b) => a.name.localeCompare(b.name));
+        return `<div class="album-grid">${albums.map((alb) => `
+          <div class="album-card" data-rlib-alb="${esc(alb.name)}">
+            <div class="album-art"><img loading="lazy" src="${artUrl(alb.sampleId, true, false, peer.deviceId)}" onerror="this.style.display='none'" alt="" />${SVG.note}</div>
+            <div class="album-name">${esc(alb.name)}</div>
+            <div class="album-meta-row"><span class="album-artist">${esc(alb.artist)} · ${alb.tracks.length}</span></div>
+          </div>`).join('')}</div>`;
+      }
+      const artists = [...artistMap.values()].sort((a, b) => a.name.localeCompare(b.name));
+      return `<div class="track-list">${artists.map((ar) => `
+        <div class="track-row" data-rlib-art="${esc(ar.name)}">
+          <div class="track-thumb"><img loading="lazy" src="${artUrl(ar.sampleId, true, false, peer.deviceId)}" onerror="this.style.display='none'" alt="" />${SVG.note}</div>
+          <div class="track-main"><div class="track-title">${esc(ar.name)}</div><div class="track-sub">${ar.albums.size} álbumes · ${ar.tracks.length} canciones</div></div>
+        </div>`).join('')}</div>`;
+    })()}`;
+
+  $('btn-rlib-back').onclick = () => {
+    if (state.remoteLibDrill) { state.remoteLibDrill = null; renderRemoteLibrary(root); }
+    else { state.view = 'connect'; renderMain(); }
+  };
+  root.querySelectorAll('[data-rlib-tab]').forEach((b) => {
+    b.onclick = () => { state.remoteLibTab = b.dataset.rlibTab; renderRemoteLibrary(root); };
+  });
+  root.querySelectorAll('[data-rlib-alb]').forEach((c) => {
+    c.onclick = () => {
+      const g = albumMap.get(c.dataset.rlibAlb);
+      if (g) { state.remoteLibDrill = { kind: 'album', name: g.name, tracks: g.tracks }; renderRemoteLibrary(root); }
+    };
+  });
+  root.querySelectorAll('[data-rlib-art]').forEach((c) => {
+    c.onclick = () => {
+      const g = artistMap.get(c.dataset.rlibArt);
+      if (g) { state.remoteLibDrill = { kind: 'artist', name: g.name, tracks: g.tracks }; renderRemoteLibrary(root); }
+    };
+  });
+  const rs = $('rlib-search');
+  if (rs) {
+    rs.oninput = () => {
+      state.remoteLibQuery = rs.value;
+      clearTimeout(state._rlibTimer);
+      state._rlibTimer = setTimeout(async () => {
+        await loadRemoteLibrary(peer, state.remoteLibQuery);
+        if (state.view === 'remote-lib') {
+          const caret = rs.selectionStart;
+          renderRemoteLibrary(root);
+          const ni = $('rlib-search');
+          if (ni) { ni.focus(); try { ni.setSelectionRange(caret, caret); } catch (_) {} }
+        }
+      }, 240);
+    };
+  }
+  root.querySelectorAll('[data-rlib-stream]').forEach((el) => {
+    el.onclick = async (e) => {
+      e.stopPropagation();
+      const it = activeList[Number(el.dataset.rlibStream)];
+      if (!it) return;
+      state.remoteStreamingId = it.id;
+      toast(`Streaming Lossless: ${it.title}...`);
+      renderRemoteLibrary(root);
+      const r = await api('/api/connect/play-remote-locally', 'POST', {
+        peerId: peer.deviceId, trackId: it.id, title: it.title || '', artist: it.artist || '',
+        album: it.album || '', extension: it.extension || ''
+      });
+      state.remoteStreamingId = null;
+      toast(r.ok ? `En PC: ${it.title}` : (r.error || 'Error al transmitir'));
+      pollStatus();
+      if (state.view === 'remote-lib') renderRemoteLibrary(root);
+    };
+  });
+  root.querySelectorAll('[data-rlib-dl]').forEach((btn) => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      const it = activeList[Number(btn.dataset.rlibDl)];
+      if (!it) return;
+      state.remoteDownloads[it.id] = 'downloading';
+      renderRemoteLibrary(root);
+      const r = await api('/api/connect/download-remote', 'POST', {
+        peerId: peer.deviceId, trackId: it.id, title: it.title || '', artist: it.artist || '',
+        album: it.album || '', extension: it.extension || '', fileName: it.fileName || ''
+      });
+      state.remoteDownloads[it.id] = r.ok ? 'done' : 'error';
+      toast(r.ok ? `Guardada: ${it.title}` : (r.error || 'Error al descargar'));
+      if (r.ok) await loadAllData();
+      if (state.view === 'remote-lib') renderRemoteLibrary(root);
+    };
+  });
+  $('btn-rlib-bulk')?.addEventListener('click', async () => {
+    const missing = activeList.filter((it) => !localKeys.has(`${(it.title || '').toLowerCase().trim()}|${(it.artist || '').toLowerCase().trim()}`));
+    if (!missing.length) { toast('Tu PC ya tiene todas las pistas'); return; }
+    toast(`Descargando ${missing.length} pistas desde ${peer.deviceName}...`);
+    let okCount = 0;
+    for (const it of missing) {
+      state.remoteDownloads[it.id] = 'downloading';
+      const r = await api('/api/connect/download-remote', 'POST', {
+        peerId: peer.deviceId, trackId: it.id, title: it.title || '', artist: it.artist || '',
+        album: it.album || '', extension: it.extension || '', fileName: it.fileName || ''
+      });
+      if (r.ok) { okCount++; state.remoteDownloads[it.id] = 'done'; }
+      else state.remoteDownloads[it.id] = 'error';
+    }
+    toast(`Descarga LAN lista: ${okCount}/${missing.length} guardadas`);
+    await loadAllData();
+    if (state.view === 'remote-lib') renderRemoteLibrary(root);
+  });
 }
 
 applyVisualPrefs();

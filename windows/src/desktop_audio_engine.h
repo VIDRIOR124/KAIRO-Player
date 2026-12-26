@@ -37,6 +37,7 @@ struct PlaybackStatus {
     bool          is_exclusive     = false;
     bool          is_dop           = false;
     bool          is_native_dsd    = false;
+    bool          is_live_stream   = false;
     uint32_t      source_rate_hz   = 0;
     uint32_t      output_rate_hz   = 0;
     uint16_t      source_bits      = 0;
@@ -144,6 +145,7 @@ public:
     [[nodiscard]] DjMixStatus get_dj_status() const;
 
     bool play_file(const std::string& utf8_path, int sacd_track_index = 0, bool seamless_if_compatible = false);
+    bool play_url(const std::string& url, const std::string& format_hint = "RADIO LIVE");
     bool prepare_next_gapless(const std::string& utf8_path);
     void clear_next_gapless();
     [[nodiscard]] uint64_t gapless_transitions() const noexcept { return gapless_transitions_.load(std::memory_order_acquire); }
@@ -699,6 +701,7 @@ private:
     std::atomic<int>      dj_live_loop_beats_{0};  // 0, 1, 2, 4
     std::atomic<int>      dj_active_trans_type_{0};
     std::atomic<uint64_t> dj_transitions_{0};
+    std::atomic<bool>     is_live_stream_{false};
     std::string           dj_phase_label_;
     std::string           dj_staged_path_;
     std::string           dj_last_mixed_path_;

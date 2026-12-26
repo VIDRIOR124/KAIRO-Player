@@ -43,6 +43,7 @@
 #include <random>
 #include <regex>
 #include <sstream>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 using json = nlohmann::json;
@@ -507,6 +508,10 @@ void AppBackend::load_integrations_config() {
             }
             {
                 std::lock_guard<std::mutex> ck(connect_mutex_);
+                std::string saved_id = j.value("localDeviceId", std::string(""));
+                if (!saved_id.empty()) {
+                    local_device_id_ = saved_id;
+                }
                 connect_pin_ = j.value("connectPin", std::string(""));
                 if (j.contains("trustedIncoming") && j["trustedIncoming"].is_object()) {
                     for (auto it = j["trustedIncoming"].begin(); it != j["trustedIncoming"].end(); ++it) {
@@ -539,6 +544,24 @@ void AppBackend::load_integrations_config() {
                             if (!sp.deviceId.empty() && !sp.ip.empty()) saved_peers_[sp.deviceId] = std::move(sp);
                         }
                     }
+                }
+            }
+            if (j.contains("radioFavorites") && j["radioFavorites"].is_array()) {
+                std::lock_guard<std::mutex> rk(radio_mutex_);
+                radio_favorites_.clear();
+                for (const auto& ro : j["radioFavorites"]) {
+                    if (!ro.is_object()) continue;
+                    RadioStationEntry rs;
+                    rs.uuid     = ro.value("uuid", "");
+                    rs.name     = ro.value("name", "");
+                    rs.url      = ro.value("url", "");
+                    rs.favicon  = ro.value("favicon", "");
+                    rs.country  = ro.value("country", "");
+                    rs.tags     = ro.value("tags", "");
+                    rs.codec    = ro.value("codec", "");
+                    rs.bitrate  = ro.value("bitrate", 0);
+                    rs.isCustom = ro.value("isCustom", false);
+                    if (!rs.url.empty() && !rs.name.empty()) radio_favorites_.push_back(std::move(rs));
                 }
             }
             replay_gain_mode_ = j.value("replayGainMode", "OFF");
@@ -608,6 +631,7 @@ void AppBackend::load_integrations_config() {
         } catch (...) {}
     }
     bool generated_pin = false;
+    bool need_persist_id = true;
     {
         std::lock_guard<std::mutex> ck(connect_mutex_);
         if (connect_pin_.empty()) {
@@ -616,7 +640,16 @@ void AppBackend::load_integrations_config() {
             generated_pin = true;
         }
     }
-    if (generated_pin) save_integrations_config();
+    if (f.is_open()) {
+        try {
+            std::ifstream f2(p);
+            if (f2.is_open()) {
+                json j2 = json::parse(f2);
+                if (!j2.value("localDeviceId", std::string("")).empty()) need_persist_id = false;
+            }
+        } catch (...) {}
+    }
+    if (generated_pin || need_persist_id) save_integrations_config();
     discord_rpc_.start(disc_cid, disc_en);
 }
 
@@ -630,7 +663,9 @@ void AppBackend::save_integrations_config() {
         {"dsdPcmForced", dsd_pcm_forced_},
         {"smartRewind", smart_rewind_enabled_},
         {"savedPositions", saved_positions_},
+        {"localDeviceId", local_device_id_},
         {"connectPin", [&]() { std::lock_guard<std::mutex> ck(connect_mutex_); return connect_pin_; }()},
+        {"radioFavorites", build_radio_favorites_json()},
         {"trustedIncoming", [&]() {
             std::lock_guard<std::mutex> ck(connect_mutex_);
             json tm = json::object();
@@ -768,7 +803,7 @@ bool AppBackend::winhttp_request(
     uc.dwUrlPathLength  = 2048;
     if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &uc)) return false;
 
-    HINTERNET hSession = WinHttpOpen(L"KAIROPlayer/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    HINTERNET hSession = WinHttpOpen(L"KAIROPlayer/0.3.3", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSession) return false;
     WinHttpSetTimeouts(hSession, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
@@ -831,7 +866,7 @@ bool AppBackend::winhttp_request(
     };
 
     curl_easy_setopt(curl, CURLOPT_URL, full_url.c_str());
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "KAIROPlayer/1.0");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "KAIROPlayer/0.3.3");
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, static_cast<long>(timeout_ms));
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(std::min(timeout_ms, 5000)));
@@ -1370,6 +1405,8 @@ bool AppBackend::play_local_track(const TrackRecord& track, int sacd_idx, bool s
         std::lock_guard<std::mutex> lk(state_mutex_);
         current_track_ = track;
         has_current_track_ = true;
+        is_live_radio_ = false;
+        radio_favicon_url_.clear();
         last_handled_ended_id_.clear();
         staged_gapless_id_.clear();
         has_active_cue_ = is_cue;
@@ -2244,8 +2281,30 @@ static std::string random_hex_token() {
 std::string AppBackend::peer_auth_header(const std::string& device_id) const {
     std::lock_guard<std::mutex> ck(connect_mutex_);
     auto it = saved_peer_tokens_.find(device_id);
-    if (it == saved_peer_tokens_.end() || it->second.empty()) return "";
-    return "X-HiFi-Token: " + it->second + "\r\n";
+    if (it != saved_peer_tokens_.end() && !it->second.empty()) {
+        return "X-HiFi-Token: " + it->second + "\r\n";
+    }
+    // Lookup resiliente por IP o nombre+plataforma si un peer migró de deviceId
+    std::string target_ip, target_name, target_plat;
+    if (auto pit = peers_.find(device_id); pit != peers_.end()) {
+        target_ip = pit->second.ip;
+        target_name = pit->second.deviceName;
+        target_plat = pit->second.platform;
+    } else if (auto sit = saved_peers_.find(device_id); sit != saved_peers_.end()) {
+        target_ip = sit->second.ip;
+        target_name = sit->second.deviceName;
+        target_plat = sit->second.platform;
+    }
+    for (const auto& [sid, sp] : saved_peers_) {
+        auto tit = saved_peer_tokens_.find(sid);
+        if (tit == saved_peer_tokens_.end() || tit->second.empty()) continue;
+        bool ip_match = (!target_ip.empty() && sp.ip == target_ip);
+        bool name_match = (!target_name.empty() && sp.deviceName == target_name && sp.platform == target_plat);
+        if (ip_match || name_match) {
+            return "X-HiFi-Token: " + tit->second + "\r\n";
+        }
+    }
+    return "";
 }
 
 bool AppBackend::is_valid_incoming_token(const std::string& token) const {
@@ -2484,6 +2543,8 @@ json AppBackend::build_ui_status_json() {
         state["isScanning"]   = is_scanning_;
         state["scanProgress"] = scan_progress_;
         state["libraryVersion"] = library_version_.load(std::memory_order_acquire);
+        state["isLiveRadio"]  = is_live_radio_ || st.is_live_stream;
+        state["radioFaviconUrl"] = radio_favicon_url_;
         state["peers"]        = peers_arr;
         state["connectPin"]   = my_pin;
         state["trustedDevices"] = trusted_arr;
@@ -3031,10 +3092,10 @@ void AppBackend::monitor_loop() {
             }
         }
 
-        // 4. Scrobble automático a Last.fm al cruzar 50% o 4 minutos
+        // 4. Scrobble automático a Last.fm al cruzar 50% o 4 minutos (no aplica a radio en vivo)
         if (tick % 10 == 0 && st.state == hifi::win::PlaybackState::PLAYING) {
             std::string cid;
-            { std::lock_guard<std::mutex> lk(state_mutex_); if (has_current_track_) cid = current_track_.id; }
+            { std::lock_guard<std::mutex> lk(state_mutex_); if (has_current_track_ && !is_live_radio_) cid = current_track_.id; }
             if (!cid.empty()) {
                 lastfm_.on_playback_progress(cid, st.position_seconds, st.duration_seconds,
                     [](const std::string& url, const std::string& form, std::string& resp_str) {
@@ -3055,7 +3116,7 @@ void AppBackend::monitor_loop() {
             TrackRecord cur;
             {
                 std::lock_guard<std::mutex> lk(state_mutex_);
-                if (has_current_track_ && last_handled_ended_id_ != current_track_.id) {
+                if (has_current_track_ && !is_live_radio_ && last_handled_ended_id_ != current_track_.id) {
                     last_handled_ended_id_ = current_track_.id;
                     if (saved_positions_.erase(current_track_.id) > 0) cleared_pos = true;
                     if (sleep_timer_end_of_track_) {
@@ -3186,8 +3247,47 @@ void AppBackend::udp_listener_loop() {
             p.trackTitle  = o.value("trackTitle", "");
             p.trackArtist = o.value("trackArtist", "");
             p.lastSeenMs  = now_ms();
-            std::lock_guard<std::mutex> ck(connect_mutex_);
-            peers_[id] = std::move(p);
+            bool should_save_peer = false;
+            {
+                std::lock_guard<std::mutex> ck(connect_mutex_);
+                auto sit = saved_peers_.find(id);
+                if (sit != saved_peers_.end()) {
+                    if (sit->second.ip != p.ip || sit->second.port != p.port ||
+                        (!p.dacName.empty() && sit->second.dacName != p.dacName)) {
+                        sit->second.ip = p.ip;
+                        sit->second.port = p.port;
+                        sit->second.deviceName = p.deviceName;
+                        if (!p.dacName.empty()) sit->second.dacName = p.dacName;
+                        should_save_peer = true;
+                    }
+                } else {
+                    // Migración automática si el dispositivo ya estaba guardado con un deviceId antiguo
+                    for (auto it = saved_peers_.begin(); it != saved_peers_.end(); ++it) {
+                        if (it->second.deviceName == p.deviceName && it->second.platform == p.platform) {
+                            const std::string old_id = it->first;
+                            if (saved_peer_tokens_.count(old_id) && !saved_peer_tokens_.count(id)) {
+                                saved_peer_tokens_[id] = saved_peer_tokens_[old_id];
+                            }
+                            if (trusted_incoming_.count(old_id) && !trusted_incoming_.count(id)) {
+                                TrustedDeviceEntry td = trusted_incoming_[old_id];
+                                td.deviceId = id;
+                                trusted_incoming_[id] = td;
+                            }
+                            SavedPeerEntry nsp = it->second;
+                            nsp.deviceId = id;
+                            nsp.ip = p.ip;
+                            nsp.port = p.port;
+                            if (!p.dacName.empty()) nsp.dacName = p.dacName;
+                            saved_peers_[id] = nsp;
+                            saved_peers_.erase(it);
+                            should_save_peer = true;
+                            break;
+                        }
+                    }
+                }
+                peers_[id] = std::move(p);
+            }
+            if (should_save_peer) save_integrations_config();
         } catch (...) {}
     }
     closesocket(s);
@@ -3535,6 +3635,10 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
             std::string pin = p.value("pin", "");
             std::string dev_id = p.value("deviceId", "");
             std::string dev_name = p.value("deviceName", "Dispositivo");
+            std::string return_tok = p.value("returnToken", "");
+            std::string dev_plat = p.value("platform", "ANDROID");
+            int dev_port = p.value("port", kHttpPort);
+            if (dev_port <= 0 || dev_port > 65535) dev_port = kHttpPort;
             bool ok = false;
             std::string issued_token;
             {
@@ -3547,6 +3651,12 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
                     } else {
                         issued_token = random_hex_token();
                         trusted_incoming_[dev_id] = TrustedDeviceEntry{dev_id, dev_name, issued_token};
+                    }
+                    if (!return_tok.empty()) {
+                        saved_peer_tokens_[dev_id] = return_tok;
+                    }
+                    if (!peer_ip.empty() && peer_ip != "127.0.0.1") {
+                        saved_peers_[dev_id] = SavedPeerEntry{dev_id, dev_name, dev_plat, peer_ip, dev_port, ""};
                     }
                     ok = true;
                 }
@@ -3808,6 +3918,13 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
                     send(s, hs.data(), static_cast<int>(hs.size()), kSendFlags);
 
                     if (method == "GET" && content_length > 0) {
+#ifdef _WIN32
+                        DWORD snd_to = 30000;
+                        setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&snd_to), sizeof(snd_to));
+#else
+                        struct timeval stv{30, 0};
+                        setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&stv), sizeof(stv));
+#endif
                         if (has_range && range_start > 0) _fseeki64(fp, range_start, SEEK_SET);
                         char chunk[65536];
                         int64_t remaining = content_length;
@@ -3818,7 +3935,13 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
                             size_t sent = 0;
                             while (sent < n) {
                                 int k = send(s, chunk + sent, static_cast<int>(n - sent), kSendFlags);
-                                if (k <= 0) { sent = n; remaining = 0; break; }
+                                if (k < 0) {
+#ifndef _WIN32
+                                    if (errno == EINTR) continue;
+#endif
+                                    sent = n; remaining = 0; break;
+                                }
+                                if (k == 0) { sent = n; remaining = 0; break; }
                                 sent += static_cast<size_t>(k);
                             }
                             if (remaining == 0) break;
@@ -4319,20 +4442,43 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
         }
         if (!found) { send_json(s, {{"ok", false}, {"error", "Dispositivo no encontrado"}}); }
         else {
-            json req_body = {{"deviceId", local_device_id_}, {"deviceName", local_device_name_}, {"pin", pin}};
+            std::string return_tok;
+            {
+                std::lock_guard<std::mutex> ck(connect_mutex_);
+                auto tit = trusted_incoming_.find(peer.deviceId);
+                if (tit != trusted_incoming_.end() && !tit->second.token.empty()) {
+                    return_tok = tit->second.token;
+                } else {
+                    return_tok = random_hex_token();
+                    trusted_incoming_[peer.deviceId] = TrustedDeviceEntry{peer.deviceId, peer.deviceName, return_tok};
+                }
+            }
+            json req_body = {
+                {"deviceId", local_device_id_},
+                {"deviceName", local_device_name_},
+                {"platform", "WINDOWS"},
+                {"port", kHttpPort},
+                {"returnToken", return_tok},
+                {"pin", pin}
+            };
             std::vector<uint8_t> resp; int stc = 0;
             std::string url = "http://" + peer.ip + ":" + std::to_string(peer.port) + "/api/connect/pair";
             if (winhttp_request("POST", url, req_body.dump(), "application/json; charset=utf-8", resp, stc, 3500) && stc == 200) {
                 try {
                     json rj = json::parse(resp.begin(), resp.end());
                     std::string tok = rj.value("token", "");
+                    std::string real_id = rj.value("deviceId", peer.deviceId);
+                    if (real_id.empty()) real_id = peer.deviceId;
                     if (!tok.empty()) {
                         {
                             std::lock_guard<std::mutex> ck(connect_mutex_);
                             saved_peer_tokens_[peer.deviceId] = tok;
-                            saved_peers_[peer.deviceId] = SavedPeerEntry{
-                                peer.deviceId, peer.deviceName, peer.platform, peer.ip, peer.port, peer.dacName
+                            saved_peer_tokens_[real_id] = tok;
+                            trusted_incoming_[real_id] = TrustedDeviceEntry{real_id, peer.deviceName, return_tok};
+                            saved_peers_[real_id] = SavedPeerEntry{
+                                real_id, peer.deviceName, peer.platform, peer.ip, peer.port, peer.dacName
                             };
+                            peer.deviceId = real_id;
                             active_remote_ = peer;
                             controlling_remote_ = true;
                             last_remote_art_key_.clear();
@@ -4531,6 +4677,85 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
                 send_json(s, {{"ok", false}, {"error", "No se pudo descargar desde " + peer.deviceName}});
             }
         }
+    } else if (method == "GET" && path == "/api/radio/stations") {
+        int limit = 80;
+        if (qparams.count("limit")) {
+            try { limit = std::clamp(std::stoi(qparams["limit"]), 1, 200); } catch (...) { limit = 80; }
+        }
+        send_json(s, fetch_radio_stations(qparams["country"], qparams["tag"], qparams["q"], limit));
+    } else if (method == "GET" && path == "/api/radio/favorites") {
+        send_json(s, build_radio_favorites_json());
+    } else if (method == "POST" && path == "/api/radio/favorite/toggle") {
+        json p = parse_body();
+        std::string url = p.value("url", "");
+        std::string uuid = p.value("uuid", "");
+        bool added = false;
+        if (!url.empty()) {
+            std::lock_guard<std::mutex> rk(radio_mutex_);
+            auto it = std::find_if(radio_favorites_.begin(), radio_favorites_.end(), [&](const RadioStationEntry& e) {
+                return (!uuid.empty() && e.uuid == uuid) || e.url == url;
+            });
+            if (it != radio_favorites_.end()) {
+                radio_favorites_.erase(it);
+                added = false;
+            } else {
+                RadioStationEntry rs;
+                rs.uuid     = uuid.empty() ? ("fav_" + fnv1a_cache_hex(url)) : uuid;
+                rs.name     = p.value("name", "Radio");
+                rs.url      = url;
+                rs.favicon  = p.value("favicon", "");
+                rs.country  = p.value("country", "");
+                rs.tags     = p.value("tags", "");
+                rs.codec    = p.value("codec", "");
+                rs.bitrate  = p.value("bitrate", 0);
+                rs.isCustom = p.value("isCustom", false);
+                radio_favorites_.push_back(std::move(rs));
+                added = true;
+            }
+        }
+        save_integrations_config();
+        send_json(s, {{"ok", true}, {"isFavorite", added}, {"favorites", build_radio_favorites_json()}});
+    } else if (method == "POST" && path == "/api/radio/custom") {
+        json p = parse_body();
+        std::string name = p.value("name", "");
+        std::string url  = p.value("url", "");
+        if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
+            send_json(s, {{"ok", false}, {"error", "La URL debe empezar con http:// o https://"}});
+        } else {
+            if (name.empty()) name = url;
+            {
+                std::lock_guard<std::mutex> rk(radio_mutex_);
+                RadioStationEntry rs;
+                rs.uuid     = "custom_" + fnv1a_cache_hex(url);
+                rs.name     = name;
+                rs.url      = url;
+                rs.country  = p.value("country", "Custom");
+                rs.tags     = p.value("tags", "online");
+                rs.isCustom = true;
+                radio_favorites_.erase(
+                    std::remove_if(radio_favorites_.begin(), radio_favorites_.end(),
+                                   [&](const RadioStationEntry& e) { return e.url == url; }),
+                    radio_favorites_.end());
+                radio_favorites_.push_back(std::move(rs));
+            }
+            save_integrations_config();
+            send_json(s, {{"ok", true}, {"favorites", build_radio_favorites_json()}});
+        }
+    } else if (method == "POST" && path == "/api/radio/play") {
+        json p = parse_body();
+        RadioStationEntry rs;
+        rs.uuid    = p.value("uuid", "");
+        rs.name    = p.value("name", "Radio en vivo");
+        rs.url     = p.value("url", "");
+        rs.favicon = p.value("favicon", "");
+        rs.country = p.value("country", "");
+        rs.tags    = p.value("tags", "");
+        rs.codec   = p.value("codec", "");
+        rs.bitrate = p.value("bitrate", 0);
+        if (rs.uuid.empty()) rs.uuid = fnv1a_cache_hex(rs.url);
+        std::string resolved_url, err;
+        bool ok = play_radio_station(rs, resolved_url, err);
+        send_json(s, {{"ok", ok}, {"error", err}, {"streamUrl", resolved_url}, {"allowBrowserFallback", !ok && !resolved_url.empty()}});
     } else if (method == "GET" && path == "/api/autoeq/search") {
         auto http_get = [](const std::string& url, std::string& body_out) -> bool {
             std::vector<uint8_t> r; int sc = 0;
@@ -4760,6 +4985,247 @@ void AppBackend::handle_client_socket(uintptr_t sock_raw) {
     }
 
     closesocket(s);
+}
+
+// ── Radio por internet (Radio Browser API, solo reproducción directa) ────
+
+json AppBackend::build_radio_favorites_json() const {
+    std::lock_guard<std::mutex> rk(radio_mutex_);
+    json arr = json::array();
+    for (const auto& rs : radio_favorites_) {
+        arr.push_back({
+            {"uuid", rs.uuid},
+            {"name", rs.name},
+            {"url", rs.url},
+            {"favicon", rs.favicon},
+            {"country", rs.country},
+            {"tags", rs.tags},
+            {"codec", rs.codec},
+            {"bitrate", rs.bitrate},
+            {"isCustom", rs.isCustom},
+            {"isFavorite", true}
+        });
+    }
+    return arr;
+}
+
+std::string AppBackend::resolve_playlist_url(const std::string& raw_url) {
+    if (raw_url.empty()) return "";
+    std::string low = raw_url;
+    auto qpos = low.find('?');
+    if (qpos != std::string::npos) low = low.substr(0, qpos);
+    for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+
+    const bool is_m3u = low.ends_with(".m3u") || low.ends_with(".m3u8");
+    const bool is_pls = low.ends_with(".pls");
+    if (!is_m3u && !is_pls) return raw_url;
+
+    std::vector<uint8_t> resp;
+    int sc = 0;
+    if (!winhttp_request("GET", raw_url, "", "", resp, sc, 4500, "") || sc != 200) {
+        return raw_url;
+    }
+    std::string body(resp.begin(), resp.end());
+    std::istringstream iss(body);
+    std::string line;
+    while (std::getline(iss, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ' || line.back() == '\t')) {
+            line.pop_back();
+        }
+        size_t s = 0;
+        while (s < line.size() && (line[s] == ' ' || line[s] == '\t')) ++s;
+        line = line.substr(s);
+        if (line.empty() || line[0] == '#') continue;
+        if (is_pls) {
+            std::string llow = line;
+            for (char& c : llow) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (llow.rfind("file1=", 0) == 0 || llow.rfind("file2=", 0) == 0) {
+                std::string candidate = line.substr(6);
+                if (candidate.rfind("http://", 0) == 0 || candidate.rfind("https://", 0) == 0) return candidate;
+            }
+        } else {
+            if (line.rfind("http://", 0) == 0 || line.rfind("https://", 0) == 0) {
+                // Evitar romper HLS (.m3u8 maestro con segmentos .ts/.m4s relativos o variantes)
+                if (low.ends_with(".m3u8") && (body.find("#EXT-X-TARGETDURATION") != std::string::npos || body.find("#EXT-X-STREAM-INF") != std::string::npos)) return raw_url;
+                return line;
+            }
+        }
+    }
+    return raw_url;
+}
+
+json AppBackend::fetch_radio_stations(const std::string& country, const std::string& tag, const std::string& query, int limit) {
+    if (tag == "favorites") {
+        return build_radio_favorites_json();
+    }
+
+    const int safe_limit = std::clamp(limit, 1, 200);
+    std::string c_key = country;
+    std::string t_key = tag;
+    std::string q_key = query;
+    const std::string cache_key = c_key + "|" + t_key + "|" + q_key + "|" + std::to_string(safe_limit);
+    const int64_t now = now_ms();
+
+    {
+        std::lock_guard<std::mutex> rk(radio_mutex_);
+        auto it = radio_cache_.find(cache_key);
+        if (it != radio_cache_.end() && (now - it->second.first) < 60000) {
+            json cached = it->second.second;
+            for (auto& item : cached) {
+                std::string u = item.value("url", "");
+                std::string id = item.value("uuid", "");
+                bool is_fav = std::any_of(radio_favorites_.begin(), radio_favorites_.end(), [&](const RadioStationEntry& f) {
+                    return (!id.empty() && f.uuid == id) || f.url == u;
+                });
+                item["isFavorite"] = is_fav;
+            }
+            return cached;
+        }
+    }
+
+    std::ostringstream path;
+    path << "/json/stations/search?limit=" << safe_limit
+         << "&hidebroken=true&order=clickcount&reverse=true";
+    if (!c_key.empty() && c_key != "ALL" && c_key != "world" && c_key != "Todo el mundo") {
+        path << "&country=" << url_encode(c_key);
+    }
+    if (!q_key.empty()) {
+        path << "&name=" << url_encode(q_key);
+    }
+    std::string t_low = t_key;
+    for (char& ch : t_low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (t_low == "flac" || t_low == "hires") {
+        path << "&codec=FLAC";
+    } else if (!t_low.empty() && t_low != "all" && t_low != "todo") {
+        path << "&tag=" << url_encode(t_key);
+    }
+
+    static const char* kMirrors[] = {
+        "https://de1.api.radio-browser.info",
+        "https://fi1.api.radio-browser.info",
+        "https://nl1.api.radio-browser.info"
+    };
+
+    std::vector<uint8_t> resp;
+    int sc = 0;
+    bool got = false;
+    for (const char* mirror : kMirrors) {
+        resp.clear();
+        sc = 0;
+        const std::string full_url = std::string(mirror) + path.str();
+        if (winhttp_request("GET", full_url, "", "", resp, sc, 6000, "") && sc == 200) {
+            got = true;
+            break;
+        }
+    }
+
+    json out = json::array();
+    if (!got) return out;
+
+    json arr = json::parse(resp.begin(), resp.end(), nullptr, false);
+    if (!arr.is_array()) return out;
+
+    std::unordered_set<std::string> seen_urls;
+    std::lock_guard<std::mutex> rk(radio_mutex_);
+    for (const auto& o : arr) {
+        if (!o.is_object()) continue;
+        std::string url = o.value("url_resolved", "");
+        if (url.empty()) url = o.value("url", "");
+        if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) continue;
+        if (!seen_urls.insert(url).second) continue;
+
+        std::string uuid = o.value("stationuuid", fnv1a_cache_hex(url));
+        std::string name = o.value("name", "Radio");
+        while (!name.empty() && (name.front() == ' ' || name.front() == '\t' || name.front() == '\n' || name.front() == '\r')) name.erase(name.begin());
+        while (!name.empty() && (name.back() == ' ' || name.back() == '\t' || name.back() == '\n' || name.back() == '\r')) name.pop_back();
+        if (name.empty()) continue;
+
+        std::string favicon = o.value("favicon", "");
+        if (!favicon.empty() && favicon.rfind("http://", 0) != 0 && favicon.rfind("https://", 0) != 0) favicon.clear();
+
+        bool is_fav = std::any_of(radio_favorites_.begin(), radio_favorites_.end(), [&](const RadioStationEntry& f) {
+            return f.uuid == uuid || f.url == url;
+        });
+
+        out.push_back({
+            {"uuid", uuid},
+            {"name", name},
+            {"url", url},
+            {"favicon", favicon},
+            {"country", o.value("country", "")},
+            {"tags", o.value("tags", "")},
+            {"codec", o.value("codec", "")},
+            {"bitrate", o.value("bitrate", 0)},
+            {"isFavorite", is_fav},
+            {"isCustom", false}
+        });
+    }
+
+    if (radio_cache_.size() > 32) radio_cache_.clear();
+    radio_cache_[cache_key] = {now, out};
+    return out;
+}
+
+bool AppBackend::play_radio_station(const RadioStationEntry& station, std::string& out_resolved_url, std::string& out_err) {
+    out_resolved_url.clear();
+    out_err.clear();
+    if (station.url.rfind("http://", 0) != 0 && station.url.rfind("https://", 0) != 0) {
+        out_err = "URL de radio inválida";
+        return false;
+    }
+
+    out_resolved_url = resolve_playlist_url(station.url);
+    std::string fmt_hint = "RADIO LIVE";
+    if (!station.codec.empty()) {
+        fmt_hint = station.codec;
+        if (station.bitrate > 0) fmt_hint += " " + std::to_string(station.bitrate) + "k";
+        fmt_hint += " · LIVE";
+    }
+
+    bool ok = engine_.play_url(out_resolved_url, fmt_hint);
+    if (!ok) {
+        out_err = "El motor nativo no pudo abrir este stream en vivo";
+        return false;
+    }
+
+    TrackRecord tr;
+    tr.id        = "radio_" + (station.uuid.empty() ? fnv1a_cache_hex(out_resolved_url) : station.uuid);
+    tr.title     = station.name.empty() ? "Radio en vivo" : station.name;
+    tr.artist    = station.country;
+    if (!station.codec.empty()) {
+        if (!tr.artist.empty()) tr.artist += " · ";
+        tr.artist += station.codec;
+        if (station.bitrate > 0) tr.artist += " " + std::to_string(station.bitrate) + "k";
+    }
+    if (tr.artist.empty()) tr.artist = "Radio en vivo";
+    tr.album     = "Radio en vivo";
+    tr.extension = station.codec.empty() ? "stream" : station.codec;
+    tr.durationMs = 0;
+
+    {
+        std::lock_guard<std::mutex> lk(state_mutex_);
+        current_track_ = tr;
+        has_current_track_ = true;
+        is_live_radio_ = true;
+        radio_favicon_url_ = station.favicon;
+        lyrics_lines_.clear();
+        lyrics_synced_ = false;
+        lyrics_loading_ = false;
+        lyrics_source_.clear();
+        has_active_cue_ = false;
+        staged_gapless_id_.clear();
+        last_handled_ended_id_.clear();
+    }
+    {
+        std::lock_guard<std::mutex> ck(connect_mutex_);
+        controlling_remote_ = false;
+    }
+
+    if (hooks_.on_smtc_update) {
+        hooks_.on_smtc_update(true, false, tr.title, tr.artist, tr.album, "");
+    }
+    update_discord_presence_now();
+    return true;
 }
 
 } // namespace hifi::native

@@ -124,7 +124,10 @@ bool open_mf_reader(const std::string& utf8_path, void*& out_reader,
     IMFSourceReader* reader = nullptr;
     HRESULT hr = MFCreateSourceReaderFromURL(wpath.c_str(), nullptr, &reader);
     if (FAILED(hr) || !reader) {
-        err = "Media Foundation cannot open file";
+        char ebuf[128];
+        std::snprintf(ebuf, sizeof(ebuf), "Media Foundation cannot open URL/file (hr=0x%08lx)", static_cast<unsigned long>(hr));
+        err = ebuf;
+        LOGE("%s: %s", ebuf, utf8_path.c_str());
         return false;
     }
 
@@ -269,7 +272,17 @@ void close_mf_reader(void*& reader) {
 bool open_mf_reader(const std::string& utf8_path, void*& out_reader,
                     uint32_t& out_rate, uint16_t& out_ch, double& out_dur, std::string& err) {
     auto* r = new FfmpegReader();
-    if (avformat_open_input(&r->fmt, utf8_path.c_str(), nullptr, nullptr) < 0) {
+    AVDictionary* opts = nullptr;
+    if (utf8_path.rfind("http://", 0) == 0 || utf8_path.rfind("https://", 0) == 0) {
+        av_dict_set(&opts, "reconnect", "1", 0);
+        av_dict_set(&opts, "reconnect_streamed", "1", 0);
+        av_dict_set(&opts, "reconnect_delay_max", "5", 0);
+        av_dict_set(&opts, "user_agent", "KAIROPlayer/0.3.3", 0);
+        av_dict_set(&opts, "rw_timeout", "10000000", 0);
+    }
+    int open_rc = avformat_open_input(&r->fmt, utf8_path.c_str(), nullptr, &opts);
+    av_dict_free(&opts);
+    if (open_rc < 0) {
         err = "FFmpeg cannot open file";
         void* vp = r; close_mf_reader(vp);
         return false;
@@ -2912,6 +2925,7 @@ bool DesktopAudioEngine::start_output_unlocked(const OpenMeta& meta, std::string
 
 bool DesktopAudioEngine::play_file(const std::string& utf8_path, int sacd_track_index, bool seamless_if_compatible) {
     std::lock_guard<std::mutex> life_lock(lifecycle_mutex_);
+    is_live_stream_.store(false, std::memory_order_release);
 
     // Comprobar si podemos hacer transición sin reabrir el DAC (mismo formato PCM FLAC/WAV y mismos canales)
     std::string ext = get_lower_ext(utf8_path);
@@ -3000,6 +3014,82 @@ bool DesktopAudioEngine::play_file(const std::string& utf8_path, int sacd_track_
     return true;
 }
 
+bool DesktopAudioEngine::play_url(const std::string& url, const std::string& format_hint) {
+    std::lock_guard<std::mutex> life_lock(lifecycle_mutex_);
+    if (url.empty()) return false;
+
+    state_.store(PlaybackState::IDLE, std::memory_order_release);
+    wasapi_.stop();
+    asio_.stop();
+
+    OpenMeta meta{};
+    std::string err;
+    {
+        std::lock_guard<std::mutex> dec_lock(decoder_mutex_);
+        close_gapless_next_locked();
+        close_dj_deck_b_locked();
+        close_decoder_locked();
+
+        uint32_t mf_rate = 44100;
+        uint16_t mf_ch   = 2;
+        double   mf_dur  = 0.0;
+        if (!open_mf_reader(url, mf_.reader, mf_rate, mf_ch, mf_dur, err)) {
+            std::lock_guard<std::mutex> ml(meta_mutex_);
+            last_error_ = err;
+            state_.store(PlaybackState::FAILED, std::memory_order_release);
+            LOGE("play_url failed (%s): %s", url.c_str(), err.c_str());
+            return false;
+        }
+        mf_.sample_rate   = mf_rate;
+        mf_.channels      = mf_ch;
+        mf_.duration_sec  = 0.0;
+        mf_.played_frames = 0;
+        mf_.eof           = false;
+
+        source_kind_     = SourceKind::MEDIA_FOUNDATION;
+        source_rate_hz_  = mf_rate;
+        source_bits_     = 16;
+        source_channels_ = mf_ch;
+        duration_sec_    = 0.0;
+
+        meta.is_dsd       = false;
+        meta.source_rate  = mf_rate;
+        meta.source_bits  = 16;
+        meta.channels     = mf_ch;
+        meta.duration     = 0.0;
+        meta.format_label = format_hint.empty() ? "RADIO LIVE" : format_hint;
+    }
+
+    is_live_stream_.store(true, std::memory_order_release);
+    played_frames_.store(0, std::memory_order_release);
+    position_sec_.store(0.0, std::memory_order_release);
+    duration_atomic_.store(0.0, std::memory_order_release);
+    active_src_rate_.store(meta.source_rate, std::memory_order_release);
+    active_src_bits_.store(meta.source_bits, std::memory_order_release);
+    active_channels_.store(meta.channels, std::memory_order_release);
+    paused_.store(false, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> ml(meta_mutex_);
+        format_label_ = meta.format_label;
+        last_error_.clear();
+    }
+
+    if (!start_output_unlocked(meta, err)) {
+        {
+            std::lock_guard<std::mutex> ml(meta_mutex_);
+            last_error_ = err;
+        }
+        is_live_stream_.store(false, std::memory_order_release);
+        state_.store(PlaybackState::FAILED, std::memory_order_release);
+        std::lock_guard<std::mutex> dec_lock(decoder_mutex_);
+        close_decoder_locked();
+        return false;
+    }
+
+    state_.store(PlaybackState::PLAYING, std::memory_order_release);
+    return true;
+}
+
 bool DesktopAudioEngine::select_sacd_track(int track_index) {
     std::lock_guard<std::mutex> life_lock(lifecycle_mutex_);
     std::lock_guard<std::mutex> dec_lock(decoder_mutex_);
@@ -3029,6 +3119,7 @@ void DesktopAudioEngine::set_paused(bool paused) {
 }
 
 bool DesktopAudioEngine::seek_seconds(double seconds) {
+    if (is_live_stream_.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::mutex> dec_lock(decoder_mutex_);
     dj_tail_pcm_.clear();
     dj_tail_pos_ = 0;
@@ -3807,6 +3898,7 @@ PlaybackStatus DesktopAudioEngine::get_status() const {
     st.is_dsd           = active_is_dsd_.load(std::memory_order_relaxed);
     st.is_dop           = active_is_dop_.load(std::memory_order_relaxed);
     st.is_native_dsd    = active_is_native_dsd_.load(std::memory_order_relaxed);
+    st.is_live_stream   = is_live_stream_.load(std::memory_order_relaxed);
     st.is_exclusive     = active_is_exclusive_.load(std::memory_order_relaxed);
     st.is_bit_perfect   = active_is_bit_perfect_.load(std::memory_order_relaxed);
     st.source_rate_hz   = active_src_rate_.load(std::memory_order_relaxed);

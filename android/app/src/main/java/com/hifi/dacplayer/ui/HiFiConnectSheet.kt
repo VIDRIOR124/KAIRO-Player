@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.hifi.dacplayer.connect.ConnectPeer
 import com.hifi.dacplayer.ui.theme.HiFiColors
 
 /**
@@ -538,7 +539,29 @@ fun HiFiConnectDialog(
                                             .clickable { controller.forgetSavedPeer(sp.deviceId) }
                                             .padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
-                                    Spacer(Modifier.width(8.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    TextButton(
+                                        onClick = {
+                                            controller.openRemoteLibraryFullScreen(
+                                                ConnectPeer(
+                                                    deviceId = sp.deviceId,
+                                                    deviceName = sp.deviceName,
+                                                    platform = sp.platform,
+                                                    ip = sp.ip,
+                                                    port = sp.port,
+                                                    dacName = sp.dacName,
+                                                    isPlaying = false,
+                                                    trackTitle = "",
+                                                    trackArtist = "",
+                                                    lastSeenMs = System.currentTimeMillis()
+                                                )
+                                            )
+                                            onDismiss()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 6.dp)
+                                    ) {
+                                        Text("Biblioteca", color = HiFiColors.AccentBitPerfect, fontSize = 11.sp)
+                                    }
                                     Text(
                                         if (active) AppI18n.tr("connect_controlling_badge") else AppI18n.tr("connect_connect_badge"),
                                         color = if (active) HiFiColors.AccentBitPerfect else HiFiColors.AccentPcm,
@@ -579,9 +602,38 @@ fun HiFiConnectDialog(
                         }
                     }
 
-                    // 4. Biblioteca remota de la PC para escuchar (stream LAN) o descargar canciones desde el celular
+                    // 4. Acceso dedicado a pantalla completa para navegar la biblioteca remota de la PC
                     val libraryPeer = uiState.activeRemotePeer ?: uiState.browsedRemotePeer
-                    if (libraryPeer != null && (uiState.remoteLibrary.isNotEmpty() || remoteQuery.isNotBlank())) {
+                    if (libraryPeer != null) {
+                        item {
+                            Button(
+                                onClick = {
+                                    controller.openRemoteLibraryFullScreen(libraryPeer)
+                                    onDismiss()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = HiFiColors.AccentBitPerfect.copy(alpha = 0.2f),
+                                    contentColor = HiFiColors.AccentBitPerfect
+                                ),
+                                border = BorderStroke(1.dp, HiFiColors.AccentBitPerfect.copy(alpha = 0.5f))
+                            ) {
+                                Icon(Icons.Rounded.LibraryMusic, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Explorar biblioteca de ${libraryPeer.deviceName}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    // 4b. Biblioteca remota en línea (reemplazada por RemoteLibraryScreen)
+                    if (libraryPeer != null && false && (uiState.remoteLibrary.isNotEmpty() || remoteQuery.isNotBlank())) {
                         item {
                             LaunchedEffect(remoteQuery, libraryPeer.deviceId) {
                                 if (remoteQuery.isNotBlank()) controller.searchRemoteLibrary(remoteQuery)

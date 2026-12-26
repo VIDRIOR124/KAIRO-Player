@@ -84,6 +84,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
@@ -166,6 +167,7 @@ private enum class LibraryTab(private val titleKey: String, private val shortKey
     SONGS("tab_library", "tab_songs", Icons.Rounded.MusicNote),
     BROWSE("tab_browse", "tab_browse", Icons.Rounded.LibraryMusic),
     FOLDERS("tab_folders", "tab_folders", Icons.Outlined.Folder),
+    RADIO("tab_radio", "tab_radio", Icons.Rounded.Radio),
     REPOS("tab_repos_title", "tab_repos", Icons.Outlined.CloudDownload),
     EQ("tab_eq_title", "tab_eq", Icons.Rounded.Tune),
     QUEUE("tab_queue", "tab_queue", Icons.AutoMirrored.Rounded.QueueMusic),
@@ -409,12 +411,24 @@ fun HiFiPlayerScreen(
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
+                    if (uiState.isBrowsingRemoteLibraryFullScreen) {
+                        RemoteLibraryScreen(
+                            uiState = uiState,
+                            controller = controller
+                        )
+                    } else {
                     Crossfade(
                         targetState = activeTab,
                         animationSpec = tween(220),
                         label = "tabCrossfade"
                     ) { tab ->
                         when (tab) {
+                            LibraryTab.RADIO -> {
+                                RadioScreen(
+                                    uiState = uiState,
+                                    controller = controller
+                                )
+                            }
                             LibraryTab.SONGS -> {
                                 val playlistId = (selectedCollection as? CollectionView.Playlist)?.playlistId
                                 SongsTabContent(
@@ -480,6 +494,7 @@ fun HiFiPlayerScreen(
                                 )
                             }
                         }
+                    }
                     }
                 }
             }
@@ -2457,6 +2472,9 @@ private fun DacHardwareTabContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Actualizaciones primero en DAC & EQ (GitHub Releases, SHA-256)
+        AppUpdateCard(uiState = uiState, controller = controller)
+
         // Estado de salida actual
         Card(
             colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
@@ -2555,9 +2573,6 @@ private fun DacHardwareTabContent(
 
         // Android 14+ Hybrid USB Bit-Perfect Card (Opt-in alongside usbdevfs)
         HybridUsbApi34Card(uiState = uiState, controller = controller)
-
-        // One-Click GitHub Releases Auto-Update Card (SHA-256 verified)
-        AppUpdateCard(uiState = uiState, controller = controller)
 
         // Last.fm Scrobbling Card
         LastFmScrobblerCard(uiState = uiState, controller = controller)
@@ -3309,7 +3324,7 @@ private fun BottomAppleTabBar(
                     Text(
                         text = tab.shortLabel,
                         color = tint,
-                        fontSize = 9.5.sp,
+                        fontSize = 8.5.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                         maxLines = 1

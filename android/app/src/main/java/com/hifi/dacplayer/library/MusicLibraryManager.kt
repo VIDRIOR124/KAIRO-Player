@@ -359,6 +359,37 @@ class MusicLibraryManager(private val context: Context) {
         }
     }
 
+    suspend fun upsertTrack(track: LibraryTrack) = withContext(Dispatchers.IO) {
+        try {
+            val db = dbHelper.writableDatabase
+            val sql = "INSERT OR REPLACE INTO tracks (" +
+                "id, uri, folder_name, display_name, title, artist, album, genre, composer, " +
+                "extension, sample_rate, duration_ms, badge, cover_file_uri, sacd_track_index, track_number" +
+                ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            val stmt = db.compileStatement(sql)
+            stmt.bindString(1, track.id)
+            stmt.bindString(2, track.uri.toString())
+            stmt.bindString(3, track.folderName)
+            stmt.bindString(4, track.displayName)
+            stmt.bindString(5, track.title)
+            stmt.bindString(6, track.artist)
+            stmt.bindString(7, track.album)
+            stmt.bindString(8, track.genre)
+            stmt.bindString(9, track.composer)
+            stmt.bindString(10, track.extension)
+            stmt.bindLong(11, track.sampleRate.toLong())
+            stmt.bindLong(12, track.durationMs)
+            stmt.bindString(13, track.badge.name)
+            if (track.coverFileUri != null) stmt.bindString(14, track.coverFileUri.toString()) else stmt.bindNull(14)
+            stmt.bindLong(15, track.sacdTrackIndex.toLong())
+            stmt.bindLong(16, track.trackNumber.toLong())
+            stmt.executeInsert()
+            stmt.close()
+        } catch (e: Exception) {
+            DiagnosticLog.w(TAG, "upsertTrack failed: ${e.message}")
+        }
+    }
+
     fun getSavedFolders(): List<SavedFolder> {
         val raw = prefs.getStringSet(KEY_FOLDERS, emptySet()) ?: emptySet()
         return raw.mapNotNull { str ->
@@ -440,6 +471,49 @@ class MusicLibraryManager(private val context: Context) {
                 )
             } catch (e: Exception) {
                 DiagnosticLog.e(TAG, "Failed to scan folder ${folder.displayName}", e)
+            }
+        }
+
+        // Incluir también archivos descargados en el directorio interno KAIRO_Downloads (Android 8-16)
+        runCatching {
+            val dlDir = File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC), "KAIRO_Downloads")
+            if (dlDir.isDirectory) {
+                dlDir.listFiles()?.forEach { f ->
+                    if (!f.isFile || f.length() <= 256L) return@forEach
+                    val ext = f.extension.lowercase()
+                    if (ext !in AUDIO_EXTENSIONS) return@forEach
+                    val uri = Uri.fromFile(f)
+                    val cached = existingByUri[uri.toString()]
+                    if (!cached.isNullOrEmpty()) {
+                        cached.forEach { t -> if (seenIds.add(t.id)) result.add(t) }
+                    } else {
+                        val tid = "dl_${uri.toString().hashCode().toUInt().toString(16)}"
+                        if (seenIds.add(tid)) {
+                            val base = f.nameWithoutExtension
+                            val parts = base.split(" - ", limit = 2)
+                            val artist = if (parts.size == 2) parts[0].trim() else "Unknown Artist"
+                            val title = if (parts.size == 2) parts[1].trim() else base
+                            val badge = when (ext) {
+                                "dsf", "dff", "iso" -> AudioQualityBadge.DSD
+                                "flac", "wav" -> AudioQualityBadge.SQ
+                                else -> AudioQualityBadge.STD
+                            }
+                            result.add(
+                                LibraryTrack(
+                                    id = tid,
+                                    uri = uri,
+                                    folderName = "KAIRO_Downloads",
+                                    displayName = f.name,
+                                    title = title,
+                                    artist = artist,
+                                    album = "KAIRO Downloads",
+                                    extension = ext,
+                                    badge = badge
+                                )
+                            )
+                        }
+                    }
+                }
             }
         }
 

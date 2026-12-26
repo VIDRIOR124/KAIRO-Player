@@ -15,6 +15,7 @@
     es: {
       nav_search: 'Buscar',
       nav_home: 'Inicio',
+    nav_radio: 'Radio',
       nav_library: 'Biblioteca',
       nav_recent: 'Agregados rec.',
       nav_artists: 'Artistas',
@@ -60,6 +61,7 @@
     en: {
       nav_search: 'Search',
       nav_home: 'Home',
+    nav_radio: 'Radio',
       nav_library: 'Library',
       nav_recent: 'Recently Added',
       nav_artists: 'Artists',
@@ -105,6 +107,7 @@
     pt: {
       nav_search: 'Buscar',
       nav_home: 'Início',
+    nav_radio: 'Rádio',
       nav_library: 'Biblioteca',
       nav_recent: 'Adicionados rec.',
       nav_artists: 'Artistas',
@@ -150,6 +153,7 @@
     fr: {
       nav_search: 'Rechercher',
       nav_home: 'Accueil',
+    nav_radio: 'Radio',
       nav_library: 'Bibliothèque',
       nav_recent: 'Ajouts récents',
       nav_artists: 'Artistes',

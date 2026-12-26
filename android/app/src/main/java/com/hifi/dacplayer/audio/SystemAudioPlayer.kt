@@ -1015,7 +1015,12 @@ class SystemAudioPlayer(private val context: Context) {
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
-            mp.setDataSource(context, uri)
+            val scheme = uri.scheme?.lowercase().orEmpty()
+            if (scheme == "http" || scheme == "https") {
+                mp.setDataSource(context, uri, mapOf("User-Agent" to "KAIROPlayer/0.3.3"))
+            } else {
+                mp.setDataSource(context, uri)
+            }
             mp.setOnCompletionListener { completed ->
                 synchronized(playerLock) {
                     if (mediaPlayer === completed) {
@@ -1038,7 +1043,8 @@ class SystemAudioPlayer(private val context: Context) {
             mp.start()
 
             mediaPlayer = mp
-            durationSeconds = mp.duration.coerceAtLeast(0) / 1000.0
+            val rawDur = runCatching { mp.duration }.getOrDefault(0)
+            durationSeconds = if (rawDur > 0) rawDur / 1000.0 else 0.0
             isPausedState = false
             isEndedState = false
 
@@ -1227,9 +1233,11 @@ class SystemAudioPlayer(private val context: Context) {
             return
         }
         val mp = mediaPlayer ?: return
-        if (isEndedState) return
+        if (isEndedState || durationSeconds <= 0.0) return
         try {
-            val ms = (seconds * 1000.0).toInt().coerceIn(0, mp.duration.coerceAtLeast(0))
+            val dur = runCatching { mp.duration }.getOrDefault(0)
+            if (dur <= 0) return
+            val ms = (seconds * 1000.0).toInt().coerceIn(0, dur)
             mp.seekTo(ms)
         } catch (e: Exception) {
             DiagnosticLog.e(TAG, "seekTo($seconds) error", e)

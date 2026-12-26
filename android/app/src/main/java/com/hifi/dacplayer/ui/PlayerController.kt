@@ -49,6 +49,8 @@ import com.hifi.dacplayer.nativeaudio.DsdPlaybackStatus
 import com.hifi.dacplayer.nativeaudio.NativeUsbBridge
 import com.hifi.dacplayer.nativeaudio.SacdAlbumInfo
 import com.hifi.dacplayer.nativeaudio.Uac2Capabilities
+import com.hifi.dacplayer.radio.RadioRepository
+import com.hifi.dacplayer.radio.RadioStation
 import com.hifi.dacplayer.repo.DownloadStatus
 import com.hifi.dacplayer.repo.MusicRepoManager
 import com.hifi.dacplayer.repo.MusicRepository
@@ -152,6 +154,8 @@ data class PlayerUiState(
     val connectPeers: List<ConnectPeer> = emptyList(),
     val activeRemotePeer: ConnectPeer? = null,
     val browsedRemotePeer: ConnectPeer? = null,
+    val isBrowsingRemoteLibraryFullScreen: Boolean = false,
+    val remoteLibraryLoading: Boolean = false,
     val remoteSnapshot: RemoteDeviceSnapshot? = null,
     val remoteLibrary: List<RemoteLibraryItem> = emptyList(),
     val remoteArtwork: Bitmap? = null,
@@ -172,7 +176,16 @@ data class PlayerUiState(
     val hybridUsbApi34Enabled: Boolean = false,
     val hybridUsbApi34Supported: Boolean = false,
     val hybridUsbApi34Detail: String = "",
-    val updateState: AppUpdateState = AppUpdateState()
+    val updateState: AppUpdateState = AppUpdateState(),
+    // Radio por internet (Radio Browser API, solo reproducción directa)
+    val radioStations: List<RadioStation> = emptyList(),
+    val radioFavorites: List<RadioStation> = emptyList(),
+    val radioCountry: String = "Mexico",
+    val radioTag: String = "all",
+    val radioQuery: String = "",
+    val radioLoading: Boolean = false,
+    val activeRadioStation: RadioStation? = null,
+    val isLiveRadio: Boolean = false
 ) {
     val isControllingRemote: Boolean
         get() = activeRemotePeer != null
@@ -298,7 +311,10 @@ class PlayerController(
     private val autoEqRepo = AutoEqRepository(context)
     private val lastFmScrobbler = LastFmScrobbler(context)
     private val updateManager = AppUpdateManager(context)
+    private val radioRepo = RadioRepository(context)
     private val repoManager = MusicRepoManager(context)
+    private var radioSearchJob: Job? = null
+    @Volatile private var bulkSyncCancelRequested = false
     private var telemetryJob: Job? = null
     private var playJob: Job? = null
     private var lyricsJob: Job? = null
@@ -559,7 +575,7 @@ class PlayerController(
                 map[item.id] = TrackDownloadState(item.id, DownloadStatus.DOWNLOADING, 0f)
                 st.copy(lanDownloads = map)
             }
-            val savedTrack = saveRemotePeerItemToDevice(peer, item) { prog ->
+            val (savedTrack, errMsg) = saveRemotePeerItemToDevice(peer, item) { prog ->
                 _uiState.update { st ->
                     val map = st.lanDownloads.toMutableMap()
                     map[item.id] = TrackDownloadState(item.id, DownloadStatus.DOWNLOADING, prog)
@@ -567,6 +583,7 @@ class PlayerController(
                 }
             }
             if (savedTrack != null) {
+                libraryManager.upsertTrack(savedTrack)
                 _uiState.update { st ->
                     val map = st.lanDownloads.toMutableMap()
                     map[item.id] = TrackDownloadState(item.id, DownloadStatus.COMPLETED, 1f)
@@ -581,10 +598,10 @@ class PlayerController(
             } else {
                 _uiState.update { st ->
                     val map = st.lanDownloads.toMutableMap()
-                    map[item.id] = TrackDownloadState(item.id, DownloadStatus.FAILED, 0f, "Error de red")
+                    map[item.id] = TrackDownloadState(item.id, DownloadStatus.FAILED, 0f, errMsg.ifBlank { "Error de red" })
                     st.copy(lanDownloads = map)
                 }
-                showToast("No se pudo descargar ${item.title}")
+                showToast(if (errMsg.isNotBlank()) "Error: $errMsg" else "No se pudo descargar ${item.title}")
             }
         }
     }
@@ -615,15 +632,25 @@ class PlayerController(
         peer: ConnectPeer,
         item: RemoteLibraryItem,
         onProgress: ((Float) -> Unit)? = null
-    ): LibraryTrack? = withContext(Dispatchers.IO) {
+    ): Pair<LibraryTrack?, String> = withContext(Dispatchers.IO) {
         val tmpDir = java.io.File(context.cacheDir, "lan_dl_tmp").apply { mkdirs() }
         val tmpFile = java.io.File(tmpDir, "dl_${item.id.hashCode().toUInt().toString(16)}_${System.currentTimeMillis()}.bin")
         try {
-            val res = connectService.downloadRemoteStreamToFile(peer.ip, peer.port, item.id, tmpFile, onProgress)
-            if (!res.ok || !tmpFile.exists() || tmpFile.length() <= 256L) return@withContext null
+            val res = connectService.downloadRemoteStreamToFile(
+                ip = peer.ip,
+                port = peer.port,
+                trackId = item.id,
+                destFile = tmpFile,
+                deviceId = peer.deviceId,
+                onProgress = onProgress
+            )
+            if (!res.ok || !tmpFile.exists() || tmpFile.length() <= 256L) {
+                return@withContext null to res.error.ifBlank { "No se recibió el archivo" }
+            }
 
             val ext = res.extension.ifBlank { item.extension }.lowercase().ifBlank { "flac" }
             val mime = mimeForAudioExt(ext)
+            val isDsdOrIso = ext == "dsf" || ext == "dff" || ext == "iso"
             val baseRaw = item.fileName.ifBlank {
                 "${item.artist.ifBlank { "Unknown" }} - ${item.title.ifBlank { "Track" }}"
             }.replace(Regex("""[\\/:*?"<>|]"""), "_").trim()
@@ -642,49 +669,81 @@ class PlayerController(
                     val parentUri = DocumentsContract.buildDocumentUriUsingTree(safFolder.treeUri, rootDocId)
                     val created = DocumentsContract.createDocument(context.contentResolver, parentUri, mime, cleanName)
                     if (created != null) {
+                        var copied = 0L
                         context.contentResolver.openOutputStream(created, "w")?.use { out ->
-                            tmpFile.inputStream().use { inp -> inp.copyTo(out, 65536) }
+                            tmpFile.inputStream().use { inp -> copied = inp.copyTo(out, 65536) }
                         }
-                        outUri = created
-                        folderLabel = safFolder.displayName
+                        if (copied > 256L) {
+                            outUri = created
+                            folderLabel = safFolder.displayName
+                        } else {
+                            runCatching { DocumentsContract.deleteDocument(context.contentResolver, created) }
+                        }
                     }
                 }
             }
 
-            if (outUri == null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val cv = ContentValues().apply {
-                        put(MediaStore.Audio.Media.DISPLAY_NAME, cleanName)
-                        put(MediaStore.Audio.Media.MIME_TYPE, mime)
-                        put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/KAIRO_Downloads")
-                        put(MediaStore.Audio.Media.IS_PENDING, 1)
-                    }
-                    val col = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                    val inserted = context.contentResolver.insert(col, cv)
-                    if (inserted != null) {
-                        val copyOk = runCatching {
-                            context.contentResolver.openOutputStream(inserted, "w")?.use { out ->
-                                tmpFile.inputStream().use { inp -> inp.copyTo(out, 65536) }
-                            }
-                            true
-                        }.getOrDefault(false)
-                        if (copyOk) {
-                            val doneCv = ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }
-                            context.contentResolver.update(inserted, doneCv, null, null)
-                            outUri = inserted
+            if (outUri == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val baseNoExt = cleanName.substringBeforeLast('.')
+                val candidates = listOf(cleanName, "${baseNoExt}_${System.currentTimeMillis() % 10000}.$ext")
+                for (candName in candidates) {
+                    if (outUri != null) break
+                    runCatching {
+                        val (col, relPath, effMime) = if (isDsdOrIso) {
+                            Triple(
+                                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                                "${Environment.DIRECTORY_DOWNLOADS}/KAIRO_Downloads",
+                                "application/octet-stream"
+                            )
                         } else {
-                            runCatching { context.contentResolver.delete(inserted, null, null) }
+                            Triple(
+                                MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                                "${Environment.DIRECTORY_MUSIC}/KAIRO_Downloads",
+                                mime
+                            )
+                        }
+                        val cv = ContentValues().apply {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, candName)
+                            put(MediaStore.MediaColumns.MIME_TYPE, effMime)
+                            put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                            put(MediaStore.MediaColumns.IS_PENDING, 1)
+                        }
+                        val inserted = context.contentResolver.insert(col, cv)
+                        if (inserted != null) {
+                            var copied = 0L
+                            val copyOk = runCatching {
+                                context.contentResolver.openOutputStream(inserted, "w")?.use { out ->
+                                    tmpFile.inputStream().use { inp -> copied = inp.copyTo(out, 65536) }
+                                }
+                                copied > 256L
+                            }.getOrDefault(false)
+                            if (copyOk) {
+                                val doneCv = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                                context.contentResolver.update(inserted, doneCv, null, null)
+                                outUri = inserted
+                                folderLabel = "KAIRO_Downloads"
+                            } else {
+                                runCatching { context.contentResolver.delete(inserted, null, null) }
+                            }
                         }
                     }
-                } else {
+                }
+            }
+
+            // Fallback garantizado en todas las versiones de Android (8-16): carpeta interna KAIRO_Downloads
+            if (outUri == null) {
+                runCatching {
                     val dir = java.io.File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "KAIRO_Downloads").apply { mkdirs() }
                     val dst = java.io.File(dir, cleanName)
                     tmpFile.inputStream().use { inp -> dst.outputStream().use { out -> inp.copyTo(out, 65536) } }
-                    if (dst.length() > 256L) outUri = Uri.fromFile(dst)
+                    if (dst.length() > 256L) {
+                        outUri = Uri.fromFile(dst)
+                        folderLabel = "KAIRO_Downloads"
+                    }
                 }
             }
 
-            val finalUri = outUri ?: return@withContext null
+            val finalUri = outUri ?: return@withContext null to "No se pudo guardar en almacenamiento"
             LibraryTrack(
                 id = "dl_${finalUri.toString().hashCode().toUInt().toString(16)}",
                 uri = finalUri,
@@ -697,13 +756,17 @@ class PlayerController(
                 sampleRate = item.sampleRateHz,
                 durationMs = item.durationMs,
                 badge = badgeFromRemoteItem(item, ext)
-            )
+            ) to ""
         } catch (e: Exception) {
             Log.w(TAG, "LAN download failed for ${item.title}: ${e.message}")
-            null
+            null to (e.message ?: "Error al descargar")
         } finally {
             runCatching { tmpFile.delete() }
         }
+    }
+
+    fun cancelBulkSync() {
+        bulkSyncCancelRequested = true
     }
 
     fun syncBulkFromRemotePeer(items: List<RemoteLibraryItem>) {
@@ -711,6 +774,7 @@ class PlayerController(
         if (items.isEmpty()) return
         if (_uiState.value.bulkSyncStatus != null) return
 
+        bulkSyncCancelRequested = false
         scope.launch {
             val localKeys = _uiState.value.libraryTracks.map {
                 "${it.title.lowercase().trim()}|${it.artist.lowercase().trim()}"
@@ -724,19 +788,22 @@ class PlayerController(
             }
             var synced = 0
             var failed = 0
+            var lastErr = ""
             val newTracks = mutableListOf<LibraryTrack>()
-            missing.forEachIndexed { idx, item ->
+            for ((idx, item) in missing.withIndex()) {
+                if (bulkSyncCancelRequested) break
                 _uiState.update {
                     it.copy(
                         bulkSyncStatus = "Descargando ${idx + 1}/${missing.size}: ${item.title}",
                         bulkSyncProgress = idx.toFloat() / missing.size.toFloat()
                     )
                 }
-                val saved = saveRemotePeerItemToDevice(peer, item) { p ->
+                val (saved, err) = saveRemotePeerItemToDevice(peer, item) { p ->
                     val overall = (idx.toFloat() + p) / missing.size.toFloat()
                     _uiState.update { it.copy(bulkSyncProgress = overall.coerceIn(0f, 1f)) }
                 }
                 if (saved != null) {
+                    libraryManager.upsertTrack(saved)
                     synced++
                     newTracks.add(saved)
                     _uiState.update { st ->
@@ -746,8 +813,10 @@ class PlayerController(
                     }
                 } else {
                     failed++
+                    if (err.isNotBlank()) lastErr = err
                 }
             }
+            val cancelled = bulkSyncCancelRequested
             _uiState.update { st ->
                 st.copy(
                     bulkSyncStatus = null,
@@ -756,10 +825,12 @@ class PlayerController(
                 )
             }
             if (synced > 0) {
-                if (_uiState.value.savedFolders.isNotEmpty()) rescanLibrary()
-                showToast("Descarga LAN completa: $synced pistas guardadas" + if (failed > 0) " ($failed con error)" else "")
-            } else {
-                showToast("No se pudieron descargar las pistas (verifica Wi-Fi)")
+                showToast(
+                    (if (cancelled) "Cancelado: " else "Descarga LAN: ") +
+                        "$synced guardadas" + if (failed > 0) " ($failed con error)" else ""
+                )
+            } else if (!cancelled) {
+                showToast(if (lastErr.isNotBlank()) "Error descarga: $lastErr" else "No se pudieron descargar las pistas")
             }
         }
     }
@@ -1770,6 +1841,8 @@ class PlayerController(
                     isFetchingLyrics = false,
                     lyricsStatusMessage = null,
                     lyricsCandidates = emptyList(),
+                    isLiveRadio = false,
+                    activeRadioStation = null,
                     lastError = null
                 )
             }
@@ -2329,7 +2402,7 @@ class PlayerController(
             return
         }
         scope.launch {
-            val probe = connectService.fetchRemoteState(peer.ip, peer.port)
+            val probe = connectService.fetchRemoteState(peer.ip, peer.port, peer.deviceId)
             if (probe != null && probe.requiresPairing) {
                 _uiState.update { it.copy(pendingPairPeer = peer) }
                 showToast("Ingresa el PIN de ${peer.deviceName} para emparejar")
@@ -2349,7 +2422,7 @@ class PlayerController(
             }
             showToast("Connected to ${peer.deviceName}")
             pollActiveRemotePeer()
-            val lib = connectService.fetchRemoteLibrary(peer.ip, peer.port)
+            val lib = connectService.fetchRemoteLibrary(peer.ip, peer.port, "", 1000, peer.deviceId)
             _uiState.update { it.copy(remoteLibrary = lib) }
         }
     }
@@ -2505,13 +2578,153 @@ class PlayerController(
         }
     }
 
+    fun openRemoteLibraryFullScreen(peer: ConnectPeer) {
+        scope.launch {
+            val probe = connectService.fetchRemoteState(peer.ip, peer.port, peer.deviceId)
+            if (probe != null && probe.requiresPairing) {
+                _uiState.update { it.copy(pendingPairPeer = peer) }
+                showToast("Empareja ${peer.deviceName} primero con el PIN")
+                return@launch
+            }
+            _uiState.update {
+                it.copy(
+                    browsedRemotePeer = peer,
+                    isBrowsingRemoteLibraryFullScreen = true,
+                    remoteLibraryLoading = true
+                )
+            }
+            val lib = connectService.fetchRemoteLibrary(peer.ip, peer.port, "", 1000, peer.deviceId)
+            _uiState.update { it.copy(remoteLibrary = lib, remoteLibraryLoading = false) }
+        }
+    }
+
+    fun closeRemoteLibraryFullScreen() {
+        _uiState.update { it.copy(isBrowsingRemoteLibraryFullScreen = false) }
+    }
+
     fun searchRemoteLibrary(query: String) {
-        val peer = _uiState.value.activeRemotePeer ?: _uiState.value.browsedRemotePeer ?: return
+        val peer = _uiState.value.browsedRemotePeer ?: _uiState.value.activeRemotePeer ?: return
         remoteSearchJob?.cancel()
         remoteSearchJob = scope.launch {
             delay(220L)
-            val lib = connectService.fetchRemoteLibrary(peer.ip, peer.port, query.trim(), 500)
-            _uiState.update { it.copy(remoteLibrary = lib) }
+            _uiState.update { it.copy(remoteLibraryLoading = true) }
+            val lib = connectService.fetchRemoteLibrary(peer.ip, peer.port, query.trim(), 1000, peer.deviceId)
+            _uiState.update { it.copy(remoteLibrary = lib, remoteLibraryLoading = false) }
+        }
+    }
+
+    // ── Radio por internet (Radio Browser API, solo reproducción directa) ──
+
+    fun loadRadioStations(
+        country: String = _uiState.value.radioCountry,
+        tag: String = _uiState.value.radioTag,
+        query: String = _uiState.value.radioQuery
+    ) {
+        radioSearchJob?.cancel()
+        val favs = radioRepo.getFavorites()
+        _uiState.update {
+            it.copy(
+                radioCountry = country,
+                radioTag = tag,
+                radioQuery = query,
+                radioFavorites = favs,
+                radioLoading = true
+            )
+        }
+        radioSearchJob = scope.launch {
+            if (query.isNotBlank()) delay(220L)
+            val list = radioRepo.searchStations(country, tag, query, 90)
+            _uiState.update { it.copy(radioStations = list, radioLoading = false) }
+        }
+    }
+
+    fun toggleRadioFavorite(station: RadioStation) {
+        val (added, favs) = radioRepo.toggleFavorite(station)
+        _uiState.update { st ->
+            st.copy(
+                radioFavorites = favs,
+                radioStations = if (st.radioTag == "favorites") favs else st.radioStations
+            )
+        }
+        showToast(if (added) "Añadida a Tus estaciones" else "Quitada de Tus estaciones")
+    }
+
+    fun addCustomRadioStation(name: String, url: String) {
+        val cleanUrl = url.trim()
+        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+            showToast("La URL debe empezar con http:// o https://")
+            return
+        }
+        val favs = radioRepo.addCustomStation(name, cleanUrl)
+        _uiState.update { st ->
+            st.copy(
+                radioFavorites = favs,
+                radioStations = if (st.radioTag == "favorites") favs else st.radioStations
+            )
+        }
+        showToast("Estación añadida")
+    }
+
+    suspend fun loadRadioFavicon(url: String): Bitmap? = radioRepo.loadFavicon(url)
+
+    fun getCachedRadioFavicon(url: String): Bitmap? = radioRepo.getCachedFavicon(url)
+
+    fun playRadioStation(station: RadioStation) {
+        playJob?.cancel()
+        lyricsJob?.cancel()
+        playJob = scope.launch {
+            showToast("Conectando radio: ${station.name}...")
+            val resolved = radioRepo.resolveStreamUrl(station.url)
+            val radioTrack = LibraryTrack(
+                id = "radio_${station.uuid}",
+                uri = Uri.parse(resolved),
+                folderName = "Radio en vivo",
+                displayName = "${station.name}.stream",
+                title = station.name,
+                artist = buildString {
+                    if (station.country.isNotBlank()) append(station.country)
+                    if (station.codec.isNotBlank()) {
+                        if (isNotEmpty()) append(" · ")
+                        append(station.codec.uppercase())
+                        if (station.bitrate > 0) append(" ${station.bitrate}k")
+                    }
+                    if (isEmpty()) append("Radio en vivo")
+                },
+                album = "Radio en vivo",
+                extension = station.codec.ifBlank { "stream" },
+                badge = if (station.codec.equals("FLAC", ignoreCase = true)) AudioQualityBadge.SQ else AudioQualityBadge.STD
+            )
+            _uiState.update {
+                it.copy(
+                    currentTrack = radioTrack,
+                    activeRadioStation = station,
+                    isLiveRadio = true,
+                    currentLyrics = null,
+                    isFetchingLyrics = false,
+                    activeRemotePeer = null,
+                    remoteSnapshot = null,
+                    lastError = null
+                )
+            }
+            val status = withContext(Dispatchers.IO) {
+                systemPlayer.play(Uri.parse(resolved), "${station.name}.stream", 0)
+            }
+            if (status != null) {
+                val outInfo = systemPlayer.detectActiveOutput()
+                _playbackPositionSec.value = 0.0
+                _uiState.update {
+                    it.copy(
+                        usingSystemOutput = true,
+                        systemOutput = outInfo,
+                        dsdStatus = status.copy(container = "EN VIVO").stableForUi(),
+                        lastError = null
+                    )
+                }
+                showToast("EN VIVO: ${station.name}")
+            } else {
+                _uiState.update { it.copy(isLiveRadio = false, lastError = "No se pudo abrir ${station.name}") }
+                showToast("No se pudo abrir ${station.name}")
+            }
         }
     }
 
@@ -2594,7 +2807,7 @@ class PlayerController(
         var realExt = cachedFile?.extension?.lowercase().orEmpty()
         if (cachedFile == null) {
             val tmpFile = java.io.File(cacheDir, "lan_${safeKey}.tmp")
-            val res = connectService.downloadRemoteStreamToFile(srcIp, srcPort, remoteTrackId, tmpFile)
+            val res = connectService.downloadRemoteStreamToFile(srcIp, srcPort, remoteTrackId, tmpFile, peerForBrowse?.deviceId)
             if (!res.ok) {
                 runCatching { tmpFile.delete() }
                 showToast("Error recibiendo stream lossless desde $srcIp")
@@ -2612,7 +2825,7 @@ class PlayerController(
 
         val coverFile = java.io.File(cacheDir, "cover_${safeKey}.jpg")
         if (!coverFile.exists()) {
-            val bmp = connectService.fetchRemoteTrackArtwork(srcIp, srcPort, remoteTrackId)
+            val bmp = connectService.fetchRemoteTrackArtwork(srcIp, srcPort, remoteTrackId, peerForBrowse?.deviceId)
             if (bmp != null) {
                 runCatching {
                     coverFile.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 86, out) }
@@ -2656,9 +2869,9 @@ class PlayerController(
         scope.launch {
             showToast("Sincronizando Favoritos y Playlists con ${peer.deviceName}...")
             var merged = 0
-            val incoming = connectService.fetchRemoteCollectionsSync(peer.ip, peer.port)
+            val incoming = connectService.fetchRemoteCollectionsSync(peer.ip, peer.port, peer.deviceId)
             if (incoming != null) merged += mergeIncomingSyncCollections(incoming)
-            connectService.pushCollectionsSync(peer.ip, peer.port, buildLocalSyncCollectionsJson())
+            connectService.pushCollectionsSync(peer.ip, peer.port, buildLocalSyncCollectionsJson(), peer.deviceId)
             showToast("Sincronización completada ($merged elementos fusionados)")
         }
     }
@@ -2777,10 +2990,10 @@ class PlayerController(
 
     suspend fun loadRemoteTrackArtwork(trackId: String): Bitmap? {
         if (trackId.isBlank()) return null
-        val peer = _uiState.value.activeRemotePeer ?: return null
+        val peer = _uiState.value.browsedRemotePeer ?: _uiState.value.activeRemotePeer ?: return null
         val key = "${peer.deviceId}_$trackId"
         remoteTrackArtCache.get(key)?.let { return it }
-        val bmp = connectService.fetchRemoteTrackArtwork(peer.ip, peer.port, trackId)
+        val bmp = connectService.fetchRemoteTrackArtwork(peer.ip, peer.port, trackId, peer.deviceId)
         if (bmp != null) remoteTrackArtCache.put(key, bmp)
         return bmp
     }
@@ -2797,7 +3010,7 @@ class PlayerController(
 
     private suspend fun pollActiveRemotePeer() {
         val peer = _uiState.value.activeRemotePeer ?: return
-        val snap = connectService.fetchRemoteState(peer.ip, peer.port) ?: return
+        val snap = connectService.fetchRemoteState(peer.ip, peer.port, peer.deviceId) ?: return
         _uiState.update {
             it.copy(
                 remoteSnapshot = snap,
@@ -2810,7 +3023,7 @@ class PlayerController(
         val key = "${snap.trackId}|${snap.title}|${snap.artist}"
         if (key != lastRemoteArtworkKey) {
             lastRemoteArtworkKey = key
-            val bmp = connectService.fetchRemoteArtwork(peer.ip, peer.port)
+            val bmp = connectService.fetchRemoteArtwork(peer.ip, peer.port, peer.deviceId)
             _uiState.update { it.copy(remoteArtwork = bmp) }
         }
     }
