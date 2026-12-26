@@ -13,7 +13,7 @@ android {
         minSdk = 26     // Android 8.0 — USB Host APIs stable
         targetSdk = 35
         versionCode = 9
-        versionName = "0.3.4-alpha"
+        versionName = "0.3.4.1-alpha"
         base.archivesName.set("KAIROPlayer")
 
         externalNativeBuild {

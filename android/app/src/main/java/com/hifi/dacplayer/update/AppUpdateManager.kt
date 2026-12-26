@@ -49,6 +49,7 @@ class AppUpdateManager(private val context: Context) {
             val major: Int,
             val minor: Int,
             val patch: Int,
+            val hotfix: Int,
             val preRelease: String
         )
 
@@ -62,6 +63,7 @@ class AppUpdateManager(private val context: Context) {
                 major = parts.getOrNull(0)?.toIntOrNull() ?: 0,
                 minor = parts.getOrNull(1)?.toIntOrNull() ?: 0,
                 patch = parts.getOrNull(2)?.toIntOrNull() ?: 0,
+                hotfix = parts.getOrNull(3)?.toIntOrNull() ?: 0,
                 preRelease = pre
             )
         }
@@ -73,6 +75,7 @@ class AppUpdateManager(private val context: Context) {
             if (l.major != c.major) return l.major > c.major
             if (l.minor != c.minor) return l.minor > c.minor
             if (l.patch != c.patch) return l.patch > c.patch
+            if (l.hotfix != c.hotfix) return l.hotfix > c.hotfix
             // Versión estable > pre-release con el mismo número base
             if (l.preRelease.isEmpty() && c.preRelease.isNotEmpty()) return true
             if (l.preRelease.isNotEmpty() && c.preRelease.isEmpty()) return false
