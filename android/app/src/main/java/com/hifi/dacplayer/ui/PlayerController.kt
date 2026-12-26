@@ -2706,20 +2706,30 @@ class PlayerController(
                     lastError = null
                 )
             }
+            NativeUsbBridge.stopDsd()
+            NativeUsbBridge.stopStream()
             val status = withContext(Dispatchers.IO) {
                 systemPlayer.play(Uri.parse(resolved), "${station.name}.stream", 0)
             }
             if (status != null) {
                 val outInfo = systemPlayer.detectActiveOutput()
+                val liveStatus = status.copy(container = "EN VIVO").stableForUi()
                 _playbackPositionSec.value = 0.0
                 _uiState.update {
                     it.copy(
                         usingSystemOutput = true,
                         systemOutput = outInfo,
-                        dsdStatus = status.copy(container = "EN VIVO").stableForUi(),
+                        dsdStatus = liveStatus,
                         lastError = null
                     )
                 }
+                updateMediaNotificationSession(
+                    track = radioTrack,
+                    sacdAlbum = null,
+                    status = liveStatus,
+                    subtitle = "EN VIVO · ${station.country.ifBlank { "Radio" }}",
+                    loadArt = false
+                )
                 showToast("EN VIVO: ${station.name}")
             } else {
                 _uiState.update { it.copy(isLiveRadio = false, lastError = "No se pudo abrir ${station.name}") }
@@ -3307,13 +3317,13 @@ class PlayerController(
                 } else if (cur.usingSystemOutput) {
                     val sysStatus = systemPlayer.getStatus()
                     _playbackPositionSec.value = sysStatus.positionSeconds
-                    val stableDsd = sysStatus.stableForUi()
+                    val stableDsd = if (cur.isLiveRadio) sysStatus.copy(container = "EN VIVO").stableForUi() else sysStatus.stableForUi()
                     if (sysOut != cur.systemOutput || stableDsd != cur.dsdStatus) {
                         _uiState.update {
                             it.copy(systemOutput = sysOut, dsdStatus = stableDsd)
                         }
                     }
-                    if (sysStatus.state == "ENDED" && !autoAdvancing && !handledQueueEnd) {
+                    if (!cur.isLiveRadio && sysStatus.state == "ENDED" && !autoAdvancing && !handledQueueEnd) {
                         handleTrackEnded()
                     }
                 } else if (sysOut != cur.systemOutput) {

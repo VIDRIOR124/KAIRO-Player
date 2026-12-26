@@ -803,7 +803,7 @@ bool AppBackend::winhttp_request(
     uc.dwUrlPathLength  = 2048;
     if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &uc)) return false;
 
-    HINTERNET hSession = WinHttpOpen(L"KAIROPlayer/0.3.3", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    HINTERNET hSession = WinHttpOpen(L"KAIROPlayer/0.3.4", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSession) return false;
     WinHttpSetTimeouts(hSession, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
@@ -866,7 +866,7 @@ bool AppBackend::winhttp_request(
     };
 
     curl_easy_setopt(curl, CURLOPT_URL, full_url.c_str());
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "KAIROPlayer/0.3.3");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "KAIROPlayer/0.3.4");
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, static_cast<long>(timeout_ms));
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(std::min(timeout_ms, 5000)));

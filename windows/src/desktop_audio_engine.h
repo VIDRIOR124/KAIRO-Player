@@ -13,11 +13,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace hifi::win {
@@ -183,6 +186,7 @@ private:
     };
 
     void close_decoder_locked();
+    void stop_live_reader();
     bool open_decoder_locked(const std::string& utf8_path, int sacd_track_index, OpenMeta& out_meta, std::string& err);
     bool start_output_unlocked(const OpenMeta& meta, std::string& err);
 
@@ -702,6 +706,11 @@ private:
     std::atomic<int>      dj_active_trans_type_{0};
     std::atomic<uint64_t> dj_transitions_{0};
     std::atomic<bool>     is_live_stream_{false};
+    std::thread           live_reader_thread_;
+    std::atomic<bool>     live_reader_stop_{false};
+    std::atomic<bool>     live_reader_eof_{false};
+    std::mutex            live_fifo_mutex_;
+    std::deque<int32_t>   live_pcm_fifo_;
     std::string           dj_phase_label_;
     std::string           dj_staged_path_;
     std::string           dj_last_mixed_path_;

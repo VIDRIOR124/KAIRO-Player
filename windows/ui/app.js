@@ -432,7 +432,7 @@ function bindChromeAndControls() {
 
   $('mini-expand').onclick = () => toggleCompactMode(false);
   $('mini-prev').onclick = () => api('/api/prev', 'POST');
-  $('mini-play').onclick = () => api('/api/toggle', 'POST');
+  $('mini-play').onclick = () => { if (!toggleBrowserRadio()) api('/api/toggle', 'POST'); };
   $('mini-next').onclick = () => api('/api/next', 'POST');
   $('mini-shuffle').onclick = async () => {
     const r = await api('/api/shuffle', 'POST');
@@ -516,7 +516,7 @@ function bindChromeAndControls() {
   });
 
   $('btn-prev').onclick = () => api('/api/prev', 'POST');
-  $('btn-play').onclick = () => api('/api/toggle', 'POST');
+  $('btn-play').onclick = () => { if (!toggleBrowserRadio()) api('/api/toggle', 'POST'); };
   $('btn-next').onclick = () => api('/api/next', 'POST');
   $('btn-pill-connect').onclick = () => {
     state.view = 'connect'; state.drilldown = null;
@@ -566,6 +566,7 @@ function bindChromeAndControls() {
     const pct = Math.round(frac * 100);
     $('vol-fill').style.height = `${pct}%`;
     $('vol-pct-label').textContent = String(pct);
+    if (browserRadioAudio) browserRadioAudio.volume = pct / 100;
     api('/api/volume', 'POST', { percent: pct });
   };
   volTrack.addEventListener('mousedown', (e) => { volDragging = true; setVolFromEvent(e); });
@@ -617,7 +618,7 @@ function bindChromeAndControls() {
     toast(state.waveformEnabled ? 'Waveform activado' : 'Waveform desactivado');
   };
   $('np-prev').onclick = () => api('/api/prev', 'POST');
-  $('np-play').onclick = () => api('/api/toggle', 'POST');
+  $('np-play').onclick = () => { if (!toggleBrowserRadio()) api('/api/toggle', 'POST'); };
   $('np-next').onclick = () => api('/api/next', 'POST');
   $('np-shuffle').onclick = async () => {
     const r = await api('/api/shuffle', 'POST');
@@ -888,7 +889,52 @@ function updateWaveformLifecycle() {
   }
 }
 
+let browserRadioAudio = null;
+
+function stopBrowserRadio() {
+  if (browserRadioAudio) {
+    try {
+      browserRadioAudio.pause();
+      browserRadioAudio.src = '';
+    } catch (_) {}
+    browserRadioAudio = null;
+  }
+  state.browserRadio = null;
+}
+
+function toggleBrowserRadio() {
+  if (!browserRadioAudio || !state.browserRadio) return false;
+  if (browserRadioAudio.paused) {
+    browserRadioAudio.play().catch(() => {});
+    state.browserRadio.playing = true;
+  } else {
+    browserRadioAudio.pause();
+    state.browserRadio.playing = false;
+  }
+  $('icon-play').classList.toggle('hidden', state.browserRadio.playing);
+  $('icon-pause').classList.toggle('hidden', !state.browserRadio.playing);
+  $('mini-icon-play')?.classList.toggle('hidden', state.browserRadio.playing);
+  $('mini-icon-pause')?.classList.toggle('hidden', !state.browserRadio.playing);
+  return true;
+}
+
 function getEffectivePlayback() {
+  if (state.browserRadio && state.browserRadio.station) {
+    const s = state.browserRadio.station;
+    return {
+      isRemote: false,
+      isLiveRadio: true,
+      isPlaying: !!state.browserRadio.playing,
+      isActive: true,
+      title: s.name || 'Radio en vivo',
+      artist: `${s.country || 'Radio'}${s.codec ? ` · ${String(s.codec).toUpperCase()}` : ''}`,
+      durationMs: 0,
+      positionMs: 0,
+      trackId: `radio_${s.uuid || ''}`,
+      radioFaviconUrl: s.favicon || '',
+      formatLabel: 'WEB LIVE'
+    };
+  }
   const st = state.status;
   if (!st) return null;
   if (st.controllingRemote && st.remoteSnapshot) {
@@ -914,6 +960,7 @@ async function applyStatusUpdate(st) {
   {
     const prevTrack = state.status?.trackId;
     state.status = st;
+    if (st.isPlaying && state.browserRadio) stopBrowserRadio();
     window.__kairoStageData = { status: st };
 
     // Auto-recarga instantánea en cuanto una carpeta nueva termina de escanear
@@ -989,7 +1036,7 @@ async function applyStatusUpdate(st) {
     $('pill-artist').style.color = eff.isRemote ? 'var(--green)' : '';
 
     const badge = $('pill-badge');
-    const btxt = st.isLiveRadio ? 'EN VIVO' : (eff.isRemote ? 'CONNECT' : (st.isDop ? 'DoP' : (st.isNativeDsd ? 'DSD' : (st.isBitPerfect ? 'BP' : ''))));
+    const btxt = (st.isLiveRadio || eff.isLiveRadio) ? 'EN VIVO' : (eff.isRemote ? 'CONNECT' : (st.isDop ? 'DoP' : (st.isNativeDsd ? 'DSD' : (st.isBitPerfect ? 'BP' : ''))));
     if (btxt) { badge.textContent = btxt; badge.classList.remove('hidden'); } else badge.classList.add('hidden');
 
     // Sincronizar Mini-Player compacto
@@ -1025,20 +1072,22 @@ async function applyStatusUpdate(st) {
     $('pill-seek-fill').style.background = eff.isRemote ? 'var(--green)' : 'var(--crimson)';
     $('mini-seek-fill').style.background = eff.isRemote ? 'var(--green)' : 'var(--crimson)';
 
-    const aKey = st.isLiveRadio ? `radio_${st.radioFaviconUrl || eff.trackId}` : (eff.isRemote ? `rem_${eff.trackId}_${eff.title}` : `loc_${eff.trackId}`);
+    const isLiveR = !!(st.isLiveRadio || eff.isLiveRadio);
+    const liveFav = st.radioFaviconUrl || eff.radioFaviconUrl || '';
+    const aKey = isLiveR ? `radio_${liveFav || eff.trackId}` : (eff.isRemote ? `rem_${eff.trackId}_${eff.title}` : `loc_${eff.trackId}`);
     if (aKey !== state.lastArtKey) {
       state.lastArtKey = aKey;
       const img = $('pill-art');
       const fb = $('pill-art-fallback');
       const mImg = $('mini-art');
       const mFb = $('mini-art-fallback');
-      if (st.isLiveRadio && st.radioFaviconUrl) {
+      if (isLiveR && liveFav) {
         img.onload = () => {
           img.classList.remove('hidden'); fb.classList.add('hidden');
           mImg.src = img.src; mImg.classList.remove('hidden'); mFb.classList.add('hidden');
         };
         img.onerror = () => { img.classList.add('hidden'); fb.classList.remove('hidden'); mImg.classList.add('hidden'); mFb.classList.remove('hidden'); };
-        img.src = st.radioFaviconUrl;
+        img.src = liveFav;
       } else if (eff.trackId || eff.isRemote) {
         const srcUrl = eff.isRemote ? `/api/connect/remote-art?t=${Date.now()}` : artUrl(eff.trackId, false, true);
         img.onload = () => {
@@ -2263,6 +2312,7 @@ function renderTracksBody(mount, tracks, gridMode) {
 }
 
 async function playTrack(trackId, list) {
+  stopBrowserRadio();
   const qIds = list ? list.slice(0, 400).map((t) => t.id) : [];
   const r = await api('/api/play', 'POST', { trackId, queueIds: qIds });
   if (!r.ok) toast(`Error: ${r.status?.lastError || 'No se pudo reproducir'}`);
@@ -2481,7 +2531,7 @@ function renderDacEq(root) {
     <div class="panel-card" id="update-card" style="margin-bottom:16px;">
       <div class="row-between" style="margin-bottom:8px;">
         <div>
-          <div style="font-size:13.5px;font-weight:600">KAIRO Player <span id="upd-cur-ver" style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);margin-left:6px;">v0.3.3-alpha</span></div>
+          <div style="font-size:13.5px;font-weight:600">KAIRO Player <span id="upd-cur-ver" style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);margin-left:6px;">v0.3.4-alpha</span></div>
           <div id="upd-status-txt" style="font-size:11.5px;color:var(--text-2)">Comprueba si hay una nueva versión oficial verificada por SHA-256</div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -4265,7 +4315,7 @@ function renderRadio(root) {
     fetchRadioList();
   }
   const st = state.status || {};
-  const activeUrl = st.isLiveRadio ? (st.trackId || '') : '';
+  const activeUrl = (st.isLiveRadio || state.browserRadio) ? (st.isLiveRadio ? (st.trackId || '') : `radio_${state.browserRadio?.station?.uuid || ''}`) : '';
   const favSet = new Set((state.radioFavorites || []).map((f) => f.url));
 
   root.innerHTML = `
@@ -4382,12 +4432,26 @@ function renderRadio(root) {
     card.onclick = async () => {
       const s = state.radioStations[Number(card.dataset.ridx)];
       if (!s) return;
+      stopBrowserRadio();
       toast(`Conectando radio: ${s.name}...`);
       const r = await api('/api/radio/play', 'POST', s);
       if (r.ok) {
         toast(`EN VIVO: ${s.name}`);
         pollStatus();
         renderRadio(root);
+      } else if (r.streamUrl) {
+        try {
+          browserRadioAudio = new Audio(r.streamUrl);
+          browserRadioAudio.volume = Math.max(0, Math.min(1, ((state.status?.volume ?? 100) / 100)));
+          await browserRadioAudio.play();
+          state.browserRadio = { station: s, playing: true };
+          toast(`EN VIVO (Web): ${s.name}`);
+          applyStatusUpdate(state.status || {});
+          renderRadio(root);
+        } catch (_) {
+          stopBrowserRadio();
+          toast(r.error || `No se pudo abrir ${s.name}`);
+        }
       } else {
         toast(r.error || `No se pudo abrir ${s.name}`);
       }

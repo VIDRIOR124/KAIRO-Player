@@ -19,7 +19,9 @@ import com.hifi.dacplayer.nativeaudio.NativeUsbBridge
 import com.hifi.dacplayer.util.DiagnosticLog
 import java.io.File
 import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.ceil
@@ -384,11 +386,16 @@ class SystemAudioPlayer(private val context: Context) {
             return playDsdAsPcmLocked(uri, displayName, dsdExt, sacdTrackIndex)
         }
 
-        extractTrackMetadata(uri, displayName)
-
         val scheme = uri.scheme?.lowercase().orEmpty()
         val isRemoteStream = scheme == "http" || scheme == "https"
-        if (!isRemoteStream) {
+        if (isRemoteStream) {
+            // Nunca invocar MediaExtractor sobre streams HTTP/HTTPS infinitos (cuelga Icecast/Shoutcast)
+            currentContainer = "LIVE"
+            currentSampleRate = 44100
+            currentChannels = 2
+            currentBitsPerSample = 16
+        } else {
+            extractTrackMetadata(uri, displayName)
             val isFlac = lower.endsWith(".flac") ||
                 uri.toString().lowercase().endsWith(".flac") ||
                 currentContainer == "FLAC"
@@ -1007,20 +1014,62 @@ class SystemAudioPlayer(private val context: Context) {
     }
 
     private fun playViaMediaPlayerLocked(uri: Uri, displayName: String): DsdPlaybackStatus? {
-        return try {
-            val mp = MediaPlayer()
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            val scheme = uri.scheme?.lowercase().orEmpty()
-            if (scheme == "http" || scheme == "https") {
-                mp.setDataSource(context, uri, mapOf("User-Agent" to "KAIROPlayer/0.3.3"))
-            } else {
-                mp.setDataSource(context, uri)
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        val isRemote = scheme == "http" || scheme == "https"
+
+        fun tryStartMediaPlayer(useHeaders: Boolean): MediaPlayer? {
+            var candidate: MediaPlayer? = null
+            return try {
+                val mp = MediaPlayer()
+                candidate = mp
+                mp.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                if (isRemote) {
+                    if (useHeaders) {
+                        mp.setDataSource(context, uri, mapOf("User-Agent" to "KAIROPlayer/0.3.4"))
+                    } else {
+                        mp.setDataSource(uri.toString())
+                    }
+                    val latch = CountDownLatch(1)
+                    val preparedOk = AtomicBoolean(false)
+                    mp.setOnPreparedListener {
+                        preparedOk.set(true)
+                        latch.countDown()
+                    }
+                    mp.setOnErrorListener { _, what, extra ->
+                        DiagnosticLog.e(TAG, "MediaPlayer prepare error (headers=$useHeaders) what=$what extra=$extra uri=$uri")
+                        latch.countDown()
+                        true
+                    }
+                    mp.prepareAsync()
+                    val finished = latch.await(12_000L, TimeUnit.MILLISECONDS)
+                    if (!finished || !preparedOk.get()) {
+                        runCatching { mp.reset() }
+                        runCatching { mp.release() }
+                        return null
+                    }
+                } else {
+                    mp.setDataSource(context, uri)
+                    mp.prepare()
+                }
+                mp
+            } catch (e: Exception) {
+                DiagnosticLog.e(TAG, "MediaPlayer init failed (headers=$useHeaders) for $displayName", e)
+                runCatching { candidate?.reset() }
+                runCatching { candidate?.release() }
+                null
             }
+        }
+
+        val mp: MediaPlayer = (tryStartMediaPlayer(useHeaders = true)
+            ?: if (isRemote) tryStartMediaPlayer(useHeaders = false) else null)
+            ?: return null
+
+        return try {
             mp.setOnCompletionListener { completed ->
                 synchronized(playerLock) {
                     if (mediaPlayer === completed) {
@@ -1039,7 +1088,6 @@ class SystemAudioPlayer(private val context: Context) {
                 }
                 true
             }
-            mp.prepare()
             mp.start()
 
             mediaPlayer = mp
@@ -1050,11 +1098,12 @@ class SystemAudioPlayer(private val context: Context) {
 
             DiagnosticLog.i(
                 TAG,
-                "MediaPlayer stream fallback started: $displayName ($currentContainer ${currentSampleRate} Hz / ${currentChannels}ch)"
+                "MediaPlayer stream started: $displayName ($currentContainer ${currentSampleRate} Hz / ${currentChannels}ch)"
             )
             getStatusLocked()
         } catch (e: Exception) {
-            DiagnosticLog.e(TAG, "MediaPlayer fallback failed for $displayName", e)
+            DiagnosticLog.e(TAG, "MediaPlayer start failed for $displayName", e)
+            runCatching { mp.release() }
             stopLocked()
             null
         }
