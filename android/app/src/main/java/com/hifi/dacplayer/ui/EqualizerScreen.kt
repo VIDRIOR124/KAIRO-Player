@@ -146,7 +146,7 @@ fun EqualizerScreen(
                 if (!eq.enabled || isDsdBypassed) HiFiColors.AccentBitPerfect.copy(alpha = 0.45f)
                 else HiFiColors.AccentNowPlaying.copy(alpha = 0.55f)
             ),
-            shape = RoundedCornerShape(14.dp)
+            shape = RoundedCornerShape(4.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -187,7 +187,7 @@ fun EqualizerScreen(
                     checked = eq.enabled,
                     onCheckedChange = { controller.toggleEqEnabled(it) },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
+                        checkedThumbColor = HiFiColors.AccentOnFill,
                         checkedTrackColor = HiFiColors.AccentNowPlaying,
                         uncheckedThumbColor = HiFiColors.AccentBitPerfect,
                         uncheckedTrackColor = HiFiColors.SurfaceElevated
@@ -203,7 +203,7 @@ fun EqualizerScreen(
         Card(
             colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
             border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-            shape = RoundedCornerShape(14.dp)
+            shape = RoundedCornerShape(4.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -214,7 +214,7 @@ fun EqualizerScreen(
                     Switch(
                         checked = uiState.gaplessEnabled,
                         onCheckedChange = { controller.setGaplessEnabled(it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = HiFiColors.AccentBitPerfect)
+                        colors = SwitchDefaults.colors(checkedThumbColor = HiFiColors.AccentOnFill, checkedTrackColor = HiFiColors.AccentBitPerfect)
                     )
                 }
                 Row(
@@ -227,8 +227,8 @@ fun EqualizerScreen(
                         val active = uiState.replayGainMode == mode
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) HiFiColors.AccentNowPlaying.copy(alpha = 0.22f) else HiFiColors.SurfaceElevated)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (active) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
                                 .clickable { controller.setReplayGainMode(mode) }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
@@ -238,7 +238,7 @@ fun EqualizerScreen(
                                     "TRACK" -> AppI18n.tr("eq_rg_track")
                                     else -> AppI18n.tr("eq_rg_album")
                                 },
-                                color = if (active) HiFiColors.AccentNowPlaying else HiFiColors.TextSecondary,
+                                color = if (active) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
                                 fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold
@@ -349,14 +349,14 @@ fun EqualizerScreen(
                 val active = eq.presetName == name && (name != "Flat (Bypass)" || !eq.enabled)
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
+                        .clip(RoundedCornerShape(4.dp))
                         .background(if (active) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
                         .clickable { controller.applyEqPreset(name) }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = name,
-                        color = if (active) Color.White else HiFiColors.TextSecondary,
+                        color = if (active) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
                         fontSize = 11.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
                     )
@@ -368,7 +368,7 @@ fun EqualizerScreen(
         Card(
             colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
             border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-            shape = RoundedCornerShape(14.dp)
+            shape = RoundedCornerShape(4.dp)
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(
@@ -418,7 +418,7 @@ fun EqualizerScreen(
                 }
                 Column(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(4.dp))
                         .background(
                             when {
                                 isSelected -> HiFiColors.AccentNowPlaying.copy(alpha = 0.22f)
@@ -457,7 +457,7 @@ fun EqualizerScreen(
         Card(
             colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
             border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-            shape = RoundedCornerShape(16.dp)
+            shape = RoundedCornerShape(6.dp)
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -497,7 +497,7 @@ fun EqualizerScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(4.dp))
                                 .background(if (isType) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
                                 .clickable { controller.updateEqBand(selectedBand.copy(type = ft)) }
                                 .padding(vertical = 7.dp),
@@ -662,14 +662,14 @@ private fun FrequencyResponseGraph(
     Card(
         colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
         border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(6.dp)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(175.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(4.dp))
                     .background(Color(0xFF050508))
             ) {
                 val w = size.width
@@ -791,23 +791,23 @@ private fun AutoEqHeadphoneFinderCard(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
-        border = BorderStroke(1.dp, HiFiColors.AccentPcm.copy(alpha = 0.35f)),
-        shape = RoundedCornerShape(14.dp)
+        border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
+        shape = RoundedCornerShape(4.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Headphones, null, tint = HiFiColors.AccentPcm, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Headphones, null, tint = HiFiColors.AccentNowPlaying, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     AppI18n.tr("eq_autoeq_hdr"),
-                    color = HiFiColors.AccentPcm,
+                    color = HiFiColors.AccentNowPlaying,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = { showImportDialog = true }) {
-                    Text(AppI18n.tr("eq_paste_txt"), color = HiFiColors.AccentDsd, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                    Text(AppI18n.tr("eq_paste_txt"), color = HiFiColors.TextSecondary, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                 }
             }
             Text(
@@ -821,9 +821,10 @@ private fun AutoEqHeadphoneFinderCard(
                     onValueChange = { query = it },
                     placeholder = { Text(AppI18n.tr("eq_autoeq_hint"), fontSize = 12.sp) },
                     singleLine = true,
+                    shape = RoundedCornerShape(4.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = HiFiColors.AccentPcm,
-                        unfocusedBorderColor = HiFiColors.BorderSubtle,
+                        focusedBorderColor = HiFiColors.AccentNowPlaying,
+                        unfocusedBorderColor = HiFiColors.BorderStrong,
                         focusedTextColor = HiFiColors.TextPrimary,
                         unfocusedTextColor = HiFiColors.TextPrimary
                     ),
@@ -831,10 +832,10 @@ private fun AutoEqHeadphoneFinderCard(
                 )
                 Button(
                     onClick = { controller.searchAutoEq(query) },
-                    colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentPcm),
-                    shape = RoundedCornerShape(10.dp)
+                    colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying),
+                    shape = RoundedCornerShape(4.dp)
                 ) {
-                    Icon(Icons.Rounded.Search, "Buscar", tint = Color.Black, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Search, "Buscar", tint = HiFiColors.AccentOnFill, modifier = Modifier.size(18.dp))
                 }
             }
 
@@ -845,7 +846,7 @@ private fun AutoEqHeadphoneFinderCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(4.dp))
                             .background(HiFiColors.SurfaceElevated)
                             .clickable { controller.applyAutoEqProfile(prof) }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
@@ -855,13 +856,20 @@ private fun AutoEqHeadphoneFinderCard(
                             Text(prof.name, color = HiFiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Text(prof.source, color = HiFiColors.TextSecondary, fontSize = 11.sp)
                         }
-                        Text(
-                            text = if (prof.isOffline) AppI18n.tr("common_apply") else "AUTOEQ DB",
-                            color = if (prof.isOffline) HiFiColors.AccentBitPerfect else HiFiColors.AccentPcm,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(HiFiColors.AccentNowPlaying)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = if (prof.isOffline) AppI18n.tr("common_apply") else "AUTOEQ DB",
+                                color = HiFiColors.AccentOnFill,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
+                            )
+                        }
                     }
                 }
             }
@@ -898,7 +906,10 @@ private fun AutoEqHeadphoneFinderCard(
                         controller.importAutoEqTxt(customName, customTxt)
                         showImportDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HiFiColors.AccentNowPlaying,
+                        contentColor = HiFiColors.AccentOnFill
+                    )
                 ) { Text(AppI18n.tr("common_apply"), fontSize = 11.sp) }
             },
             dismissButton = {

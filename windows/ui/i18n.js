@@ -57,6 +57,16 @@
       connect_title: 'Dispositivos (KAIRO Connect)',
       connect_sub: 'Control bidireccional Android ↔ PC en tu Wi-Fi.',
       lang_changed: 'Idioma actualizado',
+      dac_tab_audio: 'Audio & DAC',
+      dac_tab_eq: 'Estudio EQ',
+      dac_tab_appearance: 'Apariencia',
+      dac_tab_system: 'Sistema',
+      hide_hdmi_title: 'Ocultar salidas de monitor / HDMI',
+      hide_hdmi_sub: 'Filtra monitores HDMI/DisplayPort de la lista de dispositivos',
+      obi_mode_masters: 'Masters DSD / HR',
+      obi_mode_all: 'Toda la colección',
+      obi_mode_off: 'Ocultas',
+      panel_toggle_title: 'Mostrar u ocultar panel de letras / cola',
     },
     en: {
       nav_search: 'Search',
@@ -103,6 +113,16 @@
       connect_title: 'Devices (KAIRO Connect)',
       connect_sub: 'Bidirectional Android ↔ PC control over your Wi-Fi.',
       lang_changed: 'Language updated',
+      dac_tab_audio: 'Audio & DAC',
+      dac_tab_eq: 'EQ Studio',
+      dac_tab_appearance: 'Appearance',
+      dac_tab_system: 'System',
+      hide_hdmi_title: 'Hide monitor / HDMI outputs',
+      hide_hdmi_sub: 'Filters HDMI/DisplayPort monitor devices from the output list',
+      obi_mode_masters: 'DSD / HR Masters',
+      obi_mode_all: 'All Albums',
+      obi_mode_off: 'Hidden',
+      panel_toggle_title: 'Show or hide lyrics / queue panel',
     },
     pt: {
       nav_search: 'Buscar',
@@ -149,6 +169,16 @@
       connect_title: 'Dispositivos (KAIRO Connect)',
       connect_sub: 'Controle bidirecional Android ↔ PC no seu Wi-Fi.',
       lang_changed: 'Idioma atualizado',
+      dac_tab_audio: 'Áudio & DAC',
+      dac_tab_eq: 'Estúdio EQ',
+      dac_tab_appearance: 'Aparência',
+      dac_tab_system: 'Sistema',
+      hide_hdmi_title: 'Ocultar saídas de monitor / HDMI',
+      hide_hdmi_sub: 'Filtra monitores HDMI/DisplayPort da lista de dispositivos',
+      obi_mode_masters: 'Masters DSD / HR',
+      obi_mode_all: 'Toda a coleção',
+      obi_mode_off: 'Ocultas',
+      panel_toggle_title: 'Mostrar ou ocultar painel de letras / fila',
     },
     fr: {
       nav_search: 'Rechercher',
@@ -195,13 +225,24 @@
       connect_title: 'Appareils (KAIRO Connect)',
       connect_sub: 'Contrôle bidirectionnel Android ↔ PC sur votre Wi-Fi.',
       lang_changed: 'Langue mise à jour',
+      dac_tab_audio: 'Audio & DAC',
+      dac_tab_eq: 'Studio EQ',
+      dac_tab_appearance: 'Apparence',
+      dac_tab_system: 'Système',
+      hide_hdmi_title: 'Masquer les sorties moniteur / HDMI',
+      hide_hdmi_sub: 'Filtre les écrans HDMI/DisplayPort de la liste des sorties',
+      obi_mode_masters: 'Masters DSD / HR',
+      obi_mode_all: 'Toute la collection',
+      obi_mode_off: 'Masquées',
+      panel_toggle_title: 'Afficher ou masquer le panneau paroles / file',
     },
   };
 
   function detectLang() {
     const saved = localStorage.getItem('kairo_lang');
     if (saved && I18N_STRINGS[saved]) return saved;
-    return 'en';
+    const nav = (navigator.language || 'es').toLowerCase().slice(0, 2);
+    return I18N_STRINGS[nav] ? nav : 'es';
   }
 
   let currentLang = detectLang();

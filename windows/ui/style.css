@@ -7,16 +7,19 @@
   --surface: #191b1f;
   --surface-hover: #22252b;
   --border: #262930;
+  --border-strong: #363a45;
   --text: #f1efea;
-  --text-2: #9699a2;
-  --text-muted: #656973;
+  --text-2: #b0b4bf;
+  --text-muted: #8e93a0;
 
-  --crimson: #e65c2e;
-  /* Braun / Teenage Engineering Signal Orange */
-  --blue: #4a9eff;
-  --purple-sq: #c678dd;
+  --crimson: #f26b3a;
+  --accent-ink: #0d0e11;
+  /* Braun / Teenage Engineering Signal Orange V2 (WCAG AA+ verified) */
+  --blue: #5ca8ff;
+  --purple-sq: #cf86e6;
   --green: #38c976;
   --gold: #e5b546;
+  --error: #c92a2a;
 
   /* Colores dinámicos extraídos en tiempo real de la carátula */
   --dyn-c1: 230, 92, 46;
@@ -2711,8 +2714,8 @@ body.compact-mode #mini-player {
 .pill-btn.primary {
   background: var(--crimson);
   border-color: var(--crimson);
-  color: #fff;
-  font-weight: 600;
+  color: var(--accent-ink);
+  font-weight: 700;
 }
 
 .pill-btn.primary:hover {
@@ -2895,8 +2898,13 @@ body.compact-mode #mini-player {
   border-color: #9b261d;
 }
 
-/* Preferencias visuales opcionales (Letras Básicas / Ocultar bandas Obi) */
-body.hide-obi .obi-strip {
+/* Preferencias visuales opcionales (Letras Básicas / Bandas Obi 3 modos) */
+body.hide-obi .obi-strip,
+body.obi-off .obi-strip {
+  display: none !important;
+}
+
+body.obi-masters .obi-strip.sq {
   display: none !important;
 }
 
@@ -3019,12 +3027,12 @@ body.lyrics-basic .lyric-line.active .lw::after {
 }
 
 #np-backdrop {
-  opacity: 0.22;
+  opacity: 0.44;
   filter: none;
 }
 
 #np-color-wash {
-  background: linear-gradient(180deg, rgba(13, 14, 17, 0.72) 0%, rgba(13, 14, 17, 0.94) 100%);
+  background: linear-gradient(90deg, rgba(13, 14, 17, 0.50) 0%, rgba(13, 14, 17, 0.78) 52%, rgba(13, 14, 17, 0.90) 100%);
 }
 
 .np-mode-switcher {
@@ -3751,7 +3759,7 @@ body.fullscreen-mode #titlebar::after {
 .peq-type-btn.active {
   background: var(--crimson);
   border-color: var(--crimson);
-  color: #fff;
+  color: var(--accent-ink);
 }
 
 .peq-param-row {
@@ -3834,17 +3842,31 @@ body.fullscreen-mode #titlebar::after {
 .radio-card {
   position: relative;
   aspect-ratio: 1 / 1;
-  border-radius: 12px;
+  border-radius: 4px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #181a1f;
+  border: 1px solid #262930;
+  border-left: 3px solid var(--radio-stripe, #363a45);
   cursor: pointer;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  transition: transform 0.15s ease, border-color 0.15s ease;
+  transition: background 0.12s ease, border-color 0.12s ease;
 }
-.radio-card:hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, 0.25); }
-.radio-card.playing { border-color: var(--crimson); box-shadow: 0 0 0 1px var(--crimson); }
+.radio-card:hover { background: #1f2229; border-color: #464c5c; border-left-color: var(--radio-stripe, var(--crimson)); }
+.radio-card.playing { border-color: var(--crimson); border-left-color: var(--crimson); box-shadow: 0 0 0 1px var(--crimson); }
+.radio-skeleton {
+  aspect-ratio: 1 / 1;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #16181d 25%, #1e2128 50%, #16181d 75%);
+  background-size: 200% 100%;
+  border: 1px solid #23262d;
+  animation: kairoShimmer 1.3s ease-in-out infinite;
+}
+@keyframes kairoShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
 .radio-card-art {
   position: absolute;
   inset: 0 0 28px 0;
@@ -3912,13 +3934,13 @@ body.fullscreen-mode #titlebar::after {
   top: 6px;
   left: 6px;
   z-index: 3;
-  background: #e53935;
-  color: #fff;
+  background: var(--error);
+  color: #f1efea;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: 2px;
   letter-spacing: 0.4px;
 }
 .radio-flac-pill {
@@ -3926,39 +3948,185 @@ body.fullscreen-mode #titlebar::after {
   top: 6px;
   left: 6px;
   z-index: 3;
-  background: rgba(12, 38, 24, 0.85);
-  border: 1px solid rgba(56, 201, 118, 0.45);
-  color: var(--green);
+  background: var(--green);
+  color: var(--accent-ink);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   padding: 2px 5px;
-  border-radius: 4px;
+  border-radius: 2px;
 }
 
-/* ── Sub-pestañas para biblioteca remota dedicada ── */
-.rlib-tabs {
+/* ── Sub-pestañas para biblioteca remota dedicada (Neo-Hardware 4px) ── */
+.rlib-tabs,
+.dac-subtabs {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   margin-bottom: 14px;
   flex-wrap: wrap;
 }
-.rlib-tab {
-  padding: 6px 14px;
-  border-radius: 999px;
+.rlib-tab,
+.dac-subtab {
+  padding: 6px 13px;
+  border-radius: 4px;
   background: #17191f;
   border: 1px solid #282c36;
   color: var(--text-2);
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
   cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.rlib-tab:hover,
+.dac-subtab:hover {
+  background: #1f222a;
+  color: var(--text);
+  border-color: #3a3f4c;
 }
 .rlib-tab.active {
-  background: rgba(56, 201, 118, 0.14);
+  background: var(--green);
   border-color: var(--green);
-  color: var(--green);
-  font-weight: 600;
+  color: var(--accent-ink);
+  font-weight: 700;
 }
+.dac-subtab.active {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+/* ── Neo-Hardware v2: Faders mecanizados, Signal Lock, Tabla ordenable & Admin ── */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  height: 22px;
+  cursor: pointer;
+}
+input[type="range"]:focus { outline: none; }
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 3px;
+  background: #2a2e38;
+  border: 1px solid #363a45;
+  border-radius: 1px;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px;
+  height: 18px;
+  margin-top: -8px;
+  background: #f1efea;
+  border: 1px solid #0d0e11;
+  border-radius: 2px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  transition: background 0.12s, border-color 0.12s;
+}
+input[type="range"]:hover::-webkit-slider-thumb,
+input[type="range"]:active::-webkit-slider-thumb {
+  background: var(--crimson);
+  border-color: var(--crimson);
+}
+input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.mode-card {
+  border-radius: 4px;
+  background: #17191e;
+  border: 1px solid #262930;
+}
+.mode-card:hover { transform: none; background: #1d2026; border-color: #363a45; }
+.mode-card.active {
+  border-color: var(--green);
+  background: rgba(56, 201, 118, 0.08);
+}
+.mode-card.shared.active {
+  border-color: var(--blue);
+  background: rgba(92, 168, 255, 0.09);
+}
+
+.sp-panel-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: 6px;
+  border-radius: 3px;
+  border: 1px solid #282c35;
+  background: #17191e;
+  color: var(--text-2);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.sp-panel-toggle svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.sp-panel-toggle:hover { background: #22252d; color: var(--text); border-color: #3d4250; }
+.sp-panel-toggle.active { color: var(--crimson); border-color: rgba(242, 107, 58, 0.55); }
+
+.narrow-admin-wrap { max-width: 920px; }
+
+.songs-header-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1.8fr) minmax(0, 1.2fr) 92px 68px 92px;
+  gap: 10px;
+  padding: 6px 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid #262930;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.songs-header-row button {
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+}
+.songs-header-row button:hover,
+.songs-header-row button.active { color: var(--crimson); }
+
+#signal-path-strip,
+.np-times-row,
+.mini-time,
+.peq-num,
+.peq-band-pill,
+.peq-param-row,
+.track-dur,
+.q-badge,
+#vol-pct-label {
+  font-variant-numeric: tabular-nums;
+}
+
+.q-badge {
+  font-size: 10.5px;
+  border-radius: 2px;
+}
+.q-badge.green,
+.q-badge.dsd,
+.q-badge.hr {
+  color: var(--accent-ink);
+  font-weight: 800;
+}
+.q-badge.green { background: var(--green); border-color: var(--green); }
+.q-badge.hr,
+.q-badge.dsd { background: var(--gold); border-color: var(--gold); }
+
+.nav-section { font-size: 10.5px; }
+.sp-k { font-size: 10px; }
+.sp-status-tag { font-size: 10.5px; }
+.peq-freq-axis { font-size: 10.5px; }
+.radio-card-sub { font-size: 10.5px; }
 @media (max-width: 780px) {
   .radio-layout { grid-template-columns: 1fr; }
+  .songs-header-row { display: none; }
 }
 

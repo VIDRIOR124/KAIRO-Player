@@ -171,7 +171,9 @@ data class PlayerUiState(
     val savedPeers: List<SavedPeer> = emptyList(),
     val pendingPairPeer: ConnectPeer? = null,
     val lyricsStyle: String = "dynamic",
-    val showObiStrips: Boolean = false,
+    val showObiStrips: Boolean = true,
+    val obiMode: String = "masters",
+    val dynamicAccentEnabled: Boolean = false,
     val showOnboarding: Boolean = false,
     val hybridUsbApi34Enabled: Boolean = false,
     val hybridUsbApi34Supported: Boolean = false,
@@ -271,11 +273,37 @@ class PlayerController(
         showToast(if (clean == "basic") "Letras: Estilo Básico" else "Letras: Estilo Dinámico")
     }
 
+    fun setObiMode(mode: String) {
+        val clean = when (mode) {
+            "all", "off", "masters" -> mode
+            else -> "masters"
+        }
+        val showAny = clean != "off"
+        volumePrefs.edit()
+            .putString("obi_mode", clean)
+            .putBoolean("show_obi_strips", showAny)
+            .apply()
+        _obiMode.value = clean
+        _showObiStrips.value = showAny
+        _uiState.update { it.copy(obiMode = clean, showObiStrips = showAny) }
+        showToast(
+            when (clean) {
+                "masters" -> "Bandas Obi: Masters DSD/Hi-Res"
+                "all" -> "Bandas Obi: Todas las lossless"
+                else -> "Bandas Obi ocultadas"
+            }
+        )
+    }
+
     fun setShowObiStrips(show: Boolean) {
-        volumePrefs.edit().putBoolean("show_obi_strips", show).apply()
-        _showObiStrips.value = show
-        _uiState.update { it.copy(showObiStrips = show) }
-        showToast(if (show) "Bandas Obi vintage activadas" else "Bandas Obi ocultadas")
+        setObiMode(if (show) "all" else "off")
+    }
+
+    fun setDynamicAccentEnabled(enabled: Boolean) {
+        volumePrefs.edit().putBoolean("dynamic_accent_enabled", enabled).apply()
+        com.hifi.dacplayer.ui.theme.HiFiColors.setDynamicAccentEnabled(enabled)
+        _uiState.update { it.copy(dynamicAccentEnabled = enabled) }
+        showToast(if (enabled) "Acento dinámico activado" else "Acento Signal Orange fijo")
     }
 
     fun completeOnboarding() {
@@ -395,7 +423,11 @@ class PlayerController(
     private val _liveEngineStats = MutableStateFlow(AudioEngineStats())
     val liveEngineStats: StateFlow<AudioEngineStats> = _liveEngineStats.asStateFlow()
 
-    private val _showObiStrips = MutableStateFlow(volumePrefs.getBoolean("show_obi_strips", false))
+    private val initialObiMode: String = volumePrefs.getString("obi_mode", null)
+        ?: if (volumePrefs.getBoolean("show_obi_strips", false)) "all" else "masters"
+    private val _obiMode = MutableStateFlow(initialObiMode)
+    val obiMode: StateFlow<String> = _obiMode.asStateFlow()
+    private val _showObiStrips = MutableStateFlow(initialObiMode != "off")
     val showObiStrips: StateFlow<Boolean> = _showObiStrips.asStateFlow()
 
     private fun DsdPlaybackStatus.stableForUi(): DsdPlaybackStatus = copy(positionSeconds = 0.0)
@@ -416,13 +448,17 @@ class PlayerController(
         connectService.start()
         refreshConnectAuthUi()
         val hybridPref = volumePrefs.getBoolean("hybrid_usb_api34", false)
+        val dynAccentPref = volumePrefs.getBoolean("dynamic_accent_enabled", false)
+        com.hifi.dacplayer.ui.theme.HiFiColors.setDynamicAccentEnabled(dynAccentPref)
         systemPlayer.setHybridUsbApi34Enabled(hybridPref)
         val probe = systemPlayer.probeApi34BitPerfectUsb()
         _uiState.update {
             it.copy(
                 localIp = connectService.getLocalIpAddress(),
                 lyricsStyle = volumePrefs.getString("lyrics_style", "dynamic") ?: "dynamic",
-                showObiStrips = volumePrefs.getBoolean("show_obi_strips", false),
+                showObiStrips = initialObiMode != "off",
+                obiMode = initialObiMode,
+                dynamicAccentEnabled = dynAccentPref,
                 showOnboarding = !volumePrefs.getBoolean("onboarding_done", false),
                 hybridUsbApi34Enabled = hybridPref,
                 hybridUsbApi34Supported = probe.supported,

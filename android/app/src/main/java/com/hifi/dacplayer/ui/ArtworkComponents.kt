@@ -101,11 +101,16 @@ fun TrackArtwork(
             )
         }
 
-        // Auténtica banda Obi japonesa Showa (1970s) — solo suscribe al flag booleano si esta portada puede mostrar Obi
+        // Auténtica banda Obi japonesa Showa (1970s) — 3 modos: masters (DSD/HR), all (DSD/HR/SQ), off
         val canShowObi = showObi && !isCircle && size >= 84.dp && track != null && track.badge != AudioQualityBadge.STD
         if (canShowObi) {
-            val showObiEnabled by controller.showObiStrips.collectAsState()
-            if (showObiEnabled) {
+            val obiMode by controller.obiMode.collectAsState()
+            val showForBadge = when (obiMode) {
+                "all" -> true
+                "masters" -> track!!.badge == AudioQualityBadge.DSD || track.badge == AudioQualityBadge.HR
+                else -> false
+            }
+            if (showForBadge) {
                 val badge = track!!.badge
                 val isDsd = badge == AudioQualityBadge.DSD
                 val isHr = badge == AudioQualityBadge.HR

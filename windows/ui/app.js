@@ -94,9 +94,11 @@ const state = {
   npSeeking: false,
   compactMode: false,
   fullscreenMode: false,
-  dynamicAccent: localStorage.getItem('hifi_dyn_accent') !== '0',
+  dynamicAccent: localStorage.getItem('hifi_dyn_accent') === '1',
   lyricsStyle: localStorage.getItem('hifi_lyrics_style') || 'dynamic',
-  showObi: localStorage.getItem('hifi_show_obi') === '1',
+  obiMode: localStorage.getItem('hifi_obi_mode') || (localStorage.getItem('hifi_show_obi') === '1' ? 'all' : 'masters'),
+  dacTab: localStorage.getItem('hifi_dac_tab') || 'audio',
+  hideMonitorDevices: localStorage.getItem('hifi_hide_hdmi') === '1',
   lastDynAccent: '',
   dynC1: '160, 80, 140',
   dynC2: '80, 120, 200',
@@ -109,25 +111,49 @@ const state = {
 
 function applyVisualPrefs() {
   document.body.classList.toggle('lyrics-basic', state.lyricsStyle === 'basic');
-  document.body.classList.toggle('hide-obi', !state.showObi);
+  const om = state.obiMode || 'masters';
+  document.body.classList.toggle('obi-off', om === 'off');
+  document.body.classList.toggle('obi-masters', om === 'masters');
+  document.body.classList.remove('hide-obi');
+}
+
+// Conversión perceptual sRGB -> OKLCH con zona de exclusión semántica (evita choque con Bit-Perfect/DSD/LIVE)
+function rgbToOklchHex(r, g, b, targetL = 0.76, targetC = 0.13) {
+  const lin = (v) => {
+    const x = v / 255;
+    return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+  };
+  const lr = lin(r), lg = lin(g), lb = lin(b);
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+  const a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  const okb = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+  let H = (Math.atan2(okb, a) * 180) / Math.PI;
+  if (H < 0) H += 360;
+  // Zona de exclusión semántica: rojo LIVE (18-38°), dorado DSD (78-102°), verde Bit-Perfect (135-165°)
+  if (H >= 18 && H <= 38) H = H < 28 ? 12 : 44;
+  else if (H >= 78 && H <= 102) H = H < 90 ? 72 : 110;
+  else if (H >= 135 && H <= 165) H = H < 150 ? 126 : 174;
+  const rad = (H * Math.PI) / 180;
+  const na = targetC * Math.cos(rad);
+  const nb = targetC * Math.sin(rad);
+  const l_ = Math.pow(targetL + 0.3963377774 * na + 0.2158037573 * nb, 3);
+  const m_ = Math.pow(targetL - 0.1055613458 * na - 0.0638541728 * nb, 3);
+  const s_ = Math.pow(targetL - 0.0894841775 * na - 1.2914855480 * nb, 3);
+  const enc = (c) => {
+    const cl = Math.max(0, Math.min(1, c));
+    const v = cl <= 0.0031308 ? 12.92 * cl : 1.055 * Math.pow(cl, 1 / 2.4) - 0.055;
+    return Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0');
+  };
+  const rr = +4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_;
+  const gg = -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_;
+  const bb = -0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_;
+  return `#${enc(rr)}${enc(gg)}${enc(bb)}`;
 }
 
 function rgbToVibrantAccent(r, g, b) {
-  const rn = r / 255, gn = g / 255, bn = b / 255;
-  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
-  let h = 0, s = 0;
-  const l = (max + min) / 2;
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
-    else if (max === gn) h = (bn - rn) / d + 2;
-    else h = (rn - gn) / d + 4;
-    h /= 6;
-  }
-  const sat = Math.round(Math.max(0.68, Math.min(0.95, s * 1.15)) * 100);
-  const lit = Math.round(Math.max(0.56, Math.min(0.68, l < 0.45 ? 0.60 : l)) * 100);
-  return `hsl(${Math.round(h * 360)}, ${sat}%, ${lit}%)`;
+  return rgbToOklchHex(r, g, b, 0.76, 0.13);
 }
 
 function applyDynamicAccent(color) {
@@ -683,9 +709,24 @@ function bindChromeAndControls() {
   scrubber.addEventListener('pointercancel', finishScrub);
 
   // Selector superior + botones inferiores estilo Android (Solo Álbum | Letras | A continuación)
-  $('np-mode-album').onclick = () => setNpMode('album');
-  $('np-mode-lyrics').onclick = () => setNpMode('lyrics');
-  $('np-mode-queue').onclick = () => setNpMode('queue');
+  const rpToggle = $('btn-toggle-right-panel');
+  if (rpToggle) {
+    rpToggle.onclick = (e) => {
+      e.stopPropagation();
+      state.rightOpen = !state.rightOpen;
+      localStorage.setItem('hifi_right_open', state.rightOpen ? '1' : '0');
+      updateRightPanelVisibility();
+      if (state.rightOpen && state.rightMode === 'lyrics') {
+        state.lastActiveLyricIdx = -999;
+        ensureLyricsRaf();
+      } else if (state.rightOpen && state.rightMode === 'queue') {
+        renderQueuePanels(true);
+      }
+    };
+  }
+  $('np-mode-album')?.addEventListener('click', () => setNpMode('album'));
+  $('np-mode-lyrics')?.addEventListener('click', () => setNpMode('lyrics'));
+  $('np-mode-queue')?.addEventListener('click', () => setNpMode('queue'));
   $('np-btn-lyrics').onclick = () => setNpMode(state.npMode === 'lyrics' ? 'album' : 'lyrics');
   $('np-btn-queue').onclick = () => setNpMode(state.npMode === 'queue' ? 'album' : 'queue');
   $('np-btn-vol').onclick = (e) => { e.stopPropagation(); $('volume-popover').classList.toggle('hidden'); };
@@ -734,9 +775,9 @@ function bindChromeAndControls() {
 function applyNpModeUi() {
   const m = state.npMode;
   $('np-grid').classList.toggle('np-focus', m === 'album');
-  $('np-mode-album').classList.toggle('active', m === 'album');
-  $('np-mode-lyrics').classList.toggle('active', m === 'lyrics');
-  $('np-mode-queue').classList.toggle('active', m === 'queue');
+  $('np-mode-album')?.classList.toggle('active', m === 'album');
+  $('np-mode-lyrics')?.classList.toggle('active', m === 'lyrics');
+  $('np-mode-queue')?.classList.toggle('active', m === 'queue');
   $('np-btn-lyrics').classList.toggle('active', m === 'lyrics');
   $('np-btn-queue').classList.toggle('active', m === 'queue');
   $('np-lyrics').classList.toggle('hidden', m !== 'lyrics');
@@ -750,6 +791,7 @@ function updateRightPanelVisibility() {
   $('btn-lyrics-search').classList.toggle('hidden', state.rightMode !== 'lyrics');
   $('btn-pill-lyrics').classList.toggle('active', state.rightOpen && state.rightMode === 'lyrics');
   $('btn-pill-queue').classList.toggle('active', state.rightOpen && state.rightMode === 'queue');
+  $('btn-toggle-right-panel')?.classList.toggle('active', !!state.rightOpen);
 }
 
 // ── Polling de estado + auto-sync instantáneo de libraryVersion ──────
@@ -2215,8 +2257,27 @@ function renderTracksBody(mount, tracks, gridMode) {
   win.className = 'track-list-window';
   win.style.cssText = 'position:absolute;left:0;right:0;top:0;display:flex;flex-direction:column;gap:3px;will-change:transform;';
   container.appendChild(win);
+  const sortNow = state.collectionSort || 'DEFAULT';
+  const hdr = document.createElement('div');
+  hdr.className = 'songs-header-row';
+  hdr.innerHTML = `
+    <span>#</span>
+    <button class="${sortNow === 'TITLE' ? 'active' : ''}" data-csort="TITLE">Título / Artista</button>
+    <button class="${sortNow === 'ARTIST' ? 'active' : ''}" data-csort="ARTIST">Álbum / Artista</button>
+    <button class="${sortNow === 'QUALITY' ? 'active' : ''}" data-csort="QUALITY">Formato</button>
+    <button class="${sortNow === 'DURATION' ? 'active' : ''}" data-csort="DURATION">Duración</button>
+    <span style="text-align:right">Acciones</span>`;
   mount.innerHTML = '';
+  mount.appendChild(hdr);
   mount.appendChild(container);
+  hdr.querySelectorAll('[data-csort]').forEach((b) => {
+    b.onclick = () => {
+      state.collectionSort = b.dataset.csort;
+      const srtEl = $('collection-sort');
+      if (srtEl) srtEl.value = b.dataset.csort;
+      srtEl?.dispatchEvent(new Event('change'));
+    };
+  });
 
   const rowHtml = (t) => {
     const [bcls, btxt] = badgeClassAndText(t);
@@ -2438,6 +2499,7 @@ function renderRepos(root) {
   const nasUser = localStorage.getItem('hifi_nas_user') || '';
   const nasType = localStorage.getItem('hifi_nas_type') || 'subsonic';
   root.innerHTML = `
+    <div class="narrow-admin-wrap">
     <h1 class="page-title">Repositorios &amp; NAS (Subsonic / WebDAV)</h1>
     <p class="page-sub">Conecta tu servidor Navidrome/Subsonic, carpeta WebDAV, Open Lossless Archive o registry.json con caché local.</p>
     <div class="panel-card" style="margin-bottom:14px;">
@@ -2474,7 +2536,7 @@ function renderRepos(root) {
           <span class="q-badge hr">${esc(it.quality)}</span>
           <button class="pill-btn" data-dl="${i}" aria-label="Descargar ${esc(it.title)}">Descargar</button>
         </div>
-      </div>`).join('')}</div>`;
+      </div>`).join('')}</div></div>`;
   $('btn-nas-fetch').onclick = async () => {
     const type = $('nas-type').value;
     const url = $('nas-url').value.trim();
@@ -2523,45 +2585,61 @@ function renderDacEq(root) {
     { id: 2, name: 'ASIO Native', desc: 'Driver ASIO directo (PCM Bit-Perfect + Native DSD)' }
   ];
   const eq = b.eq;
+  const dt = state.dacTab || 'audio';
+  const filteredDevices = (b.devices || []).filter((d) => {
+    if (!state.hideMonitorDevices || d.id === b.selectedDeviceId) return true;
+    return !/hdmi|display audio|nvidia|amd high definition|asus|monitor|vg2|27e/i.test(d.name || '');
+  });
 
   root.innerHTML = `
     <h1 class="page-title">DAC Bit-Perfect &amp; EQ 64-bit</h1>
 
-    <div class="section-hdr" style="margin-top:6px;">Actualizaciones (GitHub Releases)</div>
-    <div class="panel-card" id="update-card" style="margin-bottom:16px;">
-      <div class="row-between" style="margin-bottom:8px;">
-        <div>
-          <div style="font-size:13.5px;font-weight:600">KAIRO Player <span id="upd-cur-ver" style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);margin-left:6px;">v0.3.4-alpha</span></div>
-          <div id="upd-status-txt" style="font-size:11.5px;color:var(--text-2)">Comprueba si hay una nueva versión oficial verificada por SHA-256</div>
+    <div class="panel-card" id="update-card" style="margin-top:6px;margin-bottom:12px;padding:10px 14px;">
+      <div class="row-between" style="gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+          <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:700;color:var(--text);">KAIRO</span>
+          <span id="upd-cur-ver" style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);">v0.4.0-alpha</span>
+          <span id="upd-status-txt" style="font-size:11.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Comprueba actualizaciones oficiales (SHA-256)</span>
         </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <div style="display:flex;gap:6px;flex-shrink:0;">
           <button class="pill-btn" id="btn-upd-check">Buscar actualización</button>
           <button class="pill-btn primary" id="btn-upd-install" style="display:none">Descargar e instalar</button>
         </div>
       </div>
-      <div id="upd-sha-txt" style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);display:none;margin-bottom:6px;"></div>
-      <div id="upd-prog-wrap" style="height:6px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden;display:none;">
-        <div id="upd-prog-bar" style="height:100%;width:0%;background:var(--accent);transition:width .2s;"></div>
+      <div id="upd-sha-txt" style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);display:none;margin-top:4px;"></div>
+      <div id="upd-prog-wrap" style="height:4px;border-radius:1px;background:rgba(255,255,255,0.08);overflow:hidden;display:none;margin-top:6px;">
+        <div id="upd-prog-bar" style="height:100%;width:0%;background:var(--crimson);transition:width .2s;"></div>
       </div>
     </div>
 
+    <div class="dac-subtabs" id="dac-subtabs">
+      <button class="dac-subtab ${dt === 'audio' ? 'active' : ''}" data-dactab="audio">${t('dac_tab_audio')}</button>
+      <button class="dac-subtab ${dt === 'eq' ? 'active' : ''}" data-dactab="eq">${t('dac_tab_eq')}</button>
+      <button class="dac-subtab ${dt === 'appearance' ? 'active' : ''}" data-dactab="appearance">${t('dac_tab_appearance')}</button>
+      <button class="dac-subtab ${dt === 'system' ? 'active' : ''}" data-dactab="system">${t('dac_tab_system')}</button>
+    </div>
+
+    <div class="dac-pane ${dt === 'audio' ? '' : 'hidden'}" data-dacpane="audio">
     <div class="panel-card ${st.isBitPerfect ? 'active' : ''}">
       <div class="row-between">
         <div>
-          <div style="font-family:Consolas,monospace;font-size:12.5px;font-weight:700;color:${st.isBitPerfect ? 'var(--green)' : '#fff'}">${esc(st.transportLabel || 'Motor WASAPI / ASIO listo')}</div>
+          <div style="font-family:var(--font-mono);font-size:12.5px;font-weight:700;color:${st.isBitPerfect ? 'var(--green)' : '#fff'}">${esc(st.transportLabel || 'Motor WASAPI / ASIO listo')}</div>
           <div style="font-size:12px;color:var(--text-2);margin-top:4px;">Dispositivo: ${esc(st.dacName || '—')} · Formato: ${esc(st.qualityLabel || '—')} · Salida: ${st.outputRateHz || 0} Hz / ${st.outputBits || 0}-bit</div>
-          <div style="font-size:11px;color:var(--text-muted);font-family:Consolas,monospace;margin-top:3px;">Volumen: ${esc(st.volumeMode || 'HW')} (${st.volumePercent ?? 100}%) · Callbacks: ${st.callbacks || 0} · Underruns: ${st.underruns || 0}</div>
+          <div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);margin-top:3px;">Volumen: ${esc(st.volumeMode || 'HW')} (${st.volumePercent ?? 100}%) · Callbacks: ${st.callbacks || 0} · Underruns: ${st.underruns || 0}</div>
         </div>
         <button class="pill-btn" id="btn-ref-dac">Actualizar</button>
       </div>
     </div>
 
     <div class="mode-grid">
-      ${modes.map((m) => `<div class="mode-card ${b.selectedOutputMode === m.id ? 'active' : ''}" data-mode="${m.id}"><h4>${m.name}</h4><p>${m.desc}</p></div>`).join('')}
+      ${modes.map((m) => `<div class="mode-card ${m.id === 1 ? 'shared' : ''} ${b.selectedOutputMode === m.id ? 'active' : ''}" data-mode="${m.id}"><h4>${m.name}</h4><p>${m.desc}</p></div>`).join('')}
     </div>
 
-    <div class="section-hdr">Dispositivos de salida detectados</div>
-    ${b.devices.map((d) => {
+    <div class="row-between" style="margin-bottom:8px;">
+      <div class="section-hdr" style="margin:0;border:none;padding:0;">Dispositivos de salida detectados (${filteredDevices.length}/${(b.devices || []).length})</div>
+      <button class="pill-btn ${state.hideMonitorDevices ? 'primary' : ''}" id="btn-hide-hdmi" style="font-size:11px;padding:4px 10px;" title="${esc(t('hide_hdmi_sub'))}">${state.hideMonitorDevices ? 'HDMI: OCULTOS' : t('hide_hdmi_title')}</button>
+    </div>
+    ${filteredDevices.map((d) => {
     const hasProf = !!(b.gearProfiles && b.gearProfiles[d.id]);
     return `
       <div class="panel-card clickable row-between ${b.selectedDeviceId === d.id ? 'active' : ''}" data-dev="${esc(d.id)}" data-asio="${d.supportsAsio ? 1 : 0}">
@@ -2647,6 +2725,12 @@ function renderDacEq(root) {
           ${[['OFF', 'Off'], ['DSD64', 'DSD64'], ['DSD128', 'DSD128'], ['DSD256', 'DSD256']].map(([k, lbl]) => `<button class="pill-btn ${(b.audioPrefs?.pcmToDsdMode || 'OFF') === k ? 'primary' : ''}" data-pcm2dsd="${k}">${lbl}</button>`).join('')}
         </div>
       </div>
+    </div>
+    </div>
+
+    <div class="dac-pane ${dt === 'appearance' ? '' : 'hidden'}" data-dacpane="appearance">
+    <div class="section-hdr">${t('dac_tab_appearance')}</div>
+    <div class="panel-card">
       <div class="row-between" style="margin-bottom:12px;">
         <div>
           <div style="font-size:13px;font-weight:600">${t('lang_title')}</div>
@@ -2659,9 +2743,9 @@ function renderDacEq(root) {
       <div class="row-between" style="margin-bottom:12px;">
         <div>
           <div style="font-size:13px;font-weight:600">${t('dyn_accent_title')}</div>
-          <div style="font-size:11.5px;color:var(--text-2)">${t('dyn_accent_sub')}</div>
+          <div style="font-size:11.5px;color:var(--text-2)">OKLCH seguro con tinta oscura automática y exclusión semántica (Bit-Perfect / DSD / LIVE)</div>
         </div>
-        <button class="pill-btn ${state.dynamicAccent ? 'primary' : ''}" id="btn-dyn-accent-toggle">${state.dynamicAccent ? 'DINÁMICO: ON' : 'CLÁSICO (CRIMSON)'}</button>
+        <button class="pill-btn ${state.dynamicAccent ? 'primary' : ''}" id="btn-dyn-accent-toggle">${state.dynamicAccent ? 'DINÁMICO: ON' : 'SEÑAL FIJA'}</button>
       </div>
       <div class="row-between" style="margin-bottom:12px;">
         <div>
@@ -2678,7 +2762,11 @@ function renderDacEq(root) {
           <div style="font-size:13px;font-weight:600">${t('obi_title')}</div>
           <div style="font-size:11.5px;color:var(--text-2)">${t('obi_sub')}</div>
         </div>
-        <button class="pill-btn ${state.showObi ? 'primary' : ''}" id="btn-obi-toggle">${state.showObi ? 'OBI: ACTIVO' : 'OBI: OCULTO'}</button>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+          ${[['masters', t('obi_mode_masters')], ['all', t('obi_mode_all')], ['off', t('obi_mode_off')]].map(([k, lbl]) =>
+            `<button class="pill-btn ${(state.obiMode || 'masters') === k ? 'primary' : ''}" data-obimode="${k}">${esc(lbl)}</button>`
+          ).join('')}
+        </div>
       </div>
       <div class="row-between" style="margin-bottom:12px;">
         <div>
@@ -2707,8 +2795,10 @@ function renderDacEq(root) {
         </div>
       </div>
     </div>
+    </div>
 
-    <div class="section-hdr" style="margin-top:22px;">${t('autoeq_hdr')}</div>
+    <div class="dac-pane ${dt === 'eq' ? '' : 'hidden'}" data-dacpane="eq">
+    <div class="section-hdr">${t('autoeq_hdr')}</div>
     <div class="panel-card">
       <div style="font-size:12.5px;color:var(--text-2);margin-bottom:10px;">Escribe el modelo de tus audífonos (ej. <b>Sennheiser HD 600</b>, <b>Moondrop Chu II</b>, <b>FiiO FH3</b>, <b>Sony WH-1000XM5</b>, <b>Truthear Zero:Red</b>) y busca perfiles oficiales de AutoEQ:</div>
       <div class="input-row" style="margin-bottom:10px;">
@@ -2796,8 +2886,10 @@ function renderDacEq(root) {
         </div>`;
       })()}
     </div>
+    </div>
 
-    <div class="section-hdr" style="margin-top:22px;">Integraciones: Discord Rich Presence &amp; Last.fm</div>
+    <div class="dac-pane ${dt === 'system' ? '' : 'hidden'}" data-dacpane="system">
+    <div class="section-hdr">Integraciones: Discord Rich Presence &amp; Last.fm</div>
     <div class="panel-card">
       <div class="row-between" style="margin-bottom:10px;">
         <div>
@@ -2850,8 +2942,21 @@ function renderDacEq(root) {
           </div>
         </div>`;
     }).join('')}
+    </div>
     </div>`;
 
+  root.querySelectorAll('[data-dactab]').forEach((btn) => {
+    btn.onclick = () => {
+      state.dacTab = btn.dataset.dactab;
+      localStorage.setItem('hifi_dac_tab', state.dacTab);
+      renderMain();
+    };
+  });
+  $('btn-hide-hdmi')?.addEventListener('click', () => {
+    state.hideMonitorDevices = !state.hideMonitorDevices;
+    localStorage.setItem('hifi_hide_hdmi', state.hideMonitorDevices ? '1' : '0');
+    renderMain();
+  });
   $('btn-ref-dac').onclick = async () => { state.bootstrap = await api('/api/bootstrap'); renderMain(); };
 
   const renderUpdateStatus = (u) => {
@@ -2863,7 +2968,7 @@ function renderDacEq(root) {
     const pWrap = $('upd-prog-wrap');
     const pBar = $('upd-prog-bar');
     if (!verEl || !u) return;
-    verEl.textContent = `v${u.currentVersion || '0.3.3-alpha'}`;
+    verEl.textContent = `v${u.currentVersion || '0.4.0-alpha'}`;
     txtEl.textContent = u.error || u.statusMessage || 'Sin comprobar';
     txtEl.style.color = u.error ? '#ff6b6b' : 'var(--text-2)';
     if (u.expectedSha256) {
@@ -2987,13 +3092,15 @@ function renderDacEq(root) {
       renderMain();
     };
   });
-  $('btn-obi-toggle').onclick = () => {
-    state.showObi = !state.showObi;
-    localStorage.setItem('hifi_show_obi', state.showObi ? '1' : '0');
-    applyVisualPrefs();
-    toast(state.showObi ? 'Bandas Obi vintage activadas' : 'Bandas Obi ocultadas');
-    renderMain();
-  };
+  root.querySelectorAll('[data-obimode]').forEach((btn) => {
+    btn.onclick = () => {
+      state.obiMode = btn.dataset.obimode;
+      localStorage.setItem('hifi_obi_mode', state.obiMode);
+      applyVisualPrefs();
+      toast(`Bandas Obi: ${btn.textContent}`);
+      renderMain();
+    };
+  });
   $('btn-open-tutorial').onclick = () => openOnboardingModal(true);
   $('btn-smart-rewind-toggle').onclick = async () => {
     const next = !(state.status?.smartRewind ?? true);
@@ -3457,7 +3564,21 @@ function renderConnect(root) {
   const peers = st.peers || [];
   const isLocal = !st.controllingRemote;
 
+  const dedupedTrusted = [];
+  const seenTrusted = new Set();
+  for (const td of (st.trustedDevices || [])) {
+    const key = `${(td.deviceName || '').toLowerCase().trim()}|${(td.platform || '').toLowerCase().trim()}`;
+    if (!seenTrusted.has(key)) { seenTrusted.add(key); dedupedTrusted.push(td); }
+  }
+  const dedupedSaved = [];
+  const seenSaved = new Set();
+  for (const sp of (st.savedPeers || [])) {
+    const key = `${(sp.deviceName || '').toLowerCase().trim()}|${(sp.platform || '').toLowerCase().trim()}`;
+    if (!seenSaved.has(key)) { seenSaved.add(key); dedupedSaved.push(sp); }
+  }
+
   root.innerHTML = `
+    <div class="narrow-admin-wrap">
     <h1 class="page-title">Dispositivos (HiFi Connect)</h1>
     <p class="page-sub">Control bidireccional Android ↔ PC en tu Wi-Fi. Esta PC escucha en <b>${esc(b.localIp)}:47821</b></p>
 
@@ -3477,10 +3598,10 @@ function renderConnect(root) {
           <button class="pill-btn" id="btn-regen-pin" aria-label="Generar nuevo PIN">Nuevo PIN</button>
         </div>
       </div>
-      ${(st.trustedDevices || []).length ? `
-        <div style="font-size:11px;color:var(--text-2);margin-bottom:6px;font-family:Consolas,monospace;">DISPOSITIVOS DE CONFIANZA (${st.trustedDevices.length})</div>
+      ${dedupedTrusted.length ? `
+        <div style="font-size:11px;color:var(--text-2);margin-bottom:6px;font-family:Consolas,monospace;">DISPOSITIVOS DE CONFIANZA (${dedupedTrusted.length})</div>
         <div style="display:flex;flex-direction:column;gap:6px;">
-          ${st.trustedDevices.map((td) => `
+          ${dedupedTrusted.map((td) => `
             <div class="row-between" style="padding:6px 10px;border-radius:6px;background:var(--surface-2);">
               <span style="font-size:12.5px;font-weight:600">${esc(td.deviceName)}</span>
               <button class="pill-btn" style="padding:3px 9px;font-size:11px;" data-revoke="${esc(td.deviceId)}">Olvidar</button>
@@ -3530,9 +3651,9 @@ function renderConnect(root) {
         </div>`;
   }).join('') : '<div class="panel-card" style="color:var(--text-2);font-size:12.5px;">Abre KAIRO Player en tu Android o PC en el mismo Wi-Fi o conéctalo manualmente por IP abajo.</div>'}
 
-    ${(st.savedPeers || []).length ? `
-      <div class="section-hdr" style="margin-top:16px;">Dispositivos guardados (${st.savedPeers.length})</div>
-      ${st.savedPeers.map((sp) => {
+    ${dedupedSaved.length ? `
+      <div class="section-hdr" style="margin-top:16px;">Dispositivos guardados (${dedupedSaved.length})</div>
+      ${dedupedSaved.map((sp) => {
         const ctrl = st.controllingRemote && st.activeRemotePeer?.deviceId === sp.deviceId;
         return `
           <div class="panel-card clickable row-between ${ctrl ? 'active' : ''}" data-peer="${esc(sp.deviceId)}">
@@ -3587,7 +3708,7 @@ function renderConnect(root) {
           ${st.controllingRemote ? `<button class="tiny-btn" data-rq="${esc(it.id)}" title="Añadir a cola remota">${SVG.queueAdd}</button>` : ''}
         </div>`;
       }).join('') : '<div class="panel-card" style="color:var(--text-2);font-size:12.5px;">Sin resultados en el dispositivo remoto.</div>'}</div>`;
-    })()}`;
+    })()}</div>`;
 
   $('btn-handoff-pull')?.addEventListener('click', async () => {
     toast('Transfiriendo reproducción a este PC...');
@@ -4317,6 +4438,12 @@ function renderRadio(root) {
   const st = state.status || {};
   const activeUrl = (st.isLiveRadio || state.browserRadio) ? (st.isLiveRadio ? (st.trackId || '') : `radio_${state.browserRadio?.station?.uuid || ''}`) : '';
   const favSet = new Set((state.radioFavorites || []).map((f) => f.url));
+  const RADIO_STRIPES = ['#6d5d9e', '#3e7a8c', '#8c4c57', '#4c806a', '#8c6d3e', '#56649c'];
+  const radioStripe = (name) => {
+    let h = 0;
+    for (let i = 0; i < (name || '').length; i++) h = ((h << 5) - h + name.charCodeAt(i)) | 0;
+    return RADIO_STRIPES[Math.abs(h) % RADIO_STRIPES.length];
+  };
 
   root.innerHTML = `
     <div class="row-between" style="margin-bottom:14px;gap:12px;flex-wrap:wrap;">
@@ -4353,7 +4480,7 @@ function renderRadio(root) {
       </div>
       <div>
         ${state.radioLoading && !state.radioStations.length
-          ? '<div class="panel-card" style="color:var(--text-2);font-size:13px;">Cargando estaciones en vivo...</div>'
+          ? `<div class="radio-grid">${'<div class="radio-skeleton"></div>'.repeat(12)}</div>`
           : (state.radioStations.length
             ? `<div class="radio-grid">
                 ${state.radioStations.map((s, idx) => {
@@ -4362,7 +4489,7 @@ function renderRadio(root) {
                   const isFlac = /^flac$/i.test(s.codec || '');
                   const sub = `${(s.codec || '').toUpperCase()}${s.bitrate > 0 ? ` ${s.bitrate}k` : ''}`.trim() || s.country || 'LIVE';
                   return `
-                    <div class="radio-card ${isPlaying ? 'playing' : ''}" style="background:${radioHashGrad(s.name)}" data-ridx="${idx}">
+                    <div class="radio-card ${isPlaying ? 'playing' : ''}" style="--radio-stripe:${radioStripe(s.name)}" data-ridx="${idx}">
                       ${isPlaying ? '<span class="radio-live-pill">LIVE</span>' : (isFlac ? '<span class="radio-flac-pill">FLAC</span>' : '')}
                       <button class="radio-fav-btn ${isFav ? 'active' : ''}" data-rfav="${idx}" title="Favorito">${SVG.heart}</button>
                       <div class="radio-card-art">
