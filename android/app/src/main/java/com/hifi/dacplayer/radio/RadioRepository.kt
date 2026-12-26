@@ -38,7 +38,8 @@ class RadioRepository(context: Context) {
         private val MIRRORS = listOf(
             "https://de1.api.radio-browser.info",
             "https://fi1.api.radio-browser.info",
-            "https://nl1.api.radio-browser.info"
+            "https://nl1.api.radio-browser.info",
+            "https://at1.api.radio-browser.info"
         )
     }
 
@@ -203,70 +204,38 @@ class RadioRepository(context: Context) {
         emptyList()
     }
 
-    private fun followRedirects(rawUrl: String, maxHops: Int = 5): String {
-        var cur = rawUrl
-        repeat(maxHops) {
-            val next = runCatching {
-                val conn = (URL(cur).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    instanceFollowRedirects = false
-                    connectTimeout = 4500
-                    readTimeout = 4500
-                    setRequestProperty("User-Agent", USER_AGENT)
-                    setRequestProperty("Range", "bytes=0-0")
-                }
-                try {
-                    val code = conn.responseCode
-                    if (code in listOf(301, 302, 303, 307, 308)) {
-                        val loc = conn.getHeaderField("Location")?.trim()
-                        if (!loc.isNullOrBlank()) URL(URL(cur), loc).toString() else null
-                    } else null
-                } finally {
-                    conn.disconnect()
-                }
-            }.getOrNull() ?: return cur
-            if (next == cur) return cur
-            cur = next
-        }
-        return cur
-    }
-
     suspend fun resolveStreamUrl(rawUrl: String): String = withContext(Dispatchers.IO) {
         val lower = rawUrl.substringBefore('?').lowercase()
         val isM3u = lower.endsWith(".m3u") || lower.endsWith(".m3u8")
         val isPls = lower.endsWith(".pls")
-        val unwrapped = if (!isM3u && !isPls) {
-            rawUrl
-        } else {
-            runCatching {
-                val conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4500
-                    readTimeout = 4500
-                    setRequestProperty("User-Agent", USER_AGENT)
+        if (!isM3u && !isPls) return@withContext rawUrl
+        runCatching {
+            val conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4500
+                readTimeout = 4500
+                setRequestProperty("User-Agent", USER_AGENT)
+            }
+            try {
+                if (conn.responseCode != 200) return@runCatching rawUrl
+                val text = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
+                if (isM3u && lower.endsWith(".m3u8") && ("#EXT-X-TARGETDURATION" in text || "#EXT-X-STREAM-INF" in text)) {
+                    return@runCatching rawUrl
                 }
-                try {
-                    if (conn.responseCode != 200) return@runCatching rawUrl
-                    val text = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
-                    if (isM3u && lower.endsWith(".m3u8") && ("#EXT-X-TARGETDURATION" in text || "#EXT-X-STREAM-INF" in text)) {
-                        return@runCatching rawUrl
+                for (rawLine in text.lineSequence()) {
+                    val line = rawLine.trim()
+                    if (line.isBlank() || line.startsWith("#")) continue
+                    if (isPls && line.startsWith("File1=", ignoreCase = true)) {
+                        val candidate = line.substring(6).trim()
+                        if (candidate.startsWith("http://") || candidate.startsWith("https://")) return@runCatching candidate
+                    } else if (isM3u && (line.startsWith("http://") || line.startsWith("https://"))) {
+                        return@runCatching line
                     }
-                    for (rawLine in text.lineSequence()) {
-                        val line = rawLine.trim()
-                        if (line.isBlank() || line.startsWith("#")) continue
-                        if (isPls && line.startsWith("File1=", ignoreCase = true)) {
-                            val candidate = line.substring(6).trim()
-                            if (candidate.startsWith("http://") || candidate.startsWith("https://")) return@runCatching candidate
-                        } else if (isM3u && (line.startsWith("http://") || line.startsWith("https://"))) {
-                            return@runCatching line
-                        }
-                    }
-                    rawUrl
-                } finally {
-                    conn.disconnect()
                 }
-            }.getOrDefault(rawUrl)
-        }
-        followRedirects(unwrapped)
+                rawUrl
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrDefault(rawUrl)
     }
 
     fun getCachedFavicon(url: String): Bitmap? = if (url.isBlank()) null else faviconCache.get(url)

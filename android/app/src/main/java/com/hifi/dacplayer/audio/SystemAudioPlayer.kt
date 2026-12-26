@@ -13,7 +13,20 @@ import android.media.MediaFormat
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.ParcelFileDescriptor
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes as Media3AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.hifi.dacplayer.nativeaudio.DsdPlaybackStatus
 import com.hifi.dacplayer.nativeaudio.NativeUsbBridge
 import com.hifi.dacplayer.util.DiagnosticLog
@@ -68,6 +81,12 @@ class SystemAudioPlayer(private val context: Context) {
     private val playerLock = Any()
 
     private var mediaPlayer: MediaPlayer? = null
+    private var exoThread: HandlerThread? = null
+    private var exoHandler: Handler? = null
+    @Volatile private var exoPlayer: ExoPlayer? = null
+    @Volatile private var exoActive: Boolean = false
+    @Volatile private var exoState: String = "IDLE"
+    @Volatile private var exoLastError: String? = null
     private var flacAudioTrack: AudioTrack? = null
     private var flacHandle: Long = 0L
     private var flacThread: Thread? = null
@@ -111,9 +130,38 @@ class SystemAudioPlayer(private val context: Context) {
         val isBluetooth: Boolean
     )
 
+    fun getLastError(): String? = exoLastError
+
+    private fun ensureExoHandler(): Handler {
+        val existing = exoHandler
+        if (existing != null && exoThread?.isAlive == true) return existing
+        val t = HandlerThread("KairoRadioExo").apply { start() }
+        val h = Handler(t.looper)
+        exoThread = t
+        exoHandler = h
+        return h
+    }
+
+    private fun runOnExoThreadSync(timeoutMs: Long = 5000L, block: () -> Unit) {
+        val h = exoHandler ?: return
+        if (Thread.currentThread() === exoThread) {
+            block()
+            return
+        }
+        val latch = CountDownLatch(1)
+        h.post {
+            try {
+                block()
+            } finally {
+                latch.countDown()
+            }
+        }
+        runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }
+    }
+
     val isActive: Boolean
         get() = synchronized(playerLock) {
-            (mediaPlayer != null || flacAudioTrack != null || pcmAudioTrack != null || dsdAudioTrack != null) && !isEndedState
+            exoActive || ((mediaPlayer != null || flacAudioTrack != null || pcmAudioTrack != null || dsdAudioTrack != null) && !isEndedState)
         }
 
     fun setHybridUsbApi34Enabled(enabled: Boolean) {
@@ -390,10 +438,12 @@ class SystemAudioPlayer(private val context: Context) {
         val isRemoteStream = scheme == "http" || scheme == "https"
         if (isRemoteStream) {
             // Nunca invocar MediaExtractor sobre streams HTTP/HTTPS infinitos (cuelga Icecast/Shoutcast)
-            currentContainer = "LIVE"
+            currentContainer = "EN VIVO"
             currentSampleRate = 44100
             currentChannels = 2
             currentBitsPerSample = 16
+            exoLastError = null
+            return playViaExoPlayerLocked(uri, displayName) ?: playViaMediaPlayerLocked(uri, displayName)
         } else {
             extractTrackMetadata(uri, displayName)
             val isFlac = lower.endsWith(".flac") ||
@@ -1013,6 +1063,123 @@ class SystemAudioPlayer(private val context: Context) {
         }
     }
 
+    @OptIn(UnstableApi::class)
+    private fun playViaExoPlayerLocked(uri: Uri, displayName: String): DsdPlaybackStatus? {
+        val handler = ensureExoHandler()
+        val readyLatch = CountDownLatch(1)
+        val readyOk = AtomicBoolean(false)
+        var created: ExoPlayer? = null
+
+        val posted = handler.post {
+            try {
+                val httpFactory = DefaultHttpDataSource.Factory()
+                    .setUserAgent("KAIROPlayer/0.3.4")
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(10_000)
+                    .setReadTimeoutMs(15_000)
+                val mediaSourceFactory = DefaultMediaSourceFactory(context)
+                    .setDataSourceFactory(httpFactory)
+                val player = ExoPlayer.Builder(context)
+                    .setLooper(handler.looper)
+                    .setMediaSourceFactory(mediaSourceFactory)
+                    .setAudioAttributes(
+                        Media3AudioAttributes.Builder()
+                            .setUsage(C.USAGE_MEDIA)
+                            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                            .build(),
+                        true
+                    )
+                    .setHandleAudioBecomingNoisy(true)
+                    .build()
+                created = player
+
+                player.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        when (playbackState) {
+                            Player.STATE_READY -> {
+                                exoState = if (player.playWhenReady) "PLAYING" else "PAUSED"
+                                readyOk.set(true)
+                                readyLatch.countDown()
+                            }
+                            Player.STATE_BUFFERING -> {
+                                if (readyOk.get()) {
+                                    exoState = if (player.playWhenReady) "PLAYING" else "PAUSED"
+                                }
+                            }
+                            Player.STATE_ENDED -> {
+                                exoState = "ENDED"
+                                readyLatch.countDown()
+                            }
+                            Player.STATE_IDLE -> {
+                                if (readyOk.get()) exoState = "IDLE"
+                            }
+                        }
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        exoState = when {
+                            isPlaying -> "PLAYING"
+                            isPausedState -> "PAUSED"
+                            else -> exoState
+                        }
+                    }
+
+                    override fun onTracksChanged(tracks: Tracks) {
+                        for (group in tracks.groups) {
+                            if (group.type == C.TRACK_TYPE_AUDIO && group.length > 0) {
+                                val fmt = group.getTrackFormat(0)
+                                if (fmt.sampleRate > 0) currentSampleRate = fmt.sampleRate
+                                if (fmt.channelCount in 1..2) currentChannels = fmt.channelCount
+                                break
+                            }
+                        }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        val msg = "${error.errorCodeName}: ${error.cause?.message ?: error.message ?: "stream error"}"
+                        exoLastError = msg
+                        exoState = "IDLE"
+                        DiagnosticLog.e(TAG, "ExoPlayer radio error for $displayName ($uri): $msg", error)
+                        readyLatch.countDown()
+                    }
+                })
+
+                player.setMediaItem(MediaItem.fromUri(uri))
+                player.playWhenReady = true
+                player.prepare()
+            } catch (e: Exception) {
+                exoLastError = e.message ?: "ExoPlayer init failed"
+                DiagnosticLog.e(TAG, "ExoPlayer init failed for $displayName", e)
+                runCatching { created?.release() }
+                created = null
+                readyLatch.countDown()
+            }
+        }
+        if (!posted) return null
+
+        val completed = runCatching { readyLatch.await(14_000L, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+        if (!completed || !readyOk.get() || created == null) {
+            if (!completed && exoLastError == null) exoLastError = "Timeout conectando al stream (14 s)"
+            val toRelease = created
+            if (toRelease != null) {
+                runOnExoThreadSync(2500L) {
+                    runCatching { toRelease.stop() }
+                    runCatching { toRelease.release() }
+                }
+            }
+            return null
+        }
+
+        exoPlayer = created
+        exoActive = true
+        exoState = "PLAYING"
+        durationSeconds = 0.0
+        isPausedState = false
+        isEndedState = false
+        DiagnosticLog.i(TAG, "ExoPlayer live radio started: $displayName ($currentSampleRate Hz / ${currentChannels}ch)")
+        return getStatusLocked()
+    }
+
     private fun playViaMediaPlayerLocked(uri: Uri, displayName: String): DsdPlaybackStatus? {
         val scheme = uri.scheme?.lowercase().orEmpty()
         val isRemote = scheme == "http" || scheme == "https"
@@ -1217,6 +1384,13 @@ class SystemAudioPlayer(private val context: Context) {
     }
 
     fun setPaused(paused: Boolean) = synchronized(playerLock) {
+        if (exoActive) {
+            val p = exoPlayer ?: return
+            isPausedState = paused
+            exoState = if (paused) "PAUSED" else "PLAYING"
+            exoHandler?.post { runCatching { p.playWhenReady = !paused } }
+            return
+        }
         if (flacAudioTrack != null) {
             if (isEndedState) return
             isPausedState = paused
@@ -1370,6 +1544,18 @@ class SystemAudioPlayer(private val context: Context) {
             }
         }
         mediaPlayer = null
+        if (exoActive || exoPlayer != null) {
+            val p = exoPlayer
+            exoActive = false
+            exoState = "IDLE"
+            exoPlayer = null
+            if (p != null) {
+                runOnExoThreadSync(2500L) {
+                    runCatching { p.stop() }
+                    runCatching { p.release() }
+                }
+            }
+        }
         negotiatedSampleRate = 0
         negotiatedEncoding = 0
         liveWaveform.fill(0f)
@@ -1415,6 +1601,17 @@ class SystemAudioPlayer(private val context: Context) {
     }
 
     private fun getStatusLocked(): DsdPlaybackStatus {
+        if (exoActive) {
+            return DsdPlaybackStatus(
+                state = if (isPausedState) "PAUSED" else exoState,
+                positionSeconds = 0.0,
+                durationSeconds = 0.0,
+                container = "EN VIVO",
+                pcmSampleRate = currentSampleRate,
+                pcmBitsPerSample = currentBitsPerSample,
+                channels = currentChannels
+            )
+        }
         if (flacAudioTrack != null) {
             val st = when {
                 isEndedState -> "ENDED"

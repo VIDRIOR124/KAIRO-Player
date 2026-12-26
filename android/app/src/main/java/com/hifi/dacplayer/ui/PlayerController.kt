@@ -2115,6 +2115,8 @@ class PlayerController(
         val state = _uiState.value
         if (state.dsdStatus.isActive) {
             setPlaybackPaused(state.dsdStatus.isPlaying)
+        } else if (state.isLiveRadio && state.activeRadioStation != null) {
+            playRadioStation(state.activeRadioStation)
         } else if (state.currentTrack != null) {
             val trackIdx = if (state.currentTrack.sacdTrackIndex >= 0) state.currentTrack.sacdTrackIndex else (state.sacdAlbum?.activeTrackIndex ?: 0)
             playTrackInternal(state.currentTrack, trackIdx)
@@ -2732,8 +2734,10 @@ class PlayerController(
                 )
                 showToast("EN VIVO: ${station.name}")
             } else {
-                _uiState.update { it.copy(isLiveRadio = false, lastError = "No se pudo abrir ${station.name}") }
-                showToast("No se pudo abrir ${station.name}")
+                val detail = systemPlayer.getLastError()?.take(90)
+                val msg = "No se pudo abrir ${station.name}${if (!detail.isNullOrBlank()) " ($detail)" else ""}"
+                _uiState.update { it.copy(isLiveRadio = false, lastError = msg) }
+                showToast(msg)
             }
         }
     }

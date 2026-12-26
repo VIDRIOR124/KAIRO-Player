@@ -205,6 +205,11 @@ fun RadioScreen(
                         color = HiFiColors.TextSecondary,
                         fontSize = 13.sp
                     )
+                    if (uiState.radioTag != "favorites") {
+                        OutlinedButton(onClick = { controller.loadRadioStations() }) {
+                            Text("Reintentar", fontSize = 12.sp)
+                        }
+                    }
                 }
             }
         } else {

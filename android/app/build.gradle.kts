@@ -12,7 +12,7 @@ android {
         applicationId = "com.hifi.dacplayer"
         minSdk = 26     // Android 8.0 — USB Host APIs stable
         targetSdk = 35
-        versionCode = 8
+        versionCode = 9
         versionName = "0.3.4-alpha"
         base.archivesName.set("KAIROPlayer")
 
@@ -116,6 +116,10 @@ dependencies {
 
     // MediaBrowserServiceCompat + MediaSessionCompat (Android Auto & MediaStyle)
     implementation("androidx.media:media:1.7.0")
+
+    // Media3 ExoPlayer — motor robusto para Radio en vivo (Icecast/Shoutcast, AAC+, MP3, FLAC, OGG, HLS)
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
 
     // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")
