@@ -712,22 +712,15 @@ fun HiFiPlayerScreen(
                 }
 
                 if (!isTablet) {
-                    val hideBottom = isHeaderCollapsed && KairoDesignStore.config.hideBottomBarOnScroll
-                    AnimatedVisibility(
-                        visible = !hideBottom,
-                        enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
-                        exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { it }
-                    ) {
-                        BottomAppleTabBar(
-                            activeTab = activeTab,
-                            isDacConnected = uiState.isDacConnected,
-                            isEqEnabled = uiState.eqState.enabled,
-                            onSelectTab = { tab ->
-                                selectedCollection = null
-                                activeTab = tab
-                            }
-                        )
-                    }
+                    BottomAppleTabBar(
+                        activeTab = activeTab,
+                        isDacConnected = uiState.isDacConnected,
+                        isEqEnabled = uiState.eqState.enabled,
+                        onSelectTab = { tab ->
+                            selectedCollection = null
+                            activeTab = tab
+                        }
+                    )
                 }
             }
             }

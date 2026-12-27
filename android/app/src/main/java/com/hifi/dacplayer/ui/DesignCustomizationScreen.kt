@@ -53,6 +53,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,25 +71,65 @@ import com.hifi.dacplayer.ui.theme.KairoDesignConfig
 import com.hifi.dacplayer.ui.theme.KairoDesignStore
 import com.hifi.dacplayer.ui.theme.KairoMonoFont
 import com.hifi.dacplayer.ui.theme.KairoRadii
+import com.hifi.dacplayer.ui.theme.KairoSansFont
 import kotlin.math.roundToInt
 
 private data class DesignPresetSpec(
     val id: String,
+    val category: String,
     val title: String,
     val subtitle: String,
     val bg: Color,
     val surface: Color,
     val accent: Color,
-    val radius: Float
+    val radius: Float,
+    val mono: Boolean = false
+)
+
+private val PRESET_CATEGORIES = listOf(
+    "all" to "Todos (16)",
+    "modern" to "Moderno",
+    "studio" to "Estudio Pro",
+    "atmosphere" to "Atmósfera",
+    "retro" to "Lúdico & Retro"
 )
 
 private val DESIGN_PRESETS = listOf(
-    DesignPresetSpec("expressive", "Expressive", "Suave · Naranja", Color(0xFF0D0E11), Color(0xFF1C1F26), Color(0xFFF26B3A), 16f),
-    DesignPresetSpec("amoled", "AMOLED Pure", "Negro real · Blanco", Color(0xFF000000), Color(0xFF15161A), Color(0xFFFFFFFF), 18f),
-    DesignPresetSpec("braun", "Neo-Hardware", "Recto · Consola", Color(0xFF121214), Color(0xFF23252A), Color(0xFFE65C2E), 4f),
-    DesignPresetSpec("ocean", "Midnight Ocean", "Azul noche · Glow", Color(0xFF0B0F19), Color(0xFF1A2236), Color(0xFF56B4FF), 18f),
-    DesignPresetSpec("velvet", "Velvet Sakura", "Sin bordes · Rosa", Color(0xFF0D0E11), Color(0xFF1C1F26), Color(0xFFFF8AB8), 22f),
-    DesignPresetSpec("emerald", "Emerald Studio", "Minimal · Verde", Color(0xFF121214), Color(0xFF23252A), Color(0xFF38C976), 12f)
+    // Moderno (5)
+    DesignPresetSpec("expressive", "modern", "Material Orgánico", "Suave · Cápsula viva", Color(0xFF0D0E11), Color(0xFF1C1F26), Color(0xFFF26B3A), 18f),
+    DesignPresetSpec("frosted_glass", "modern", "Cristal Translúcido", "Blur total · Carmesí", Color(0xFF101015), Color(0xFF252732), Color(0xFFFF4D6D), 16f),
+    DesignPresetSpec("acrylic_mica", "modern", "Mica & Acrílico", "Plano frío · Cielo", Color(0xFF14171E), Color(0xFF262C3A), Color(0xFF60CDFF), 8f),
+    DesignPresetSpec("one_reach", "modern", "Alcance Curvo", "Espacioso · Redondo", Color(0xFF000000), Color(0xFF15161A), Color(0xFF3E91FF), 24f),
+    DesignPresetSpec("dot_matrix", "modern", "Matriz Monocroma", "Mono · Alto contraste", Color(0xFF000000), Color(0xFF15161A), Color(0xFFE52421), 20f, mono = true),
+    // Estudio Pro (4)
+    DesignPresetSpec("braun", "studio", "Consola Anodizada", "Recto · Instrumento", Color(0xFF121214), Color(0xFF23252A), Color(0xFFE65C2E), 4f, mono = true),
+    DesignPresetSpec("pure_utility", "studio", "Compacto de Precisión", "Ultra-denso · Sobrio", Color(0xFF181A1F), Color(0xFF2A2E38), Color(0xFFA8B5C8), 2f, mono = true),
+    DesignPresetSpec("warm_collector", "studio", "Estantería Cálida", "Espresso · Dorado", Color(0xFF141210), Color(0xFF282420), Color(0xFFE5B546), 10f),
+    DesignPresetSpec("emerald", "studio", "Cabina Mastering", "Equilibrado · Verde", Color(0xFF121214), Color(0xFF23252A), Color(0xFF38C976), 12f),
+    // Atmósfera (3)
+    DesignPresetSpec("amoled", "atmosphere", "Tinta OLED Pura", "Negro absoluto · Blanco", Color(0xFF000000), Color(0xFF15161A), Color(0xFFFFFFFF), 18f),
+    DesignPresetSpec("ocean", "atmosphere", "Océano Profundo", "Azul noche · Glow", Color(0xFF0B0F19), Color(0xFF1A2236), Color(0xFF56B4FF), 18f),
+    DesignPresetSpec("velvet", "atmosphere", "Terciopelo Nocturno", "Ciruela · Sin bordes", Color(0xFF130D14), Color(0xFF291D2C), Color(0xFFFF8AB8), 22f),
+    // Lúdico & Retro (4)
+    DesignPresetSpec("tactical_hud", "retro", "HUD Táctico", "Cibernético · Cian", Color(0xFF070B12), Color(0xFF152236), Color(0xFF00F0FF), 3f, mono = true),
+    DesignPresetSpec("crimson_phantom", "retro", "Estilizado Urbano", "Corte recto · Escarlata", Color(0xFF000000), Color(0xFF15161A), Color(0xFFFF2A42), 4f),
+    DesignPresetSpec("handheld_retro", "retro", "Consola Portátil", "Fósforo verde · Retro", Color(0xFF0D1410), Color(0xFF1E2F25), Color(0xFFB8E986), 8f, mono = true),
+    DesignPresetSpec("synth_arcade", "retro", "Neón Nocturno", "Índigo · Violeta", Color(0xFF0D0A1A), Color(0xFF221B3D), Color(0xFFC77DFF), 16f)
+)
+
+private val SURFACE_WORLDS = listOf(
+    "obsidian" to "Obsidiana",
+    "amoled" to "OLED Puro",
+    "graphite" to "Grafito",
+    "midnight" to "Azul Noche",
+    "frosted" to "Cristal",
+    "mica" to "Mica",
+    "slate" to "Pizarra",
+    "espresso" to "Espresso",
+    "plum" to "Ciruela",
+    "cyber" to "Cibernético",
+    "forest" to "Bosque",
+    "indigo" to "Índigo"
 )
 
 private val ACCENT_SWATCHES = listOf(
@@ -97,9 +140,9 @@ private val ACCENT_SWATCHES = listOf(
     0xFFE5B546L, // Obi Gold
     0xFFFF8AB8L, // Sakura Pink
     0xFFB388FFL, // Lavender
-    0xFF26D0CEL, // Teal Cyan
-    0xFFFF5E5BL, // Coral Red
-    0xFFFFA94DL  // Amber
+    0xFF00F0FFL, // Cyber Cyan
+    0xFFFF2A42L, // Scarlet
+    0xFFB8E986L  // Phosphor Lime
 )
 
 private val RAINBOW_COLORS = listOf(
@@ -123,6 +166,11 @@ fun DesignCustomizationScreen(
     val context = LocalContext.current
     val cfg = KairoDesignStore.config
     val hsv = KairoDesignStore.toHsv(cfg.accentArgb)
+    var selectedCategory by remember { mutableStateOf("all") }
+    val visiblePresets = remember(selectedCategory) {
+        if (selectedCategory == "all") DESIGN_PRESETS
+        else DESIGN_PRESETS.filter { it.category == selectedCategory }
+    }
 
     Column(
         modifier = modifier
@@ -134,50 +182,136 @@ fun DesignCustomizationScreen(
         // 1. Live Interactive Preview Card
         LiveDesignPreviewCard(cfg = cfg, uiState = uiState)
 
-        // 2. Temas Rápidos (Presets en 1 toque)
-        StudioSectionCard(title = "TEMAS RÁPIDOS", subtitle = "Cambia paleta, bordes, barra y esquinas en un toque") {
+        // 2. Filosofías de Diseño (16 Presets en 4 categorías)
+        StudioSectionCard(
+            title = "FILOSOFÍAS DE DISEÑO (16)",
+            subtitle = "Explora estéticas modernas, de estudio, atmosféricas y retro en un toque"
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PRESET_CATEGORIES.forEach { (catId, catLabel) ->
+                    val sel = selectedCategory == catId
+                    val bg by animateColorAsState(
+                        if (sel) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated,
+                        tween(160),
+                        label = "catBg"
+                    )
+                    val fg by animateColorAsState(
+                        if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
+                        tween(160),
+                        label = "catFg"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(bg)
+                            .border(1.dp, if (sel) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle, CircleShape)
+                            .clickable { selectedCategory = catId }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(catLabel, color = fg, fontSize = 11.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                DESIGN_PRESETS.forEach { preset ->
+                visiblePresets.forEach { preset ->
                     val active = cfg.presetId == preset.id
+                    val shapeR = (preset.radius * 0.7f).coerceIn(4f, 18f).dp
                     Surface(
                         onClick = { KairoDesignStore.applyPreset(context, preset.id) },
-                        shape = RoundedCornerShape(KairoRadii.Card),
+                        shape = RoundedCornerShape(shapeR),
                         color = preset.surface,
                         border = BorderStroke(
                             width = if (active) 2.dp else 1.dp,
-                            color = if (active) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle
+                            color = if (active) preset.accent else Color.White.copy(alpha = 0.12f)
                         ),
-                        modifier = Modifier.width(134.dp)
+                        modifier = Modifier.width(148.dp)
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            // Miniature UI mockup inside card
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape((preset.radius * 0.45f).coerceIn(2f, 12f).dp))
+                                    .background(preset.bg)
+                                    .padding(7.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Box(Modifier.size(12.dp).clip(CircleShape).background(preset.bg).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape))
-                                    Box(Modifier.size(12.dp).clip(CircleShape).background(preset.accent))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(16.dp)
+                                            .clip(RoundedCornerShape((preset.radius * 0.35f).coerceIn(2f, 8f).dp))
+                                            .background(preset.accent.copy(alpha = 0.85f))
+                                    )
+                                    Box(
+                                        Modifier
+                                            .width(44.dp)
+                                            .height(5.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.25f))
+                                    )
+                                    Box(
+                                        Modifier
+                                            .width(20.dp)
+                                            .height(9.dp)
+                                            .clip(RoundedCornerShape((preset.radius * 0.4f).coerceIn(2f, 6f).dp))
+                                            .background(preset.accent)
+                                    )
                                 }
                                 Box(
-                                    modifier = Modifier
-                                        .width(24.dp)
-                                        .height(10.dp)
-                                        .clip(RoundedCornerShape((preset.radius * 0.4f).dp))
-                                        .background(preset.accent)
+                                    Modifier
+                                        .fillMaxWidth(0.75f)
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(preset.accent.copy(alpha = 0.55f))
                                 )
                             }
-                            Column {
-                                Text(preset.title, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                Text(preset.subtitle, color = HiFiColors.TextSecondary, fontSize = 10.sp, maxLines = 1)
+
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        preset.title,
+                                        color = Color.White,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = if (preset.mono) KairoMonoFont else KairoSansFont,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (preset.mono) {
+                                        Text(
+                                            "MONO",
+                                            color = preset.accent,
+                                            fontFamily = KairoMonoFont,
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Text(preset.subtitle, color = HiFiColors.TextSecondary, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -223,7 +357,7 @@ fun DesignCustomizationScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = null,
-                                tint = if (argb == 0xFFFFFFFFL || argb == 0xFFE5B546L || argb == 0xFFFF8AB8L || argb == 0xFF38C976L || argb == 0xFFFFA94DL || argb == 0xFF26D0CEL) Color(0xFF0D0E11) else Color(0xFF0D0E11),
+                                tint = Color(0xFF0D0E11),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -231,7 +365,6 @@ fun DesignCustomizationScreen(
                 }
             }
 
-            // Selector libre Tono (Hue) + Saturación
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Tono personalizado", color = HiFiColors.TextSecondary, fontSize = 11.sp)
@@ -282,8 +415,8 @@ fun DesignCustomizationScreen(
             }
 
             StudioOptionRow(
-                label = "Fondo de superficie",
-                options = listOf("obsidian" to "Obsidiana", "amoled" to "AMOLED", "graphite" to "Grafito", "midnight" to "Azul Noche"),
+                label = "Fondo de superficie (12)",
+                options = SURFACE_WORLDS,
                 selected = cfg.surfaceTheme,
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", surfaceTheme = v) } }
             )
@@ -296,8 +429,18 @@ fun DesignCustomizationScreen(
             )
         }
 
-        // 4. Geometría y Esquinas
-        StudioSectionCard(title = "GEOMETRÍA Y ESQUINAS", subtitle = "Radio global aplicado en tiempo real a tarjetas, portadas y botones") {
+        // 4. Geometría y Tipografía
+        StudioSectionCard(
+            title = "GEOMETRÍA Y TIPOGRAFÍA",
+            subtitle = "Radio global y familia tipográfica aplicados en vivo en toda la app"
+        ) {
+            StudioOptionRow(
+                label = "Tipografía principal",
+                options = listOf("sans" to "Moderna Sans", "mono" to "Técnica Mono"),
+                selected = if (cfg.useMonoTypography) "mono" else "sans",
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", useMonoTypography = (v == "mono")) } }
+            )
+
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Redondeo global", color = HiFiColors.TextSecondary, fontSize = 11.5.sp)
                 Text("${cfg.cornerRadiusDp.roundToInt()} dp", color = HiFiColors.AccentNowPlaying, fontFamily = KairoMonoFont, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
@@ -315,14 +458,17 @@ fun DesignCustomizationScreen(
             )
             StudioOptionRow(
                 label = "Atajos de forma",
-                options = listOf("4" to "Técnico 4", "12" to "Equil. 12", "16" to "Soft 16", "22" to "Cápsula 22"),
+                options = listOf("2" to "Sharp 2", "4" to "Recto 4", "10" to "Suave 10", "18" to "Orgánico 18", "24" to "Cápsula 24"),
                 selected = cfg.cornerRadiusDp.roundToInt().toString(),
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", cornerRadiusDp = v.toFloat()) } }
             )
         }
 
-        // 5. Barra Inferior y Scroll
-        StudioSectionCard(title = "BARRA INFERIOR Y SCROLL", subtitle = "Esconde elementos al navegar para priorizar la música") {
+        // 5. Barra Inferior y Scroll (sin auto-ocultar barra inferior)
+        StudioSectionCard(
+            title = "BARRA INFERIOR Y SCROLL",
+            subtitle = "La barra inferior permanece siempre visible mientras navegas"
+        ) {
             StudioOptionRow(
                 label = "Estilo de barra inferior",
                 options = listOf("capsule" to "Cápsula", "docked" to "Acoplada", "minimal" to "Minimal"),
@@ -336,16 +482,10 @@ fun DesignCustomizationScreen(
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", navLabelMode = v) } }
             )
             StudioToggleRow(
-                title = "Ocultar controles al hacer scroll",
+                title = "Ocultar controles superiores al hacer scroll",
                 subtitle = "Compacta cabecera, sub-pestañas e íconos secundarios al bajar",
                 checked = cfg.hideChromeOnScroll,
                 onCheckedChange = { on -> KairoDesignStore.update(context) { it.copy(hideChromeOnScroll = on) } }
-            )
-            StudioToggleRow(
-                title = "Auto-ocultar barra inferior al hacer scroll",
-                subtitle = "Libera toda la pantalla mientras recorres listas grandes",
-                checked = cfg.hideBottomBarOnScroll,
-                onCheckedChange = { on -> KairoDesignStore.update(context) { it.copy(hideBottomBarOnScroll = on) } }
             )
         }
 
@@ -373,13 +513,13 @@ fun DesignCustomizationScreen(
                 label = "Estilo de portada (Now Playing)",
                 options = listOf("rounded" to "Redondeada", "square" to "Cuadrada", "glow" to "Glow"),
                 selected = cfg.npArtworkStyle,
-                onSelect = { v -> KairoDesignStore.update(context) { it.copy(npArtworkStyle = v) } }
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npArtworkStyle = v) } }
             )
             StudioOptionRow(
                 label = "Botón Play / Pause (Now Playing)",
                 options = listOf("morphing_pill" to "Cápsula", "circle" to "Círculo", "minimal_icon" to "Minimal"),
                 selected = cfg.npPlayStyle,
-                onSelect = { v -> KairoDesignStore.update(context) { it.copy(npPlayStyle = v) } }
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npPlayStyle = v) } }
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -418,7 +558,7 @@ fun DesignCustomizationScreen(
                 label = "Densidad de canciones",
                 options = listOf("compact" to "Compacta", "comfortable" to "Cómoda", "spacious" to "Espaciosa"),
                 selected = cfg.listDensity,
-                onSelect = { v -> KairoDesignStore.update(context) { it.copy(listDensity = v) } }
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", listDensity = v) } }
             )
             StudioToggleRow(
                 title = "Mostrar badges DSD / HR / SQ",
@@ -436,7 +576,7 @@ fun DesignCustomizationScreen(
                 label = "Nivel de animaciones",
                 options = listOf("expressive" to "Expresivas", "subtle" to "Sutiles", "reduced" to "Reducidas"),
                 selected = cfg.animationsMode,
-                onSelect = { v -> KairoDesignStore.update(context) { it.copy(animationsMode = v) } }
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", animationsMode = v) } }
             )
         }
 
@@ -465,6 +605,7 @@ private fun LiveDesignPreviewCard(
 ) {
     val accent = HiFiColors.AccentNowPlaying
     val onAccent = HiFiColors.AccentOnFill
+    val activeFont = if (cfg.useMonoTypography) KairoMonoFont else KairoSansFont
     val cardR by animateDpAsState(KairoRadii.Card, tween(200), label = "prevCardR")
     val artR by animateDpAsState(KairoRadii.Artwork, tween(200), label = "prevArtR")
     val rowPadV = when (cfg.listDensity) {
@@ -498,7 +639,6 @@ private fun LiveDesignPreviewCard(
                 Text("VISTA PREVIA EN VIVO", color = accent, fontFamily = KairoMonoFont, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
             }
 
-            // Fila de canción de ejemplo
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -529,13 +669,14 @@ private fun LiveDesignPreviewCard(
                     Text(
                         uiState.currentTrack?.title ?: "Back In Black (Hi-Res)",
                         color = accent,
+                        fontFamily = activeFont,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(uiState.currentTrack?.artist ?: "AC/DC", color = HiFiColors.TextSecondary, fontSize = 10.5.sp, maxLines = 1)
+                        Text(uiState.currentTrack?.artist ?: "AC/DC", color = HiFiColors.TextSecondary, fontFamily = activeFont, fontSize = 10.5.sp, maxLines = 1)
                         if (cfg.showQualityBadges) {
                             Text(
                                 "HR",
@@ -553,7 +694,6 @@ private fun LiveDesignPreviewCard(
                 }
             }
 
-            // Mini-player de muestra
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -568,8 +708,8 @@ private fun LiveDesignPreviewCard(
                 ) {
                     Box(Modifier.size(28.dp).clip(RoundedCornerShape(artR)).background(HiFiColors.SurfaceElevated))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Mini-player", color = HiFiColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("Toca para expandir", color = HiFiColors.TextSecondary, fontSize = 9.5.sp)
+                        Text("Mini-player", color = HiFiColors.TextPrimary, fontFamily = activeFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Toca para expandir", color = HiFiColors.TextSecondary, fontFamily = activeFont, fontSize = 9.5.sp)
                     }
                     if (cfg.miniShowPrevNext) {
                         Icon(Icons.Rounded.SkipPrevious, null, tint = HiFiColors.TextPrimary, modifier = Modifier.size(16.dp))
@@ -598,7 +738,6 @@ private fun LiveDesignPreviewCard(
                 }
             }
 
-            // Barra inferior de muestra
             val navShape = when (cfg.navBarStyle) {
                 "docked" -> RoundedCornerShape(6.dp)
                 "minimal" -> CircleShape
@@ -643,6 +782,7 @@ private fun LiveDesignPreviewCard(
                             Text(
                                 lbl,
                                 color = if (active) accent else HiFiColors.TextMuted,
+                                fontFamily = activeFont,
                                 fontSize = 9.5.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                                 maxLines = 1
