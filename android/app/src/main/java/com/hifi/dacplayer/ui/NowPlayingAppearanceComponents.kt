@@ -1,6 +1,11 @@
 package com.hifi.dacplayer.ui
 
 import android.graphics.Bitmap
+import android.os.Build
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.platform.LocalContext
+import com.hifi.dacplayer.ui.theme.blurBitmapCompat
+import com.hifi.dacplayer.ui.theme.optimalArtworkDecodePx
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -314,11 +319,20 @@ fun NowPlayingBackgroundLayer(
                     label = "ambientArt"
                 ) { bmp ->
                     if (bmp != null) {
-                        val imgBmp = remember(bmp) { bmp.asImageBitmap() }
+                        val supportsNativeBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                        val imgBmp = if (supportsNativeBlur) {
+                            remember(bmp) { bmp.asImageBitmap() }
+                        } else {
+                            val compatRadius = ((if (isVivid) 6 else 10) * design.npBlurIntensity.coerceAtLeast(0.35f))
+                                .toInt()
+                                .coerceIn(3, 14)
+                            remember(bmp, compatRadius) { blurBitmapCompat(bmp, compatRadius).asImageBitmap() }
+                        }
                         Image(
                             bitmap = imgBmp,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
+                            filterQuality = if (supportsNativeBlur) FilterQuality.Low else FilterQuality.Medium,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
@@ -329,7 +343,13 @@ fun NowPlayingBackgroundLayer(
                                     translationY = p.y * 14.dp.toPx() + reactiveShiftY.dp.toPx()
                                     rotationZ = reactiveRot
                                 }
-                                .blur(blurDp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                                .then(
+                                    if (supportsNativeBlur) {
+                                        Modifier.blur(blurDp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                         )
                     } else {
                         Box(
@@ -1276,11 +1296,13 @@ fun FullBleedImmersiveCoverLayer(
     coverHeight: Dp,
     modifier: Modifier = Modifier
 ) {
-    val cachedHigh = remember(track?.id) { controller.getCachedArtwork(track?.id, 1440) }
-    val localHigh by produceState<Bitmap?>(initialValue = cachedHigh, key1 = track?.id) {
+    val context = LocalContext.current
+    val targetDecodePx = remember(context) { optimalArtworkDecodePx(context, highRes = true) }
+    val cachedHigh = remember(track?.id, targetDecodePx) { controller.getCachedArtwork(track?.id, targetDecodePx) }
+    val localHigh by produceState<Bitmap?>(initialValue = cachedHigh, key1 = track?.id, key2 = targetDecodePx) {
         value = cachedHigh
         if (cachedHigh == null && track != null && !isRemote && !isLiveRadio) {
-            value = controller.loadArtwork(track, 1440)
+            value = controller.loadArtwork(track, targetDecodePx)
         }
     }
     if (isLiveRadio) {
@@ -1500,12 +1522,14 @@ fun NowPlayingArtworkStage(
                     .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
             )
         } else {
+            val stageContext = LocalContext.current
+            val stageDecodePx = remember(stageContext) { optimalArtworkDecodePx(stageContext, highRes = true) }
             TrackArtwork(
                 track = track,
                 controller = controller,
                 size = 330.dp,
                 cornerRadius = cornerDp,
-                decodePx = 1440,
+                decodePx = stageDecodePx,
                 showObi = false,
                 modifier = m.clip(shape)
             )

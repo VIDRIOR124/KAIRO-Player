@@ -172,6 +172,8 @@ import com.hifi.dacplayer.ui.theme.KairoActiveFont
 import com.hifi.dacplayer.ui.theme.KairoDesignStore
 import com.hifi.dacplayer.ui.theme.KairoFontScale
 import com.hifi.dacplayer.ui.theme.KairoRadii
+import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
+import android.os.Build
 import com.hifi.dacplayer.usb.DacConnectionState
 import androidx.compose.material.icons.rounded.Palette
 import kotlin.math.max
@@ -474,7 +476,9 @@ fun NowPlayingScreen(
     val cfg = LocalConfiguration.current
     val screenW = cfg.screenWidthDp.dp
     val screenH = cfg.screenHeightDp.dp
-    val isWideTablet = screenW >= 720.dp && screenW > screenH * 0.9f
+    val windowMetrics = rememberKairoWindowMetrics()
+    val isWideTablet = windowMetrics.useTwoColumnNowPlaying
+    val isShortLandscape = windowMetrics.isCompactHeight && windowMetrics.isLandscape
     val isCompact = !isWideTablet && (screenH < 700.dp || screenW < 365.dp)
     val useFullBleedEdgeCover = (design.npLayoutStyle == "tonal_poster" || design.npLayoutStyle == "immersive_bleed") && centerMode == NowPlayingCenterMode.ARTWORK && !isWideTablet
 
@@ -521,13 +525,31 @@ fun NowPlayingScreen(
         val isImmersiveBleed = useFullBleedEdgeCover
         val isTonalPoster = design.npLayoutStyle == "tonal_poster" && centerMode == NowPlayingCenterMode.ARTWORK && !isWideTablet
         val isSheetDrawer = design.npLayoutStyle == "sheet_drawer" && centerMode == NowPlayingCenterMode.ARTWORK && !isWideTablet
-        val hPad = if (isTonalPoster) 18.dp else if (isImmersiveBleed) 16.dp else if (isCompact) 18.dp else 28.dp
-        val baseArtBoxSize = if (isWideTablet) {
-            minOf(screenW * 0.34f, screenH * 0.44f, 360.dp).coerceAtLeast(200.dp)
-        } else {
-            minOf(screenW - hPad * 2, screenH * (if (isCompact) 0.36f else 0.42f), 360.dp).coerceAtLeast(180.dp)
+        val hPad = when {
+            isShortLandscape -> 16.dp
+            windowMetrics.isNarrowPhone -> 14.dp
+            isTonalPoster -> 18.dp
+            isImmersiveBleed -> 16.dp
+            isCompact -> 18.dp
+            else -> 28.dp
         }
-        val artBoxSize = (baseArtBoxSize * design.npArtworkScale).coerceIn(150.dp, screenW - hPad)
+        val baseArtBoxSize = when {
+            isShortLandscape -> minOf(screenW * 0.34f, screenH * 0.56f, 220.dp).coerceAtLeast(130.dp)
+            isWideTablet -> minOf(screenW * 0.36f, screenH * 0.52f, 380.dp).coerceAtLeast(200.dp)
+            else -> minOf(screenW - hPad * 2, screenH * (if (isCompact) 0.36f else 0.42f), 360.dp).coerceAtLeast(170.dp)
+        }
+        val maxArtCap = if (isWideTablet) (screenW * 0.44f).coerceAtLeast(160.dp) else (screenW - hPad).coerceAtLeast(160.dp)
+        val artBoxSize = (baseArtBoxSize * design.npArtworkScale).coerceIn(130.dp, maxArtCap)
+        val lyricsPanelHeight = if (isWideTablet) {
+            (screenH - 130.dp).coerceIn(210.dp, 540.dp)
+        } else {
+            (screenH * 0.45f).coerceIn(240.dp, 480.dp)
+        }
+        val queuePanelHeight = if (isWideTablet) {
+            (screenH - 160.dp).coerceIn(190.dp, 500.dp)
+        } else {
+            (screenH * 0.40f).coerceIn(220.dp, 440.dp)
+        }
 
         Column(
             modifier = Modifier
@@ -707,7 +729,7 @@ fun NowPlayingScreen(
                                 onOpenManualSearch = { showLyricsSearchDialog = true },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(390.dp)
+                                    .height(lyricsPanelHeight)
                             )
                         }
                     }
@@ -810,7 +832,7 @@ fun NowPlayingScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(344.dp)
+                                    .height(queuePanelHeight)
                             ) {
                                 val qNorm = queueSearchQuery.trim().lowercase()
                                 if (isRemote) {
@@ -2461,10 +2483,20 @@ private fun AppleMusicLyricsPanel(
                                         scaleX = lineScale
                                         scaleY = lineScale
                                         transformOrigin = TransformOrigin(0f, 0.5f)
-                                        alpha = lineAlpha
+                                        alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                            lineAlpha
+                                        } else {
+                                            (lineAlpha * 0.85f).coerceIn(0.18f, 1f)
+                                        }
                                         translationY = lineOffsetY
                                     }
-                                    .blur(radius = lineBlur, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                                    .then(
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                            Modifier.blur(radius = lineBlur, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                                     .padding(vertical = 2.dp)
                             )
                         }
@@ -2739,9 +2771,15 @@ private fun AmbientWaveformLayer(
         }
     }
 
+    val supportsNativeBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     Canvas(
-        modifier = modifier
-            .blur(14.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+        modifier = modifier.then(
+            if (supportsNativeBlur) {
+                Modifier.blur(14.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+            } else {
+                Modifier
+            }
+        )
     ) {
         val w = size.width
         val h = size.height
@@ -2789,6 +2827,19 @@ private fun AmbientWaveformLayer(
             fillPath.close()
 
             drawPath(path = fillPath, brush = brush)
+            if (!supportsNativeBlur) {
+                // Halo suave de 2 pasadas en Android 8–11 donde Modifier.blur no aplica
+                drawPath(
+                    path = linePath,
+                    color = glow1.copy(alpha = (alphaStroke * 0.22f).coerceIn(0f, 1f)),
+                    style = Stroke(width = strokePx * 3.8f)
+                )
+                drawPath(
+                    path = linePath,
+                    color = glow2.copy(alpha = (alphaStroke * 0.42f).coerceIn(0f, 1f)),
+                    style = Stroke(width = strokePx * 2.0f)
+                )
+            }
             drawPath(
                 path = linePath,
                 color = glow1.copy(alpha = alphaStroke),

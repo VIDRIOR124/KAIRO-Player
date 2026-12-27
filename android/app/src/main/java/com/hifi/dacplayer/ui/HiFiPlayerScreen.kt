@@ -180,6 +180,7 @@ import com.hifi.dacplayer.nativeaudio.Uac2Capabilities
 import com.hifi.dacplayer.ui.theme.HiFiColors
 import com.hifi.dacplayer.ui.theme.KairoDesignStore
 import com.hifi.dacplayer.ui.theme.KairoRadii
+import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
 import com.hifi.dacplayer.usb.DacConnectionState
 import com.hifi.dacplayer.util.DiagnosticLog
 import kotlinx.coroutines.delay
@@ -390,7 +391,8 @@ fun HiFiPlayerScreen(
         modifier = modifier.fillMaxSize(),
         color = HiFiColors.Background
     ) {
-        val isTablet = LocalConfiguration.current.screenWidthDp >= 600
+        val windowMetrics = rememberKairoWindowMetrics()
+        val isTablet = windowMetrics.isTablet
         Box(modifier = Modifier.fillMaxSize()) {
             Row(modifier = Modifier.fillMaxSize()) {
                 if (isTablet) {
@@ -398,6 +400,8 @@ fun HiFiPlayerScreen(
                         activeTab = activeTab,
                         isDacConnected = uiState.isDacConnected,
                         isEqEnabled = uiState.eqState.enabled,
+                        expanded = windowMetrics.isExpandedTablet,
+                        compactHeight = windowMetrics.isCompactHeight,
                         onSelectTab = { tab ->
                             selectedCollection = null
                             activeTab = tab
@@ -1030,11 +1034,17 @@ private fun TopLibraryBar(
         label = "headerDividerAlpha"
     )
 
+    val topMetrics = rememberKairoWindowMetrics()
     Column(modifier = Modifier.fillMaxWidth().background(HiFiColors.Background)) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 8.dp, top = topPad, bottom = bottomPad),
+            .padding(
+                start = if (topMetrics.isNarrowPhone) 12.dp else 16.dp,
+                end = if (topMetrics.isNarrowPhone) 4.dp else 8.dp,
+                top = topPad,
+                bottom = bottomPad
+            ),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (isSubFilter) {
@@ -1269,11 +1279,15 @@ private fun NetworkConnectTabContent(
         }
     }
 
+    val netMetrics = rememberKairoWindowMetrics()
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
+            .widthIn(max = netMetrics.contentMaxWidth)
+            .fillMaxHeight()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(if (netMetrics.isNarrowPhone) 12.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Card(
@@ -1474,6 +1488,7 @@ private fun NetworkConnectTabContent(
             }
         }
         Spacer(Modifier.height(164.dp))
+    }
     }
 }
 
@@ -3176,11 +3191,15 @@ private fun DacHardwareTabContent(
     val conn = uiState.connectionState
     val stats by controller.liveEngineStats.collectAsState()
 
+    val dacMetrics = rememberKairoWindowMetrics()
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
+            .widthIn(max = dacMetrics.contentMaxWidth)
+            .fillMaxHeight()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(if (dacMetrics.isNarrowPhone) 12.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Actualizaciones primero en DAC & EQ (GitHub Releases, SHA-256)
@@ -3327,6 +3346,7 @@ private fun DacHardwareTabContent(
 
         CopyDiagnosticLogButton()
         Spacer(modifier = Modifier.height(164.dp))
+    }
     }
 }
 
@@ -4110,12 +4130,21 @@ private fun BottomAppleTabBar(
         isDocked -> HiFiColors.Surface
         else -> HiFiColors.SurfaceElevated.copy(alpha = 0.97f)
     }
+    val navMetrics = rememberKairoWindowMetrics()
+    val isNarrowNav = navMetrics.isNarrowPhone
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (isDocked) Modifier.background(navBg) else Modifier)
             .navigationBarsPadding()
-            .padding(horizontal = if (isDocked) 0.dp else 16.dp, vertical = if (isDocked) 0.dp else 8.dp),
+            .padding(
+                horizontal = when {
+                    isDocked -> 0.dp
+                    isNarrowNav -> 8.dp
+                    else -> 16.dp
+                },
+                vertical = if (isDocked) 0.dp else 8.dp
+            ),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -4129,7 +4158,7 @@ private fun BottomAppleTabBar(
                     color = if (isMinimal) Color.Transparent else HiFiColors.BorderSubtle,
                     shape = capsuleShape
                 )
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = if (isNarrowNav) 4.dp else 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -4164,7 +4193,11 @@ private fun BottomAppleTabBar(
                     label = "navIconScale"
                 )
                 val hPad by animateDpAsState(
-                    targetValue = if (selected && showLabel) 14.dp else 11.dp,
+                    targetValue = when {
+                        selected && showLabel -> if (isNarrowNav) 10.dp else 14.dp
+                        isNarrowNav -> 8.dp
+                        else -> 11.dp
+                    },
                     animationSpec = tween(200),
                     label = "navHPad"
                 )
@@ -4225,12 +4258,16 @@ private fun TabletSideNavRail(
     activeTab: LibraryTab,
     isDacConnected: Boolean,
     isEqEnabled: Boolean,
+    expanded: Boolean = false,
+    compactHeight: Boolean = false,
     onSelectTab: (LibraryTab) -> Unit
 ) {
+    val railWidth = if (expanded) 168.dp else 80.dp
+    val itemHeight = if (compactHeight) 46.dp else 54.dp
     Row(
         modifier = Modifier
             .fillMaxHeight()
-            .width(84.dp)
+            .width(railWidth)
             .background(Color(0xFF0F1013))
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -4240,10 +4277,21 @@ private fun TabletSideNavRail(
                 .weight(1f)
                 .fillMaxHeight()
                 .verticalScroll(rememberScrollState())
-                .padding(vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(vertical = if (compactHeight) 8.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compactHeight) 2.dp else 4.dp),
+            horizontalAlignment = if (expanded) Alignment.Start else Alignment.CenterHorizontally
         ) {
+            if (expanded) {
+                Text(
+                    text = "KAIRO",
+                    color = HiFiColors.AccentNowPlaying,
+                    fontFamily = KairoMonoFont,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp,
+                    modifier = Modifier.padding(start = 18.dp, bottom = 10.dp, top = 4.dp)
+                )
+            }
             LibraryTab.entries.forEach { tab ->
                 val selected = tab == activeTab
                 val tint = when {
@@ -4255,7 +4303,7 @@ private fun TabletSideNavRail(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
+                        .height(itemHeight)
                         .clickable { onSelectTab(tab) },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -4265,26 +4313,53 @@ private fun TabletSideNavRail(
                             .fillMaxHeight(0.62f)
                             .background(if (selected) HiFiColors.AccentNowPlaying else Color.Transparent)
                     )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.shortLabel,
-                            tint = tint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = tab.shortLabel,
-                            color = tint,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (expanded) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.title,
+                                tint = tint,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            Text(
+                                text = tab.shortLabel,
+                                color = tint,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.shortLabel,
+                                tint = tint,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            if (!compactHeight) {
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = tab.shortLabel,
+                                    color = tint,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }

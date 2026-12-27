@@ -12,12 +12,15 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -75,6 +78,7 @@ import com.hifi.dacplayer.ui.theme.HiFiColors
 import com.hifi.dacplayer.ui.theme.KairoActiveFont
 import com.hifi.dacplayer.ui.theme.KairoMonoFont
 import com.hifi.dacplayer.ui.theme.KairoRadii
+import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
 import java.util.Locale
 
 /**
@@ -157,11 +161,15 @@ private fun TelegramSetupAndTargetsView(
     var targetLabelInput by remember { mutableStateOf("") }
     var editingUsername by remember { mutableStateOf<String?>(null) }
 
+    val tgMetrics = rememberKairoWindowMetrics()
+    Box(modifier = modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
     Column(
-        modifier = modifier
-            .fillMaxSize()
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = tgMetrics.contentMaxWidth)
+            .fillMaxHeight()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = if (tgMetrics.isNarrowPhone) 12.dp else 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         TelegramDisclaimerBanner()
@@ -550,6 +558,7 @@ private fun TelegramSetupAndTargetsView(
 
         Spacer(Modifier.height(176.dp))
     }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -564,10 +573,14 @@ private fun TelegramMiniChatView(
     val msgs = TelegramTdClient.messages
     val busy = TelegramTdClient.isBusy
 
+    val chatMetrics = rememberKairoWindowMetrics()
+    Box(modifier = modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = chatMetrics.contentMaxWidth)
+            .fillMaxHeight()
+            .padding(horizontal = if (chatMetrics.isNarrowPhone) 10.dp else 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Header
@@ -767,6 +780,7 @@ private fun TelegramMiniChatView(
             }
             item { Spacer(Modifier.height(176.dp)) }
         }
+    }
     }
 }
 

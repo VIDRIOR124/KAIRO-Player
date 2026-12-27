@@ -74,6 +74,10 @@ import com.hifi.dacplayer.repo.DownloadStatus
 import com.hifi.dacplayer.repo.MusicRepoManager
 import com.hifi.dacplayer.repo.RemoteTrack
 import com.hifi.dacplayer.ui.theme.HiFiColors
+import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 
 /**
  * ════════════════════════════════════════════════════════════════════════════
@@ -193,9 +197,19 @@ fun RepositoriesScreen(
         )
     }
 
+    val repoMetrics = rememberKairoWindowMetrics()
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 156.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = repoMetrics.contentMaxWidth)
+            .fillMaxHeight(),
+        contentPadding = PaddingValues(
+            start = if (repoMetrics.isNarrowPhone) 12.dp else 16.dp,
+            end = if (repoMetrics.isNarrowPhone) 12.dp else 16.dp,
+            top = 10.dp,
+            bottom = 156.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Barra de acciones de Repositorios
@@ -579,6 +593,7 @@ fun RepositoriesScreen(
                 HorizontalDivider(color = HiFiColors.BorderSubtle.copy(alpha = 0.5f), thickness = 0.5.dp)
             }
         }
+    }
     }
 }
 

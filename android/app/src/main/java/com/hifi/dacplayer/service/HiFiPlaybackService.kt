@@ -109,9 +109,10 @@ class HiFiPlaybackService : MediaBrowserServiceCompat() {
                 putExtra(EXTRA_DURATION_MS, durationMs.coerceAtLeast(0L))
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
+                runCatching { context.startForegroundService(intent) }
+                    .onFailure { runCatching { context.startService(intent) } }
             } else {
-                context.startService(intent)
+                runCatching { context.startService(intent) }
             }
         }
 
@@ -139,7 +140,14 @@ class HiFiPlaybackService : MediaBrowserServiceCompat() {
             ACTION_STOP -> {
                 mediaSession?.isActive = false
                 releaseWakeLock()
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        stopForeground(true)
+                    }
+                }
                 stopSelf()
                 return START_NOT_STICKY
             }

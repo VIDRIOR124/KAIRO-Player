@@ -76,6 +76,10 @@ import com.hifi.dacplayer.audio.freqToLogFraction
 import com.hifi.dacplayer.audio.logFractionToFreq
 import com.hifi.dacplayer.dsp.AutoEqRepository
 import com.hifi.dacplayer.ui.theme.HiFiColors
+import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -141,11 +145,15 @@ fun EqualizerScreen(
         }
     }
 
+    val eqMetrics = rememberKairoWindowMetrics()
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
-        modifier = modifier
-            .fillMaxSize()
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = eqMetrics.contentMaxWidth)
+            .fillMaxHeight()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = if (eqMetrics.isNarrowPhone) 10.dp else 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Header con Switch Maestro: BIT-PERFECT BYPASS <-> 64-BIT DSP EQ
@@ -715,6 +723,7 @@ fun EqualizerScreen(
                 )
             }
         }
+    }
     }
 }
 

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,6 +76,7 @@ import com.hifi.dacplayer.ui.theme.KairoMonoFont
 import com.hifi.dacplayer.ui.theme.KairoRadii
 import com.hifi.dacplayer.ui.theme.KairoSansFont
 import com.hifi.dacplayer.ui.theme.kairoFontFamilyFor
+import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
 import kotlin.math.roundToInt
 
 private data class DesignPresetSpec(
@@ -196,11 +198,15 @@ fun DesignCustomizationScreen(
         else DESIGN_PRESETS.filter { it.category == selectedCategory }
     }
 
+    val designMetrics = rememberKairoWindowMetrics()
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
-        modifier = modifier
-            .fillMaxSize()
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = designMetrics.contentMaxWidth)
+            .fillMaxHeight()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = if (designMetrics.isNarrowPhone) 12.dp else 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1. Live Interactive Preview Card
@@ -773,6 +779,7 @@ fun DesignCustomizationScreen(
         }
 
         Spacer(Modifier.height(176.dp))
+    }
     }
 }
 

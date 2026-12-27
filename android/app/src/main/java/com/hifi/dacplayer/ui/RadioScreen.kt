@@ -38,6 +38,7 @@ import com.hifi.dacplayer.radio.RadioStation
 import com.hifi.dacplayer.ui.theme.HiFiColors
 import com.hifi.dacplayer.ui.theme.KairoMonoFont
 import com.hifi.dacplayer.ui.theme.KairoRadii
+import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
 import kotlin.math.abs
 
 private val RADIO_COUNTRIES = listOf(
@@ -102,9 +103,17 @@ fun RadioScreen(
     val activeCountryLabel = RADIO_COUNTRIES.firstOrNull { it.first == uiState.radioCountry }?.second ?: uiState.radioCountry
     val heroStation = uiState.activeRadioStation?.takeIf { uiState.isLiveRadio } ?: uiState.radioStations.firstOrNull()
 
+    val radioMetrics = rememberKairoWindowMetrics()
     val radioTopControls: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
+        ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 880.dp)
+                .padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Country selector + Add custom URL
@@ -226,12 +235,13 @@ fun RadioScreen(
                 )
             }
         }
+        }
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .padding(horizontal = if (radioMetrics.isNarrowPhone) 10.dp else 14.dp, vertical = 4.dp)
     ) {
         if (uiState.radioLoading && uiState.radioStations.isEmpty()) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -261,7 +271,7 @@ fun RadioScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Adaptive(minSize = 168.dp),
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -344,6 +354,14 @@ private fun RadioHeroCard(
             favicon = controller.loadRadioFavicon(station.favicon)
         }
     }
+    val heroMetrics = rememberKairoWindowMetrics()
+    val logoSize = when {
+        heroMetrics.isNarrowPhone -> 78.dp
+        heroMetrics.isTablet -> 112.dp
+        else -> 96.dp
+    }
+    val ctrlBtnSize = if (heroMetrics.isNarrowPhone) 30.dp else 34.dp
+    val ctrlIconSize = if (heroMetrics.isNarrowPhone) 16.dp else 18.dp
     Surface(
         shape = RoundedCornerShape(KairoRadii.Card),
         color = HiFiColors.Surface,
@@ -358,17 +376,17 @@ private fun RadioHeroCard(
                         listOf(HiFiColors.AccentNowPlaying.copy(alpha = if (isLive) 0.18f else 0.08f), Color.Transparent)
                     )
                 )
-                .padding(14.dp),
+                .padding(if (heroMetrics.isNarrowPhone) 11.dp else 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (heroMetrics.isNarrowPhone) 10.dp else 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(96.dp)
+                        .size(logoSize)
                         .clip(RoundedCornerShape(KairoRadii.Card))
                         .background(HiFiColors.SurfaceElevated)
                         .border(1.dp, if (isLive) HiFiColors.AccentNowPlaying.copy(alpha = 0.6f) else HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Card))
@@ -443,18 +461,18 @@ private fun RadioHeroCard(
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (heroMetrics.isNarrowPhone) 4.dp else 6.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(ctrlBtnSize)
                                 .clip(CircleShape)
                                 .background(HiFiColors.SurfaceElevated)
                                 .border(1.dp, HiFiColors.BorderSubtle, CircleShape)
                                 .clickable { controller.skipPreviousRadioStation() },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.SkipPrevious, "Anterior", tint = HiFiColors.TextPrimary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.SkipPrevious, "Anterior", tint = HiFiColors.TextPrimary, modifier = Modifier.size(ctrlIconSize))
                         }
                         Button(
                             onClick = onPlayPause,
@@ -463,27 +481,30 @@ private fun RadioHeroCard(
                                 containerColor = HiFiColors.AccentNowPlaying,
                                 contentColor = HiFiColors.AccentOnFill
                             ),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            modifier = Modifier.height(34.dp)
+                            contentPadding = PaddingValues(
+                                horizontal = if (heroMetrics.isNarrowPhone) 10.dp else 16.dp,
+                                vertical = 6.dp
+                            ),
+                            modifier = Modifier.height(ctrlBtnSize)
                         ) {
                             Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (isPlaying) "Pausa" else "Escuchar", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(if (heroMetrics.isNarrowPhone) 3.dp else 4.dp))
+                            Text(if (isPlaying) "Pausa" else "Escuchar", fontSize = if (heroMetrics.isNarrowPhone) 10.5.sp else 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(ctrlBtnSize)
                                 .clip(CircleShape)
                                 .background(HiFiColors.SurfaceElevated)
                                 .border(1.dp, HiFiColors.BorderSubtle, CircleShape)
                                 .clickable { controller.skipNextRadioStation() },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.SkipNext, "Siguiente", tint = HiFiColors.TextPrimary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.SkipNext, "Siguiente", tint = HiFiColors.TextPrimary, modifier = Modifier.size(ctrlIconSize))
                         }
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(ctrlBtnSize)
                                 .clip(CircleShape)
                                 .background(HiFiColors.SurfaceElevated)
                                 .border(1.dp, HiFiColors.BorderSubtle, CircleShape)
@@ -494,7 +515,7 @@ private fun RadioHeroCard(
                                 if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 "Favorito",
                                 tint = if (isFavorite) HiFiColors.AccentNowPlaying else HiFiColors.TextSecondary,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(if (heroMetrics.isNarrowPhone) 14.dp else 16.dp)
                             )
                         }
                     }
