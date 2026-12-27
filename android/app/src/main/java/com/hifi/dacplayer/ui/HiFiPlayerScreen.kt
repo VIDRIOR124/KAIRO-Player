@@ -726,21 +726,16 @@ fun HiFiPlayerScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .then(
-                        if (activeDesign.surfaceMaterial != "normal") {
-                            Modifier.background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        HiFiColors.Background.copy(alpha = 0.55f),
-                                        HiFiColors.Background.copy(alpha = 0.85f)
-                                    )
-                                )
-                            )
-                        } else {
-                            Modifier
-                        }
+                    .background(
+                        Brush.verticalGradient(
+                            0.00f to Color.Transparent,
+                            0.20f to HiFiColors.Background.copy(alpha = 0.28f),
+                            0.52f to HiFiColors.Background.copy(alpha = 0.72f),
+                            0.82f to HiFiColors.Background.copy(alpha = 0.94f),
+                            1.00f to HiFiColors.Background
+                        )
                     )
+                    .padding(top = 28.dp)
             ) {
                 AnimatedVisibility(
                     visible = uiState.toastMessage != null,
@@ -1096,19 +1091,24 @@ private fun TopLibraryBar(
         animationSpec = tween(200),
         label = "headerBottomPad"
     )
+    val isNormalSurface = KairoDesignStore.config.surfaceMaterial == "normal"
     val dividerAlpha by animateFloatAsState(
-        targetValue = if (collapsed) 0.7f else 0f,
+        targetValue = if (collapsed && isNormalSurface) 0.7f else 0f,
         animationSpec = tween(180),
         label = "headerDividerAlpha"
     )
 
     val topMetrics = rememberKairoWindowMetrics()
-    val topBarBg = when {
-        KairoDesignStore.config.surfaceMaterial == "normal" -> HiFiColors.Background
-        collapsed -> HiFiColors.Background.copy(alpha = 0.72f)
-        else -> Color.Transparent
+    val topBarBgMod = when {
+        isNormalSurface -> Modifier.background(HiFiColors.Background)
+        collapsed -> Modifier.background(
+            Brush.verticalGradient(
+                listOf(HiFiColors.Background.copy(alpha = 0.38f), Color.Transparent)
+            )
+        )
+        else -> Modifier
     }
-    Column(modifier = Modifier.fillMaxWidth().background(topBarBg)) {
+    Column(modifier = Modifier.fillMaxWidth().then(topBarBgMod)) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
