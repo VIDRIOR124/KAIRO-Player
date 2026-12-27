@@ -608,6 +608,12 @@ fun DesignCustomizationScreen(
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npBackgroundStyle = v) } }
             )
             StudioToggleRow(
+                title = "Blur reactivo a la música",
+                subtitle = "El fondo difuminado respira y se mueve al ritmo de la canción",
+                checked = cfg.npBlurReactive,
+                onCheckedChange = { on -> KairoDesignStore.update(context) { it.copy(npBlurReactive = on) } }
+            )
+            StudioToggleRow(
                 title = "Onda reactiva (Waveform)",
                 subtitle = "Visualizador detrás de la canción en el reproductor grande",
                 checked = cfg.npWaveformEnabled,

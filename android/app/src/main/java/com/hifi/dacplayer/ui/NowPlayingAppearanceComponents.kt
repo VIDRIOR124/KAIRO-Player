@@ -89,11 +89,21 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlin.math.cos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -217,11 +227,13 @@ private val WAVEFORM_BAR_HEIGHTS = FloatArray(36) { i ->
 }
 
 /**
- * Fondo visual modular de Now Playing (5 modos + waveform opcional).
+ * Fondo visual modular de Now Playing (6 modos + blur reactivo a la música + waveform opcional).
  */
 @Composable
 fun NowPlayingBackgroundLayer(
     design: KairoDesignConfig,
+    controller: PlayerController,
+    isPlaying: Boolean,
     artBitmap: Bitmap?,
     parallaxState: State<Offset>,
     bgTop: Color,
@@ -230,6 +242,56 @@ fun NowPlayingBackgroundLayer(
     modifier: Modifier = Modifier
 ) {
     val accent = HiFiColors.AccentNowPlaying
+    val isBlurMode = design.npBackgroundStyle == "blur" || design.npBackgroundStyle == "blur_vivid"
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var smoothBass by remember { mutableFloatStateOf(0f) }
+    var smoothMid by remember { mutableFloatStateOf(0f) }
+    var driftPhase by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(isPlaying, isBlurMode, design.npBlurReactive, lifecycleOwner) {
+        if (!isPlaying || !isBlurMode || !design.npBlurReactive) {
+            smoothBass = 0f
+            smoothMid = 0f
+            return@LaunchedEffect
+        }
+        val bins = FloatArray(64)
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val hasSig = controller.sampleLiveWaveform(bins)
+                var bassSum = 0f
+                var midSum = 0f
+                if (hasSig) {
+                    for (i in 0..10) bassSum += abs(bins[i])
+                    for (i in 12..44) midSum += abs(bins[i])
+                    bassSum = (bassSum / 11f * 2.4f).coerceIn(0f, 1f)
+                    midSum = (midSum / 33f * 2.6f).coerceIn(0f, 1f)
+                } else {
+                    bassSum = 0.22f + 0.14f * sin(driftPhase * 1.4f)
+                    midSum = 0.18f + 0.12f * cos(driftPhase * 0.9f)
+                }
+                smoothBass = smoothBass * 0.72f + bassSum * 0.28f
+                smoothMid = smoothMid * 0.76f + midSum * 0.24f
+                driftPhase += 0.032f + smoothBass * 0.068f
+                if (driftPhase > 628f) driftPhase -= 628f
+                delay(34L)
+            }
+        }
+    }
+
+    val reactiveScale = if (design.npBlurReactive && isPlaying) {
+        1.34f + smoothBass * 0.18f + sin(driftPhase * 0.65f) * 0.035f
+    } else 1.38f
+    val reactiveShiftX = if (design.npBlurReactive && isPlaying) {
+        cos(driftPhase * 0.85f) * (12f + smoothMid * 18f)
+    } else 0f
+    val reactiveShiftY = if (design.npBlurReactive && isPlaying) {
+        sin(driftPhase * 0.68f) * (10f + smoothBass * 16f)
+    } else 0f
+    val reactiveRot = if (design.npBlurReactive && isPlaying) {
+        sin(driftPhase * 0.45f) * (2.6f + smoothBass * 3.8f)
+    } else 0f
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -241,7 +303,7 @@ fun NowPlayingBackgroundLayer(
         when (design.npBackgroundStyle) {
             "blur", "blur_vivid" -> {
                 val isVivid = design.npBackgroundStyle == "blur_vivid"
-                val blurDp = ((if (isVivid) 0.72f else 0.90f) * design.npBlurIntensity.coerceAtLeast(0.28f) * 95f).coerceIn(18f, 95f).dp
+                val blurDp = ((if (isVivid) 0.70f else 0.88f) * design.npBlurIntensity.coerceAtLeast(0.28f) * 95f).coerceIn(18f, 95f).dp
                 Crossfade(
                     targetState = artBitmap,
                     animationSpec = tween(650),
@@ -257,10 +319,11 @@ fun NowPlayingBackgroundLayer(
                                 .fillMaxSize()
                                 .graphicsLayer {
                                     val p = parallaxState.value
-                                    scaleX = if (isVivid) 1.35f else 1.42f
-                                    scaleY = if (isVivid) 1.35f else 1.42f
-                                    translationX = p.x * 22.dp.toPx()
-                                    translationY = p.y * 16.dp.toPx()
+                                    scaleX = reactiveScale
+                                    scaleY = reactiveScale
+                                    translationX = p.x * 20.dp.toPx() + reactiveShiftX.dp.toPx()
+                                    translationY = p.y * 14.dp.toPx() + reactiveShiftY.dp.toPx()
+                                    rotationZ = reactiveRot
                                 }
                                 .blur(blurDp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                         )
@@ -274,6 +337,40 @@ fun NowPlayingBackgroundLayer(
                         )
                     }
                 }
+                if (design.npBlurReactive && isPlaying) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val cx1 = size.width * (0.30f + 0.24f * cos(driftPhase * 0.7f))
+                        val cy1 = size.height * (0.64f + 0.14f * sin(driftPhase * 0.55f))
+                        val r1 = size.width * (0.58f + smoothBass * 0.28f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    bgTop.copy(alpha = (0.14f + smoothBass * 0.26f).coerceIn(0f, 0.42f)),
+                                    Color.Transparent
+                                ),
+                                center = Offset(cx1, cy1),
+                                radius = r1
+                            ),
+                            radius = r1,
+                            center = Offset(cx1, cy1)
+                        )
+                        val cx2 = size.width * (0.72f - 0.22f * sin(driftPhase * 0.6f))
+                        val cy2 = size.height * (0.78f - 0.12f * cos(driftPhase * 0.5f))
+                        val r2 = size.width * (0.52f + smoothMid * 0.24f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    bgMid.copy(alpha = (0.12f + smoothMid * 0.24f).coerceIn(0f, 0.38f)),
+                                    Color.Transparent
+                                ),
+                                center = Offset(cx2, cy2),
+                                radius = r2
+                            ),
+                            radius = r2,
+                            center = Offset(cx2, cy2)
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -281,18 +378,18 @@ fun NowPlayingBackgroundLayer(
                             if (isVivid) {
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color(0x2E0A0B0E),
-                                        bgTop.copy(alpha = 0.24f),
-                                        Color(0x6E0D0E11),
-                                        Color(0xB80D0E11)
+                                        Color(0x200A0B0E),
+                                        bgTop.copy(alpha = 0.18f),
+                                        Color(0x5A0D0E11),
+                                        Color(0xA80D0E11)
                                     )
                                 )
                             } else {
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color(0x520D0E11),
-                                        Color(0x880D0E11),
-                                        Color(0xD00D0E11)
+                                        Color(0x4C0D0E11),
+                                        Color(0x820D0E11),
+                                        Color(0xCC0D0E11)
                                     )
                                 )
                             }
@@ -1046,7 +1143,94 @@ fun NowPlayingTransportIcon(
 }
 
 /**
- * Escenario de portada con los 6 estilos de reproductor grande.
+ * Portada inmersiva edge-to-edge (0 dp lateral/superior) que se disuelve con máscara alpha GPU
+ * directamente sobre la extensión difuminada reactiva inferior.
+ */
+@Composable
+fun FullBleedImmersiveCoverLayer(
+    isLiveRadio: Boolean,
+    isRemote: Boolean,
+    radioFaviconBitmap: Bitmap?,
+    remoteArtwork: Bitmap?,
+    track: LibraryTrack?,
+    controller: PlayerController,
+    displayTitle: String,
+    artScale: Float,
+    coverHeight: Dp,
+    modifier: Modifier = Modifier
+) {
+    val cachedHigh = remember(track?.id) { controller.getCachedArtwork(track?.id, 1024) }
+    val localHigh by produceState<Bitmap?>(initialValue = cachedHigh, key1 = track?.id) {
+        value = cachedHigh
+        if (cachedHigh == null && track != null && !isRemote && !isLiveRadio) {
+            value = controller.loadArtwork(track, 1024)
+        }
+    }
+    val bmp = when {
+        isLiveRadio -> radioFaviconBitmap
+        isRemote -> remoteArtwork
+        else -> localHigh
+    }
+    if (bmp != null) {
+        val imgBmp = remember(bmp) { bmp.asImageBitmap() }
+        Image(
+            bitmap = imgBmp,
+            contentDescription = displayTitle,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .fillMaxWidth()
+                .height(coverHeight)
+                .graphicsLayer {
+                    val s = 0.99f + 0.025f * artScale
+                    scaleX = s
+                    scaleY = s
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Black,
+                            0.56f to Color.Black,
+                            0.78f to Color(0x88000000),
+                            1.0f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
+        )
+    } else if (isLiveRadio) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(coverHeight)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Black,
+                            0.58f to Color.Black,
+                            1.0f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
+                .background(HiFiColors.SurfaceElevated),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Radio,
+                contentDescription = displayTitle,
+                tint = HiFiColors.AccentNowPlaying.copy(alpha = 0.85f),
+                modifier = Modifier.size(96.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Escenario de portada con los 10 estilos de reproductor grande.
  */
 @Composable
 fun NowPlayingArtworkStage(
@@ -1068,6 +1252,8 @@ fun NowPlayingArtworkStage(
     displayArtistLabel: String = "",
     outputName: String = "",
     volumePercent: Int = 100,
+    fullBleedHandledExternally: Boolean = false,
+    fullBleedSpacerHeight: Dp = 280.dp,
     modifier: Modifier = Modifier
 ) {
     val accent = HiFiColors.AccentNowPlaying
@@ -1162,32 +1348,36 @@ fun NowPlayingArtworkStage(
 
     when (layout) {
         "tonal_poster" -> {
-            val useSoftMask = design.npBackgroundStyle == "blur" || design.npBackgroundStyle == "blur_vivid"
-            Box(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.96f)
-                    .graphicsLayer {
-                        val s = 0.98f + 0.02f * artScale
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .clip(RoundedCornerShape(if (useSoftMask) 16.dp else 0.dp))
-            ) {
-                RenderArtImage(RoundedCornerShape(if (useSoftMask) 16.dp else 0.dp), if (useSoftMask) 16.dp else 0.dp)
+            if (fullBleedHandledExternally) {
+                Spacer(modifier = modifier.fillMaxWidth().height(fullBleedSpacerHeight))
+            } else {
+                val useSoftMask = design.npBackgroundStyle == "blur" || design.npBackgroundStyle == "blur_vivid"
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Black.copy(alpha = 0.16f),
-                                0.22f to Color.Transparent,
-                                0.60f to Color.Transparent,
-                                0.88f to bgTop.copy(alpha = if (useSoftMask) 0.45f else 0.72f),
-                                1.0f to bgTop.copy(alpha = if (useSoftMask) 0.72f else 0.94f)
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.96f)
+                        .graphicsLayer {
+                            val s = 0.98f + 0.02f * artScale
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .clip(RoundedCornerShape(if (useSoftMask) 16.dp else 0.dp))
+                ) {
+                    RenderArtImage(RoundedCornerShape(if (useSoftMask) 16.dp else 0.dp), if (useSoftMask) 16.dp else 0.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Black.copy(alpha = 0.16f),
+                                    0.22f to Color.Transparent,
+                                    0.60f to Color.Transparent,
+                                    0.88f to bgTop.copy(alpha = if (useSoftMask) 0.45f else 0.72f),
+                                    1.0f to bgTop.copy(alpha = if (useSoftMask) 0.72f else 0.94f)
+                                )
                             )
-                        )
-                )
+                    )
+                }
             }
         }
 
@@ -1390,29 +1580,33 @@ fun NowPlayingArtworkStage(
         }
 
         "immersive_bleed" -> {
-            Box(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1.02f)
-                    .graphicsLayer {
-                        val s = 0.96f + 0.04f * artScale
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .clip(RoundedCornerShape(KairoRadii.Card.coerceAtLeast(8.dp)))
-            ) {
-                RenderArtImage(RoundedCornerShape(KairoRadii.Card.coerceAtLeast(8.dp)), KairoRadii.Card.coerceAtLeast(8.dp))
+            if (fullBleedHandledExternally) {
+                Spacer(modifier = modifier.fillMaxWidth().height(fullBleedSpacerHeight))
+            } else {
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Transparent,
-                                0.62f to Color.Transparent,
-                                1.0f to HiFiColors.Background.copy(alpha = 0.92f)
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1.02f)
+                        .graphicsLayer {
+                            val s = 0.96f + 0.04f * artScale
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .clip(RoundedCornerShape(KairoRadii.Card.coerceAtLeast(8.dp)))
+                ) {
+                    RenderArtImage(RoundedCornerShape(KairoRadii.Card.coerceAtLeast(8.dp)), KairoRadii.Card.coerceAtLeast(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    0.62f to Color.Transparent,
+                                    1.0f to HiFiColors.Background.copy(alpha = 0.92f)
+                                )
                             )
-                        )
-                )
+                    )
+                }
             }
         }
 
@@ -1731,7 +1925,14 @@ fun NowPlayingAppearanceSheet(
 
             HorizontalDivider(color = HiFiColors.BorderSubtle)
 
-            // 4. Fondo y Onda reactiva (Waveform movido aquí)
+            // 4. Fondo, blur reactivo y Onda reactiva (Waveform)
+            SheetToggleRow(
+                title = "Blur reactivo a la música",
+                subtitle = "El fondo difuminado respira y se mueve al ritmo de la canción",
+                checked = design.npBlurReactive,
+                onCheckedChange = { on -> KairoDesignStore.update(context) { it.copy(npBlurReactive = on) } }
+            )
+
             SheetToggleRow(
                 title = "Onda reactiva (Waveform)",
                 subtitle = "Muestra el visualizador de audio detrás de la canción",

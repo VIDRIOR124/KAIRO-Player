@@ -175,6 +175,7 @@ data class KairoDesignConfig(
     val npSeekbarStyle: String = "smooth_pill",     // smooth_pill | pill_stem | dotted_rail | squiggly_wave | needle_bar | segmented_bars | pixel_blocks | neon_glow
     val npIconPack: String = "rounded",             // rounded | outlined | sharp | bold_glyph | wire_minimal | split_capsule | pixel_retro | tonal_boxes
     val npBackgroundStyle: String = "blur_vivid",   // blur_vivid | blur | gradient | amoled_pure | cyber_grid | crt_scanlines
+    val npBlurReactive: Boolean = true,
     val npWaveformEnabled: Boolean = true,
     val npShowQualityBadge: Boolean = true,
     val npShowShuffleRepeat: Boolean = true,
@@ -225,6 +226,7 @@ object KairoDesignStore {
             npSeekbarStyle = sp.getString("np_seekbar_style", "smooth_pill") ?: "smooth_pill",
             npIconPack = sp.getString("np_icon_pack", "rounded") ?: "rounded",
             npBackgroundStyle = sp.getString("np_background_style", "blur_vivid") ?: "blur_vivid",
+            npBlurReactive = sp.getBoolean("np_blur_reactive", true),
             npWaveformEnabled = resolvedWave,
             npShowQualityBadge = sp.getBoolean("np_show_quality_badge", true),
             npShowShuffleRepeat = sp.getBoolean("np_show_shuffle_repeat", true),
@@ -531,6 +533,7 @@ object KairoDesignStore {
             .putString("np_seekbar_style", c.npSeekbarStyle)
             .putString("np_icon_pack", c.npIconPack)
             .putString("np_background_style", c.npBackgroundStyle)
+            .putBoolean("np_blur_reactive", c.npBlurReactive)
             .putBoolean("np_waveform_enabled", c.npWaveformEnabled)
             .putBoolean("np_show_quality_badge", c.npShowQualityBadge)
             .putBoolean("np_show_shuffle_repeat", c.npShowShuffleRepeat)

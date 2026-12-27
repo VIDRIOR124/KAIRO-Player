@@ -469,6 +469,13 @@ fun NowPlayingScreen(
         label = "artScale"
     )
 
+    val cfg = LocalConfiguration.current
+    val screenW = cfg.screenWidthDp.dp
+    val screenH = cfg.screenHeightDp.dp
+    val isWideTablet = screenW >= 720.dp && screenW > screenH * 0.9f
+    val isCompact = !isWideTablet && (screenH < 700.dp || screenW < 365.dp)
+    val useFullBleedEdgeCover = (design.npLayoutStyle == "tonal_poster" || design.npLayoutStyle == "immersive_bleed") && centerMode == NowPlayingCenterMode.ARTWORK && !isWideTablet
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -476,6 +483,8 @@ fun NowPlayingScreen(
     ) {
         NowPlayingBackgroundLayer(
             design = design,
+            controller = controller,
+            isPlaying = isPlayingNow,
             artBitmap = artBitmap,
             parallaxState = parallaxState,
             bgTop = bgTop,
@@ -492,12 +501,22 @@ fun NowPlayingScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        val cfg = LocalConfiguration.current
-        val screenW = cfg.screenWidthDp.dp
-        val screenH = cfg.screenHeightDp.dp
-        val isWideTablet = screenW >= 720.dp && screenW > screenH * 0.9f
-        val isCompact = !isWideTablet && (screenH < 700.dp || screenW < 365.dp)
-        val isImmersiveBleed = (design.npLayoutStyle == "immersive_bleed" || design.npLayoutStyle == "tonal_poster") && centerMode == NowPlayingCenterMode.ARTWORK && !isWideTablet
+        if (useFullBleedEdgeCover) {
+            FullBleedImmersiveCoverLayer(
+                isLiveRadio = isLiveRadio,
+                isRemote = isRemote,
+                radioFaviconBitmap = radioFaviconBitmap,
+                remoteArtwork = uiState.remoteArtwork,
+                track = track,
+                controller = controller,
+                displayTitle = displayTitle,
+                artScale = artScale,
+                coverHeight = (screenH * 0.58f).coerceIn(320.dp, 540.dp),
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        }
+
+        val isImmersiveBleed = useFullBleedEdgeCover
         val isTonalPoster = design.npLayoutStyle == "tonal_poster" && centerMode == NowPlayingCenterMode.ARTWORK && !isWideTablet
         val isSheetDrawer = design.npLayoutStyle == "sheet_drawer" && centerMode == NowPlayingCenterMode.ARTWORK && !isWideTablet
         val hPad = if (isTonalPoster) 18.dp else if (isImmersiveBleed) 16.dp else if (isCompact) 18.dp else 28.dp
@@ -532,8 +551,8 @@ fun NowPlayingScreen(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .background(if (useFullBleedEdgeCover) Color.Black.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, Color.White.copy(alpha = if (useFullBleedEdgeCover) 0.24f else 0.14f), CircleShape)
                         .clickable { onCollapse() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -583,13 +602,19 @@ fun NowPlayingScreen(
                         .size(34.dp)
                         .clip(topBtnShape)
                         .background(
-                            if (showAppearanceSheet) HiFiColors.AccentNowPlaying.copy(alpha = 0.24f)
-                            else Color.White.copy(alpha = 0.08f)
+                            when {
+                                showAppearanceSheet -> HiFiColors.AccentNowPlaying.copy(alpha = 0.24f)
+                                useFullBleedEdgeCover -> Color.Black.copy(alpha = 0.28f)
+                                else -> Color.White.copy(alpha = 0.08f)
+                            }
                         )
                         .border(
                             1.dp,
-                            if (showAppearanceSheet) HiFiColors.AccentNowPlaying.copy(alpha = 0.78f)
-                            else Color.White.copy(alpha = 0.14f),
+                            when {
+                                showAppearanceSheet -> HiFiColors.AccentNowPlaying.copy(alpha = 0.78f)
+                                useFullBleedEdgeCover -> Color.White.copy(alpha = 0.24f)
+                                else -> Color.White.copy(alpha = 0.14f)
+                            },
                             topBtnShape
                         )
                         .clickable { showAppearanceSheet = true },
@@ -1060,7 +1085,9 @@ fun NowPlayingScreen(
                             parallaxState = parallaxState,
                             displayArtistLabel = displayArtist,
                             outputName = outputName,
-                            volumePercent = uiState.volumePercent
+                            volumePercent = uiState.volumePercent,
+                            fullBleedHandledExternally = useFullBleedEdgeCover,
+                            fullBleedSpacerHeight = (screenH * 0.38f).coerceIn(220.dp, 370.dp)
                         )
                     }
                 }
