@@ -5,12 +5,15 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Build
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -19,13 +22,22 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -39,6 +51,47 @@ import com.hifi.dacplayer.ui.theme.KairoDesignStore
  * con parallax coherente sin pasar props manualmente por cada pantalla.
  */
 val LocalKairoParallax = staticCompositionLocalOf<State<Offset>> { mutableStateOf(Offset.Zero) }
+
+/**
+ * Captura real en GPU del contenido desplazable (Android 12+ / Compose 1.7
+ * GraphicsLayer + BlurEffect) para aplicar desenfoque de fondo real debajo de
+ * mini-player, barra inferior y controles translúcidos — cero dependencias extra.
+ */
+class KairoBackdropState(val sourceLayer: GraphicsLayer) {
+    var sourceWindowPos by mutableStateOf(Offset.Zero)
+    var hasRecorded by mutableStateOf(false)
+}
+
+val LocalKairoBackdrop = staticCompositionLocalOf<KairoBackdropState?> { null }
+
+@Composable
+fun rememberKairoBackdropState(): KairoBackdropState {
+    val layer = rememberGraphicsLayer()
+    return remember(layer) { KairoBackdropState(layer) }
+}
+
+/**
+ * Marca el contenedor de contenido cuyo renderizado se captura para el blur
+ * real de las superficies de cristal superpuestas. Sin costo cuando [active]
+ * es false o en Android < 12.
+ */
+fun Modifier.kairoBackdropSource(
+    state: KairoBackdropState,
+    active: Boolean
+): Modifier {
+    if (!active || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
+    return this
+        .onGloballyPositioned { coords ->
+            state.sourceWindowPos = coords.positionInWindow()
+        }
+        .drawWithContent {
+            state.sourceLayer.record {
+                this@drawWithContent.drawContent()
+            }
+            state.hasRecorded = true
+            drawLayer(state.sourceLayer)
+        }
+}
 
 /**
  * 6 materiales de transparencia / cristal disponibles en toda la app.
@@ -153,7 +206,9 @@ fun rememberDeviceParallax(enabled: Boolean = true): State<Offset> {
 /**
  * Superficie unificada que aplica el material de transparencia seleccionado
  * (Normal, Cristal Líquido, Cristal 2000s, Acrílico, Vidrio Ahumado o Prisma)
- * con brillos especulares reactivos al parallax del dispositivo.
+ * con brillos especulares reactivos al parallax y desenfoque GPU real de fondo
+ * cuando [useLiveBackdropBlur] es true (Android 12+), o velo esmerilado de
+ * alta legibilidad en Android 8–11 para que el texto de atrás nunca se encime.
  */
 @Composable
 fun Modifier.kairoMaterialSurface(
@@ -162,7 +217,8 @@ fun Modifier.kairoMaterialSurface(
     accentTint: Color = HiFiColors.AccentNowPlaying,
     elevated: Boolean = false,
     borderColor: Color = HiFiColors.BorderSubtle,
-    isControl: Boolean = false
+    isControl: Boolean = false,
+    useLiveBackdropBlur: Boolean = false
 ): Modifier {
     val design = KairoDesignStore.config
     val material = design.surfaceMaterial
@@ -173,8 +229,23 @@ fun Modifier.kairoMaterialSurface(
         else -> 1f
     }
     val parallaxState = LocalKairoParallax.current
+    val backdropState = LocalKairoBackdrop.current
+    val canLiveBlur = useLiveBackdropBlur &&
+        material != "normal" &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        backdropState != null
+    val blurLayer = if (canLiveBlur) rememberGraphicsLayer() else null
+    var overlayPos by remember { mutableStateOf(Offset.Zero) }
 
-    return this
+    val positionedMod = if (canLiveBlur) {
+        this.onGloballyPositioned { coords ->
+            overlayPos = coords.positionInWindow()
+        }
+    } else {
+        this
+    }
+
+    return positionedMod
         .clip(shape)
         .drawBehind {
             val w = size.width
@@ -182,16 +253,59 @@ fun Modifier.kairoMaterialSurface(
             val px = parallaxState.value.x * pScale
             val py = parallaxState.value.y * pScale
 
+            val drewLiveBlur = if (
+                canLiveBlur &&
+                blurLayer != null &&
+                backdropState != null &&
+                backdropState.hasRecorded &&
+                w >= 2f &&
+                h >= 2f
+            ) {
+                val blurDp = when (material) {
+                    "liquid_glass" -> 22.dp
+                    "glossy_2000s" -> 18.dp
+                    "frosted_acrylic" -> 26.dp
+                    "smoked_glass" -> 16.dp
+                    "holo_prism" -> 20.dp
+                    else -> 0.dp
+                }
+                val blurPx = blurDp.toPx()
+                if (blurPx > 0.5f) {
+                    blurLayer.renderEffect = BlurEffect(blurPx, blurPx, TileMode.Clamp)
+                }
+                val dx = backdropState.sourceWindowPos.x - overlayPos.x
+                val dy = backdropState.sourceWindowPos.y - overlayPos.y
+                val rw = w.toInt().coerceAtLeast(1)
+                val rh = h.toInt().coerceAtLeast(1)
+                blurLayer.record(size = IntSize(rw, rh)) {
+                    // Base oscura sutil para evitar bordes vacíos del clamp
+                    drawRect(HiFiColors.Background)
+                    translate(left = dx, top = dy) {
+                        drawLayer(backdropState.sourceLayer)
+                    }
+                }
+                drawLayer(blurLayer)
+                true
+            } else {
+                false
+            }
+
             when (material) {
                 "liquid_glass" -> {
-                    val alpha = if (isControl) 0.24f else if (elevated) 0.34f else 0.40f
+                    val alpha = when {
+                        drewLiveBlur -> 0.56f
+                        useLiveBackdropBlur -> 0.88f // Fallback legible en Android 8–11 o primer frame
+                        isControl -> 0.30f
+                        elevated -> 0.44f
+                        else -> 0.46f
+                    }
                     drawRect(baseColor.copy(alpha = alpha))
                     // Brillo refractivo diagonal que acompaña la inclinación del teléfono
                     val sheenStart = Offset(w * (0.08f + px * 0.26f), h * (-0.1f + py * 0.18f))
                     val sheenEnd = Offset(w * (0.92f + px * 0.14f), h * (1.05f + py * 0.14f))
                     drawRect(
                         brush = Brush.linearGradient(
-                            0.0f to Color.White.copy(alpha = if (isControl) 0.22f else 0.16f),
+                            0.0f to Color.White.copy(alpha = if (isControl) 0.20f else 0.14f),
                             0.36f to Color.White.copy(alpha = 0.04f),
                             0.68f to Color.Transparent,
                             1.0f to accentTint.copy(alpha = 0.16f),
@@ -199,10 +313,9 @@ fun Modifier.kairoMaterialSurface(
                             end = sheenEnd
                         )
                     )
-                    // Reflejo especular sutil en el borde superior
                     drawRect(
                         brush = Brush.verticalGradient(
-                            colors = listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+                            colors = listOf(Color.White.copy(alpha = 0.20f), Color.Transparent),
                             startY = 0f,
                             endY = (h * 0.42f).coerceAtLeast(1f)
                         )
@@ -210,8 +323,13 @@ fun Modifier.kairoMaterialSurface(
                 }
 
                 "glossy_2000s" -> {
-                    // Base translúcida con rebote inferior de color tipo cristal de los 2000s
-                    val bodyAlpha = if (isControl) 0.50f else if (elevated) 0.58f else 0.54f
+                    val bodyAlpha = when {
+                        drewLiveBlur -> 0.66f
+                        useLiveBackdropBlur -> 0.90f
+                        isControl -> 0.52f
+                        elevated -> 0.60f
+                        else -> 0.56f
+                    }
                     drawRect(baseColor.copy(alpha = bodyAlpha))
                     drawRect(
                         brush = Brush.verticalGradient(
@@ -224,16 +342,15 @@ fun Modifier.kairoMaterialSurface(
                     val glossSplit = (0.47f + py * 0.05f).coerceIn(0.36f, 0.56f)
                     drawRect(
                         brush = Brush.verticalGradient(
-                            0.0f to Color.White.copy(alpha = if (isControl) 0.36f else 0.28f),
-                            glossSplit - 0.02f to Color.White.copy(alpha = if (isControl) 0.16f else 0.12f),
+                            0.0f to Color.White.copy(alpha = if (isControl) 0.34f else 0.24f),
+                            glossSplit - 0.02f to Color.White.copy(alpha = if (isControl) 0.15f else 0.11f),
                             glossSplit to Color.White.copy(alpha = 0.01f),
                             1.0f to Color.Transparent
                         )
                     )
-                    // Destello diagonal sutil por inclinación
                     drawRect(
                         brush = Brush.radialGradient(
-                            colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
+                            colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
                             center = Offset(w * (0.28f + px * 0.28f), h * 0.12f),
                             radius = (maxOf(w, h) * 0.58f).coerceAtLeast(1f)
                         )
@@ -241,7 +358,13 @@ fun Modifier.kairoMaterialSurface(
                 }
 
                 "frosted_acrylic" -> {
-                    val alpha = if (isControl) 0.44f else if (elevated) 0.62f else 0.58f
+                    val alpha = when {
+                        drewLiveBlur -> 0.72f
+                        useLiveBackdropBlur -> 0.92f
+                        isControl -> 0.48f
+                        elevated -> 0.66f
+                        else -> 0.62f
+                    }
                     drawRect(baseColor.copy(alpha = alpha))
                     drawRect(
                         brush = Brush.verticalGradient(
@@ -253,7 +376,13 @@ fun Modifier.kairoMaterialSurface(
                 }
 
                 "smoked_glass" -> {
-                    val alpha = if (isControl) 0.56f else if (elevated) 0.74f else 0.70f
+                    val alpha = when {
+                        drewLiveBlur -> 0.78f
+                        useLiveBackdropBlur -> 0.93f
+                        isControl -> 0.60f
+                        elevated -> 0.78f
+                        else -> 0.74f
+                    }
                     drawRect(Color(0xFF0A0C10).copy(alpha = alpha))
                     drawRect(
                         brush = Brush.verticalGradient(
@@ -265,7 +394,13 @@ fun Modifier.kairoMaterialSurface(
                 }
 
                 "holo_prism" -> {
-                    val alpha = if (isControl) 0.28f else if (elevated) 0.44f else 0.40f
+                    val alpha = when {
+                        drewLiveBlur -> 0.58f
+                        useLiveBackdropBlur -> 0.88f
+                        isControl -> 0.34f
+                        elevated -> 0.50f
+                        else -> 0.50f
+                    }
                     drawRect(baseColor.copy(alpha = alpha))
                     drawRect(
                         brush = Brush.linearGradient(
@@ -317,7 +452,6 @@ fun Modifier.kairoMaterialSurface(
                 }
 
                 "glossy_2000s" -> {
-                    // Borde cromado exterior + bisel oscuro sutil
                     drawOutline(
                         outline = outline,
                         brush = Brush.verticalGradient(

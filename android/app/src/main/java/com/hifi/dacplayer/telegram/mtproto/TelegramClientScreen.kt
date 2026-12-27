@@ -5,11 +5,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -570,8 +573,30 @@ private fun TelegramMiniChatView(
 ) {
     val context = LocalContext.current
     var inputText by remember { mutableStateOf("") }
+    var viewMode by remember { mutableStateOf("chat") } // chat | music
+    var musicQuery by remember { mutableStateOf("") }
+    var formatFilter by remember { mutableStateOf("all") } // all | flac | dsd | wav | other
     val msgs = TelegramTdClient.messages
     val busy = TelegramTdClient.isBusy
+    val chatAudios = remember(msgs) { msgs.mapNotNull { m -> m.audio?.let { m to it } } }
+    val filteredAudios = remember(chatAudios, musicQuery, formatFilter) {
+        val q = musicQuery.trim().lowercase(Locale.ROOT)
+        chatAudios.filter { (_, a) ->
+            val ext = a.extension.uppercase(Locale.ROOT)
+            val fmtOk = when (formatFilter) {
+                "flac" -> ext == "FLAC"
+                "dsd" -> ext in setOf("DSF", "DFF", "DSD")
+                "wav" -> ext in setOf("WAV", "AIFF", "ALAC")
+                "other" -> ext !in setOf("FLAC", "DSF", "DFF", "DSD", "WAV", "AIFF", "ALAC")
+                else -> true
+            }
+            val qOk = q.isEmpty() ||
+                a.fileName.lowercase(Locale.ROOT).contains(q) ||
+                a.title.lowercase(Locale.ROOT).contains(q) ||
+                a.performer.lowercase(Locale.ROOT).contains(q)
+            fmtOk && qOk
+        }
+    }
 
     val chatMetrics = rememberKairoWindowMetrics()
     Box(modifier = modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
@@ -625,6 +650,214 @@ private fun TelegramMiniChatView(
             }
         }
 
+        // Mode toggle: Chat | Música (audio catalog from this chat)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("chat" to "Chat", "music" to "Música (${chatAudios.size})").forEach { (key, label) ->
+                val sel = viewMode == key
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(KairoRadii.Control))
+                        .background(if (sel) HiFiColors.AccentNowPlaying else HiFiColors.Surface)
+                        .border(
+                            1.dp,
+                            if (sel) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle,
+                            RoundedCornerShape(KairoRadii.Control)
+                        )
+                        .clickable { viewMode = key }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
+                        fontFamily = KairoActiveFont,
+                        fontSize = 12.sp,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        if (viewMode == "music") {
+            OutlinedTextField(
+                value = musicQuery,
+                onValueChange = { musicQuery = it },
+                placeholder = { Text("Buscar canción o artista en este chat...", fontSize = 11.5.sp) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = HiFiColors.TextSecondary, modifier = Modifier.size(17.dp)) },
+                singleLine = true,
+                colors = tgFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("all" to "Todos", "flac" to "FLAC", "dsd" to "DSD", "wav" to "WAV/ALAC", "other" to "MP3/Otros").forEach { (fk, fl) ->
+                    val active = formatFilter == fk
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (active) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
+                            .border(1.dp, if (active) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle, CircleShape)
+                            .clickable { formatFilter = fk }
+                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = fl,
+                            color = if (active) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
+                            fontFamily = KairoMonoFont,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = { TelegramTdClient.loadOlderMessages { controller.showToast(it) } },
+                    enabled = !busy,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 2.dp),
+                    border = BorderStroke(1.dp, HiFiColors.BorderStrong),
+                    modifier = Modifier.height(28.dp)
+                ) {
+                    Text("Cargar más", color = HiFiColors.TextPrimary, fontSize = 10.sp)
+                }
+            }
+
+            if (filteredAudios.isEmpty()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.AudioFile, null, tint = HiFiColors.TextMuted, modifier = Modifier.size(34.dp))
+                        Text(
+                            text = if (chatAudios.isEmpty()) "No hay audios en los mensajes cargados aún" else "Sin coincidencias",
+                            color = HiFiColors.TextSecondary,
+                            fontSize = 12.5.sp
+                        )
+                        if (chatAudios.isEmpty()) {
+                            OutlinedButton(
+                                onClick = { TelegramTdClient.loadOlderMessages { controller.showToast(it) } },
+                                enabled = !busy,
+                                shape = CircleShape
+                            ) {
+                                Text("Buscar en mensajes anteriores", fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(filteredAudios, key = { (_, a) -> "tg_cat_${a.fileId}" }) { (_, audio) ->
+                        val sizeMb = if (audio.sizeBytes > 0L) String.format(Locale.US, "%.1f MB", audio.sizeBytes / (1024.0 * 1024.0)) else ""
+                        val durStr = if (audio.durationSec > 0) String.format(Locale.US, "%d:%02d", audio.durationSec / 60, audio.durationSec % 60) else ""
+                        val isHiRes = audio.extension in setOf("FLAC", "WAV", "DSF", "DFF", "ALAC", "WV", "APE", "AIFF")
+                        val badgeColor = if (isHiRes) HiFiColors.AccentDsd else HiFiColors.AccentNowPlaying
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(KairoRadii.Control))
+                                .background(HiFiColors.Surface)
+                                .border(1.dp, HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Control))
+                                .clickable(enabled = !audio.isDownloading) {
+                                    TelegramTdClient.downloadAudioFile(audio = audio, onToast = { controller.showToast(it) }) { file ->
+                                        controller.openAndPlayUri(Uri.fromFile(file))
+                                        controller.showToast("Reproduciendo ${audio.title.ifBlank { audio.fileName }}")
+                                    }
+                                }
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(KairoRadii.Artwork))
+                                        .background(badgeColor.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = audio.extension.take(4),
+                                        color = badgeColor,
+                                        fontFamily = KairoMonoFont,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = audio.title.ifBlank { audio.fileName.substringBeforeLast('.') },
+                                        color = HiFiColors.TextPrimary,
+                                        fontFamily = KairoActiveFont,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = listOf(audio.performer.ifBlank { "@$username" }, sizeMb, durStr)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" · "),
+                                        color = HiFiColors.TextSecondary,
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        TelegramTdClient.downloadAudioFile(audio = audio, onToast = { controller.showToast(it) }) { file ->
+                                            controller.saveLocalAudioToLibrary(
+                                                sourceFile = file,
+                                                displayName = audio.fileName,
+                                                titleHint = audio.title,
+                                                artistHint = audio.performer
+                                            ) { _, message -> controller.showToast(message) }
+                                        }
+                                    },
+                                    enabled = !audio.isDownloading,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Download, "Guardar", tint = HiFiColors.TextSecondary, modifier = Modifier.size(19.dp))
+                                }
+                            }
+                            if (audio.isDownloading) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    LinearProgressIndicator(
+                                        progress = { audio.progress },
+                                        color = HiFiColors.AccentNowPlaying,
+                                        trackColor = HiFiColors.SurfaceElevated,
+                                        modifier = Modifier.weight(1f).height(3.dp)
+                                    )
+                                    Text("${(audio.progress * 100f).toInt()}%", color = HiFiColors.AccentNowPlaying, fontFamily = KairoMonoFont, fontSize = 9.5.sp)
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        "Cancelar",
+                                        tint = HiFiColors.AccentError,
+                                        modifier = Modifier.size(16.dp).clickable { TelegramTdClient.cancelDownload(audio.fileId) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item { Spacer(Modifier.height(176.dp)) }
+                }
+            }
+        } else {
         // Send message / search / command bar (explicit user action only)
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -779,6 +1012,7 @@ private fun TelegramMiniChatView(
                 }
             }
             item { Spacer(Modifier.height(176.dp)) }
+        }
         }
     }
     }

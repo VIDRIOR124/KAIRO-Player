@@ -264,6 +264,7 @@ fun HiFiPlayerScreen(
     var playlistTargetTrack by remember { mutableStateOf<LibraryTrack?>(null) }
     var hasCrashLog by remember { mutableStateOf(DiagnosticLog.hasSavedCrashLog()) }
     val parallaxState = rememberDeviceParallax(enabled = KairoDesignStore.config.npParallaxEnabled)
+    val backdropState = rememberKairoBackdropState()
 
     // Extraer acento dinámico de la carátula actual (1:1 con PC)
     LaunchedEffect(uiState.currentTrack?.id, uiState.isControllingRemote, uiState.remoteArtwork, uiState.dynamicAccentEnabled) {
@@ -389,7 +390,10 @@ fun HiFiPlayerScreen(
         )
     }
 
-    CompositionLocalProvider(LocalKairoParallax provides parallaxState) {
+    CompositionLocalProvider(
+        LocalKairoParallax provides parallaxState,
+        LocalKairoBackdrop provides backdropState
+    ) {
     Surface(
         modifier = modifier.fillMaxSize(),
         color = HiFiColors.Background
@@ -446,6 +450,11 @@ fun HiFiPlayerScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .kairoBackdropSource(
+                            state = backdropState,
+                            active = activeDesign.surfaceMaterial != "normal" &&
+                                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                        )
                         .statusBarsPadding()
                         .nestedScroll(headerScrollConnection)
                 ) {
@@ -579,19 +588,32 @@ fun HiFiPlayerScreen(
                                         exit = fadeOut(tween(120)) + shrinkVertically(tween(150))
                                     ) {
                                         KairoSubTabBar(
-                                            tabs = listOf(AppI18n.tr("subtab_explore"), AppI18n.tr("subtab_folders")),
-                                            selectedIndex = browseSubTab,
+                                            tabs = listOf("Todo", AppI18n.tr("subtab_explore"), AppI18n.tr("subtab_folders")),
+                                            selectedIndex = browseSubTab.coerceIn(0, 2),
                                             onSelect = { browseSubTab = it }
                                         )
                                     }
                                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                         AnimatedContent(
-                                            targetState = browseSubTab,
+                                            targetState = browseSubTab.coerceIn(0, 2),
                                             transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
                                             label = "browseSubTransition"
                                         ) { sub ->
-                                            if (sub == 0) {
-                                                BrowseTabContent(
+                                            when (sub) {
+                                                0 -> UnifiedMusicScreen(
+                                                    uiState = uiState,
+                                                    controller = controller,
+                                                    onOpenLocalAlbum = { albName ->
+                                                        selectedCollection = CollectionView.Album(albName)
+                                                        activeTab = LibraryTab.SONGS
+                                                    },
+                                                    onOpenNetworkSubTab = { netSub ->
+                                                        selectedCollection = null
+                                                        activeTab = LibraryTab.NETWORK
+                                                        networkSubTab = netSub
+                                                    }
+                                                )
+                                                1 -> BrowseTabContent(
                                                     uiState = uiState,
                                                     category = browseCategory,
                                                     onSelectCategory = { browseCategory = it },
@@ -603,8 +625,7 @@ fun HiFiPlayerScreen(
                                                     onRequestAddToPlaylist = { playlistTargetTrack = it },
                                                     onAddFolder = onPickMusicFolder
                                                 )
-                                            } else {
-                                                FoldersTabContent(
+                                                else -> FoldersTabContent(
                                                     uiState = uiState,
                                                     controller = controller,
                                                     onAddFolder = onPickMusicFolder,
@@ -700,11 +721,26 @@ fun HiFiPlayerScreen(
                 }
             }
 
-            // 3. Dock inferior Edge-to-Edge: Toast discreto + Cápsula Mini-Player flotante + Tab Bar estilo Apple Music
+            // 3. Dock inferior Edge-to-Edge: Toast discreto + Cápsula Mini-Player flotante + Tab Bar
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .then(
+                        if (activeDesign.surfaceMaterial != "normal") {
+                            Modifier.background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        HiFiColors.Background.copy(alpha = 0.55f),
+                                        HiFiColors.Background.copy(alpha = 0.85f)
+                                    )
+                                )
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 AnimatedVisibility(
                     visible = uiState.toastMessage != null,
@@ -3896,7 +3932,8 @@ private fun FloatingAppleMusicMiniPlayer(
                 baseColor = HiFiColors.MiniPlayerBg,
                 accentTint = dynAccent,
                 elevated = true,
-                borderColor = if (uiState.isDacConnected && !uiState.usingSystemOutput) HiFiColors.AccentBitPerfect.copy(alpha = 0.48f) else HiFiColors.BorderSubtle
+                borderColor = if (uiState.isDacConnected && !uiState.usingSystemOutput) HiFiColors.AccentBitPerfect.copy(alpha = 0.48f) else HiFiColors.BorderSubtle,
+                useLiveBackdropBlur = true
             )
             .clickable { onExpand() }
     ) {
@@ -4207,7 +4244,8 @@ private fun BottomAppleTabBar(
                         baseColor = navBg,
                         accentTint = HiFiColors.AccentNowPlaying,
                         elevated = true,
-                        borderColor = HiFiColors.BorderSubtle
+                        borderColor = HiFiColors.BorderSubtle,
+                        useLiveBackdropBlur = true
                     )
                 )
                 .padding(horizontal = if (isNarrowNav) 4.dp else 8.dp, vertical = 6.dp),

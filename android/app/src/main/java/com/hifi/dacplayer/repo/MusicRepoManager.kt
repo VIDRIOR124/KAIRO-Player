@@ -242,6 +242,74 @@ class MusicRepoManager(private val context: Context) {
         }
 
     /**
+     * Descarga un [RemoteTrack] a un archivo local [targetFile] (reutilizando authHeader
+     * para WebDAV/Subsonic y reportando progreso 0..1). Usado tanto para streaming
+     * cacheado en reproducción directa como para descarga sin permiso SAF.
+     */
+    suspend fun downloadTrackToFile(
+        track: RemoteTrack,
+        targetFile: java.io.File,
+        onProgress: (Float) -> Unit = {}
+    ): Result<java.io.File> = withContext(Dispatchers.IO) {
+        try {
+            targetFile.parentFile?.mkdirs()
+            val conn = (URL(track.downloadUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "KAIROPlayer/0.6.12")
+                if (!track.authHeader.isNullOrBlank()) {
+                    setRequestProperty("Authorization", track.authHeader)
+                }
+            }
+            try {
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    return@withContext Result.failure(IllegalStateException("HTTP $code"))
+                }
+                val totalBytes = conn.contentLengthLong
+                val tmp = java.io.File(targetFile.parentFile, "${targetFile.name}.part")
+                BufferedInputStream(conn.inputStream, 32 * 1024).use { input ->
+                    tmp.outputStream().use { output ->
+                        val buffer = ByteArray(32 * 1024)
+                        var downloaded = 0L
+                        var lastReported = -1f
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n <= 0) break
+                            output.write(buffer, 0, n)
+                            downloaded += n
+                            if (totalBytes > 0L) {
+                                val pct = (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                                if (pct - lastReported >= 0.03f || pct >= 0.99f) {
+                                    lastReported = pct
+                                    onProgress(pct)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (tmp.length() < 256L) {
+                    runCatching { tmp.delete() }
+                    return@withContext Result.failure(IllegalStateException("Archivo recibido vacío o inválido"))
+                }
+                if (targetFile.exists()) targetFile.delete()
+                if (!tmp.renameTo(targetFile)) {
+                    tmp.copyTo(targetFile, overwrite = true)
+                    tmp.delete()
+                }
+                onProgress(1f)
+                Result.success(targetFile)
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: Exception) {
+            DiagnosticLog.e(TAG, "downloadTrackToFile failed for ${track.title}", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
      * Descarga un [RemoteTrack] directamente a la carpeta SAF destino del usuario
      * reportando progreso 0..1. Si tiene `lyricsUrl`, descarga también el `.lrc`.
      */

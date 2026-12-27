@@ -1,0 +1,718 @@
+package com.hifi.dacplayer.ui
+
+import android.net.Uri
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hifi.dacplayer.library.LibraryTrack
+import com.hifi.dacplayer.radio.RadioStation
+import com.hifi.dacplayer.repo.RemoteTrack
+import com.hifi.dacplayer.telegram.mtproto.TelegramTdClient
+import com.hifi.dacplayer.telegram.mtproto.TgDiscoveredAudio
+import com.hifi.dacplayer.ui.theme.HiFiColors
+import com.hifi.dacplayer.ui.theme.KairoActiveFont
+import com.hifi.dacplayer.ui.theme.KairoMonoFont
+import com.hifi.dacplayer.ui.theme.KairoRadii
+import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
+import java.util.Locale
+
+private enum class UnifiedSource(val label: String, val badge: String) {
+    ALL("Todo", ""),
+    LOCAL("Local", "LOCAL"),
+    PC("PC / Red", "PC"),
+    CATALOG("NAS / Libre", "NAS"),
+    TELEGRAM("Telegram", "TG"),
+    RADIO("Radio", "LIVE")
+}
+
+private sealed interface UnifiedEntry {
+    val key: String
+    val source: UnifiedSource
+    val title: String
+    val subtitle: String
+    val searchText: String
+    val badgeColor: Color
+    val badgeLabel: String
+
+    data class Local(val track: LibraryTrack) : UnifiedEntry {
+        override val key = "loc_${track.id}"
+        override val source = UnifiedSource.LOCAL
+        override val title = track.title
+        override val subtitle = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · ")
+        override val searchText = "${track.title} ${track.artist} ${track.album}".lowercase(Locale.ROOT)
+        override val badgeColor = HiFiColors.AccentBitPerfect
+        override val badgeLabel = "LOCAL"
+    }
+
+    data class RemotePc(val item: com.hifi.dacplayer.connect.RemoteLibraryItem) : UnifiedEntry {
+        override val key = "pc_${item.id}"
+        override val source = UnifiedSource.PC
+        override val title = item.title
+        override val subtitle = listOf(item.artist, item.album).filter { it.isNotBlank() }.joinToString(" · ")
+        override val searchText = "${item.title} ${item.artist} ${item.album}".lowercase(Locale.ROOT)
+        override val badgeColor = HiFiColors.AccentPcm
+        override val badgeLabel = "PC"
+    }
+
+    data class Catalog(val track: RemoteTrack, val kindLabel: String, val color: Color) : UnifiedEntry {
+        override val key = "cat_${kindLabel}_${track.id}"
+        override val source = UnifiedSource.CATALOG
+        override val title = track.title
+        override val subtitle = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · ")
+        override val searchText = "${track.title} ${track.artist} ${track.album} ${track.repoName}".lowercase(Locale.ROOT)
+        override val badgeColor = color
+        override val badgeLabel = kindLabel
+    }
+
+    data class Telegram(val item: TgDiscoveredAudio) : UnifiedEntry {
+        override val key = "tg_${item.audio.fileId}"
+        override val source = UnifiedSource.TELEGRAM
+        override val title = item.audio.title.ifBlank { item.audio.fileName.substringBeforeLast('.') }
+        override val subtitle = listOf(item.audio.performer.ifBlank { "@${item.username}" }, item.audio.extension).filter { it.isNotBlank() }.joinToString(" · ")
+        override val searchText = "$title ${item.audio.performer} ${item.username} ${item.audio.extension}".lowercase(Locale.ROOT)
+        override val badgeColor = Color(0xFF38A5E0)
+        override val badgeLabel = "TG"
+    }
+
+    data class Radio(val station: RadioStation) : UnifiedEntry {
+        override val key = "rad_${station.uuid}_${station.url}"
+        override val source = UnifiedSource.RADIO
+        override val title = station.name
+        override val subtitle = listOf(station.country, station.codec.uppercase(Locale.ROOT)).filter { it.isNotBlank() }.joinToString(" · ")
+        override val searchText = "${station.name} ${station.country} ${station.tags} ${station.codec}".lowercase(Locale.ROOT)
+        override val badgeColor = HiFiColors.AccentError
+        override val badgeLabel = "LIVE"
+    }
+}
+
+private data class UnifiedAlbumCardData(
+    val key: String,
+    val title: String,
+    val artist: String,
+    val badge: String,
+    val color: Color,
+    val localTrack: LibraryTrack? = null,
+    val localAlbumName: String? = null,
+    val coverUrl: String? = null,
+    val firstRemoteTrack: RemoteTrack? = null
+)
+
+/**
+ * Hub Unificado de Música (Local + PC / Red + NAS / Música Libre / Repos + Telegram + Radio)
+ * con búsqueda instantánea, filtros por fuente, carrusel de álbumes y reproducción en un toque.
+ */
+@Composable
+fun UnifiedMusicScreen(
+    uiState: PlayerUiState,
+    controller: PlayerController,
+    onOpenLocalAlbum: (String) -> Unit,
+    onOpenNetworkSubTab: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val metrics = rememberKairoWindowMetrics()
+    var query by remember { mutableStateOf("") }
+    var activeSource by remember { mutableStateOf(UnifiedSource.ALL) }
+    val tgAudios = TelegramTdClient.discoveredAudios
+
+    val allEntries = remember(
+        uiState.libraryTracks,
+        uiState.remoteLibrary,
+        uiState.nasTracks,
+        uiState.archiveTracks,
+        uiState.remoteTracks,
+        tgAudios,
+        uiState.radioFavorites,
+        uiState.radioStations
+    ) {
+        val list = mutableListOf<UnifiedEntry>()
+        uiState.libraryTracks.forEach { list.add(UnifiedEntry.Local(it)) }
+        uiState.remoteLibrary.forEach { list.add(UnifiedEntry.RemotePc(it)) }
+        uiState.nasTracks.forEach { list.add(UnifiedEntry.Catalog(it, "NAS", HiFiColors.AccentNowPlaying)) }
+        uiState.archiveTracks.forEach { list.add(UnifiedEntry.Catalog(it, "LIBRE", HiFiColors.AccentBitPerfect)) }
+        uiState.remoteTracks.forEach { list.add(UnifiedEntry.Catalog(it, "REPO", HiFiColors.AccentDsd)) }
+        tgAudios.forEach { list.add(UnifiedEntry.Telegram(it)) }
+        val radCombined = (uiState.radioFavorites + uiState.radioStations).distinctBy { it.url }.take(24)
+        radCombined.forEach { list.add(UnifiedEntry.Radio(it)) }
+        list
+    }
+
+    val counts = remember(allEntries) {
+        UnifiedSource.entries.associateWith { src ->
+            if (src == UnifiedSource.ALL) allEntries.size else allEntries.count { it.source == src }
+        }
+    }
+    val activeSourceCount = remember(counts) {
+        UnifiedSource.entries.count { it != UnifiedSource.ALL && (counts[it] ?: 0) > 0 }
+    }
+
+    val filteredEntries = remember(allEntries, query, activeSource) {
+        val q = query.trim().lowercase(Locale.ROOT)
+        allEntries.filter { e ->
+            (activeSource == UnifiedSource.ALL || e.source == activeSource) &&
+                (q.isEmpty() || e.searchText.contains(q))
+        }.take(180)
+    }
+
+    val featuredAlbums = remember(uiState.libraryTracks, uiState.archiveTracks, uiState.nasTracks) {
+        val out = mutableListOf<UnifiedAlbumCardData>()
+        uiState.libraryTracks
+            .filter { it.album.isNotBlank() }
+            .groupBy { it.album }
+            .entries
+            .take(8)
+            .forEach { (alb, tracks) ->
+                val rep = tracks.first()
+                out.add(
+                    UnifiedAlbumCardData(
+                        key = "u_loc_$alb",
+                        title = alb,
+                        artist = rep.artist,
+                        badge = "LOCAL",
+                        color = HiFiColors.AccentBitPerfect,
+                        localTrack = rep,
+                        localAlbumName = alb
+                    )
+                )
+            }
+        uiState.archiveTracks
+            .groupBy { it.album.ifBlank { it.title } }
+            .entries
+            .take(6)
+            .forEach { (alb, tracks) ->
+                val first = tracks.first()
+                out.add(
+                    UnifiedAlbumCardData(
+                        key = "u_arch_$alb",
+                        title = alb,
+                        artist = first.artist,
+                        badge = "LIBRE",
+                        color = HiFiColors.AccentBitPerfect,
+                        coverUrl = remoteTrackCoverUrl(first),
+                        firstRemoteTrack = first
+                    )
+                )
+            }
+        uiState.nasTracks
+            .groupBy { it.album.ifBlank { it.repoName.ifBlank { "NAS" } } }
+            .entries
+            .take(6)
+            .forEach { (alb, tracks) ->
+                val first = tracks.first()
+                out.add(
+                    UnifiedAlbumCardData(
+                        key = "u_nas_$alb",
+                        title = alb,
+                        artist = first.artist,
+                        badge = "NAS",
+                        color = HiFiColors.AccentNowPlaying,
+                        firstRemoteTrack = first
+                    )
+                )
+            }
+        out
+    }
+
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = metrics.contentMaxWidth)
+                .fillMaxHeight(),
+            contentPadding = PaddingValues(
+                start = if (metrics.isNarrowPhone) 12.dp else 16.dp,
+                end = if (metrics.isNarrowPhone) 12.dp else 16.dp,
+                top = 6.dp,
+                bottom = 172.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Buscador unificado
+            item(key = "u_search") {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Buscar en Local, PC, NAS, Telegram y Radio...", color = HiFiColors.TextMuted, fontSize = 12.sp) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = HiFiColors.TextSecondary, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Rounded.Close, "Limpiar", tint = HiFiColors.TextSecondary, modifier = Modifier.size(17.dp))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(KairoRadii.Card.coerceAtLeast(8.dp)),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = HiFiColors.AccentNowPlaying,
+                        unfocusedBorderColor = HiFiColors.BorderSubtle,
+                        focusedContainerColor = HiFiColors.SurfaceElevated,
+                        unfocusedContainerColor = HiFiColors.SurfaceElevated,
+                        focusedTextColor = HiFiColors.TextPrimary,
+                        unfocusedTextColor = HiFiColors.TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            // Hero summary + Shuffle
+            item(key = "u_hero") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .kairoMaterialSurface(
+                            shape = RoundedCornerShape(KairoRadii.Card),
+                            baseColor = HiFiColors.Surface,
+                            accentTint = HiFiColors.AccentNowPlaying,
+                            elevated = true
+                        )
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(HiFiColors.AccentNowPlaying.copy(alpha = 0.16f), Color.Transparent)
+                            )
+                        )
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "BIBLIOTECA UNIFICADA",
+                            color = HiFiColors.AccentNowPlaying,
+                            fontFamily = KairoMonoFont,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${allEntries.size} elementos · $activeSourceCount fuente${if (activeSourceCount == 1) "" else "s"}",
+                            color = HiFiColors.TextPrimary,
+                            fontFamily = KairoActiveFont,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Todo tu catálogo en un solo lugar",
+                            color = HiFiColors.TextSecondary,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            if (uiState.libraryTracks.isNotEmpty()) {
+                                val shuffled = uiState.libraryTracks.shuffled()
+                                controller.playTrackFromList(shuffled.first(), shuffled)
+                            } else {
+                                onOpenNetworkSubTab(0)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HiFiColors.AccentNowPlaying,
+                            contentColor = HiFiColors.AccentOnFill
+                        ),
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Shuffle, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(if (uiState.libraryTracks.isNotEmpty()) "Aleatorio" else "Explorar", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // Chips de fuente con conteo en vivo
+            item(key = "u_chips") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    UnifiedSource.entries.forEach { src ->
+                        val sel = activeSource == src
+                        val c = counts[src] ?: 0
+                        val bg by animateColorAsState(
+                            if (sel) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated,
+                            tween(160),
+                            label = "uSrcBg"
+                        )
+                        val fg by animateColorAsState(
+                            if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
+                            tween(160),
+                            label = "uSrcFg"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(bg)
+                                .border(1.dp, if (sel) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle, CircleShape)
+                                .clickable { activeSource = src }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "${src.label} ($c)",
+                                color = fg,
+                                fontFamily = KairoActiveFont,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Accesos rápidos a fuentes vacías para descubrir sin rodeos
+            if (activeSource == UnifiedSource.ALL && query.isBlank()) {
+                if (featuredAlbums.isNotEmpty()) {
+                    item(key = "u_alb_hdr") {
+                        Text("ÁLBUMES DESTACADOS", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    item(key = "u_alb_row") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(featuredAlbums, key = { it.key }) { alb ->
+                                UnifiedAlbumTile(
+                                    album = alb,
+                                    controller = controller,
+                                    onClick = {
+                                        when {
+                                            alb.localAlbumName != null -> onOpenLocalAlbum(alb.localAlbumName)
+                                            alb.firstRemoteTrack != null -> controller.playRemoteCatalogTrack(alb.firstRemoteTrack)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (uiState.radioFavorites.isNotEmpty()) {
+                    item(key = "u_rad_hdr") {
+                        Text("RADIO FAVORITAS", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    item(key = "u_rad_row") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(uiState.radioFavorites, key = { "u_fav_r_${it.url}" }) { st ->
+                                Row(
+                                    modifier = Modifier
+                                        .kairoMaterialSurface(RoundedCornerShape(KairoRadii.Control), HiFiColors.Surface, HiFiColors.AccentError, isControl = true)
+                                        .clickable { controller.playRadioStation(st) }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Radio, null, tint = HiFiColors.AccentError, modifier = Modifier.size(16.dp))
+                                    Text(st.name, color = HiFiColors.TextPrimary, fontFamily = KairoActiveFont, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Lista unificada de pistas
+            item(key = "u_list_hdr") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (activeSource == UnifiedSource.ALL) "TODO EL CATÁLOGO" else activeSource.label.uppercase(Locale.ROOT),
+                        color = HiFiColors.TextMuted,
+                        fontFamily = KairoMonoFont,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (activeSource == UnifiedSource.CATALOG || activeSource == UnifiedSource.TELEGRAM || activeSource == UnifiedSource.PC) {
+                        Text(
+                            text = "Abrir fuente →",
+                            color = HiFiColors.AccentNowPlaying,
+                            fontFamily = KairoMonoFont,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable {
+                                when (activeSource) {
+                                    UnifiedSource.CATALOG -> onOpenNetworkSubTab(0)
+                                    UnifiedSource.PC -> onOpenNetworkSubTab(1)
+                                    UnifiedSource.TELEGRAM -> onOpenNetworkSubTab(2)
+                                    else -> Unit
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (filteredEntries.isEmpty()) {
+                item(key = "u_empty") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .kairoMaterialSurface(RoundedCornerShape(KairoRadii.Card), HiFiColors.Surface, HiFiColors.AccentNowPlaying)
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = when (activeSource) {
+                                UnifiedSource.CATALOG -> Icons.Rounded.Dns
+                                UnifiedSource.PC -> Icons.Rounded.Devices
+                                UnifiedSource.RADIO -> Icons.Rounded.Radio
+                                else -> Icons.Rounded.LibraryMusic
+                            },
+                            contentDescription = null,
+                            tint = HiFiColors.TextMuted,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Text("No hay elementos en esta vista", color = HiFiColors.TextSecondary, fontSize = 12.5.sp)
+                        if (activeSource == UnifiedSource.CATALOG || activeSource == UnifiedSource.TELEGRAM || activeSource == UnifiedSource.PC) {
+                            Button(
+                                onClick = {
+                                    when (activeSource) {
+                                        UnifiedSource.CATALOG -> onOpenNetworkSubTab(0)
+                                        UnifiedSource.PC -> onOpenNetworkSubTab(1)
+                                        UnifiedSource.TELEGRAM -> onOpenNetworkSubTab(2)
+                                        else -> Unit
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying, contentColor = HiFiColors.AccentOnFill),
+                                shape = CircleShape
+                            ) {
+                                Text("Explorar ${activeSource.label}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            } else {
+                items(filteredEntries, key = { it.key }) { entry ->
+                    UnifiedEntryRow(
+                        entry = entry,
+                        controller = controller,
+                        onClick = {
+                            when (entry) {
+                                is UnifiedEntry.Local -> controller.playTrackFromList(entry.track, uiState.libraryTracks)
+                                is UnifiedEntry.RemotePc -> controller.playRemoteTrackLocally(entry.item, uiState.remoteLibrary)
+                                is UnifiedEntry.Catalog -> controller.playRemoteCatalogTrack(entry.track)
+                                is UnifiedEntry.Telegram -> {
+                                    TelegramTdClient.downloadAudioFile(entry.item.audio, { controller.showToast(it) }) { file ->
+                                        controller.openAndPlayUri(Uri.fromFile(file))
+                                        controller.showToast("Reproduciendo ${entry.title}")
+                                    }
+                                }
+                                is UnifiedEntry.Radio -> controller.playRadioStation(entry.station)
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnifiedAlbumTile(
+    album: UnifiedAlbumCardData,
+    controller: PlayerController,
+    onClick: () -> Unit
+) {
+    val remoteCover by produceState<android.graphics.Bitmap?>(
+        initialValue = controller.getCachedRemoteCoverUrl(album.coverUrl),
+        key1 = album.coverUrl
+    ) {
+        val c = controller.getCachedRemoteCoverUrl(album.coverUrl)
+        value = c
+        if (c == null && !album.coverUrl.isNullOrBlank()) {
+            value = controller.loadRemoteCoverUrl(album.coverUrl)
+        }
+    }
+    Column(
+        modifier = Modifier
+            .width(124.dp)
+            .kairoMaterialSurface(RoundedCornerShape(KairoRadii.Card), HiFiColors.Surface, album.color)
+            .clickable { onClick() }
+            .padding(7.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(110.dp)
+                .clip(RoundedCornerShape(KairoRadii.Artwork))
+                .background(HiFiColors.SurfaceElevated),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                album.localTrack != null -> TrackArtwork(
+                    track = album.localTrack,
+                    controller = controller,
+                    size = 110.dp,
+                    cornerRadius = KairoRadii.Artwork,
+                    decodePx = 220,
+                    showObi = false
+                )
+                remoteCover != null -> Image(
+                    bitmap = remoteCover!!.asImageBitmap(),
+                    contentDescription = album.title,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
+                    modifier = Modifier.fillMaxSize()
+                )
+                else -> Icon(Icons.Rounded.Album, null, tint = album.color, modifier = Modifier.size(36.dp))
+            }
+            Text(
+                text = album.badge,
+                color = HiFiColors.AccentOnFill,
+                fontFamily = KairoMonoFont,
+                fontSize = 7.5.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(album.color)
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            )
+        }
+        Text(album.title, color = HiFiColors.TextPrimary, fontFamily = KairoActiveFont, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(album.artist, color = HiFiColors.TextSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun UnifiedEntryRow(
+    entry: UnifiedEntry,
+    controller: PlayerController,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(KairoRadii.Control))
+            .clickable { onClick() }
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        when (entry) {
+            is UnifiedEntry.Local -> TrackArtwork(
+                track = entry.track,
+                controller = controller,
+                size = 44.dp,
+                cornerRadius = KairoRadii.Artwork,
+                decodePx = 128,
+                showObi = false
+            )
+            else -> Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(KairoRadii.Artwork))
+                    .background(entry.badgeColor.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = when (entry.source) {
+                        UnifiedSource.RADIO -> Icons.Rounded.Radio
+                        UnifiedSource.PC -> Icons.Rounded.Devices
+                        UnifiedSource.CATALOG -> Icons.Rounded.Dns
+                        else -> Icons.Rounded.PlayArrow
+                    },
+                    contentDescription = null,
+                    tint = entry.badgeColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = entry.title,
+                color = HiFiColors.TextPrimary,
+                fontFamily = KairoActiveFont,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = entry.subtitle.ifBlank { entry.source.label },
+                color = HiFiColors.TextSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(
+            text = entry.badgeLabel,
+            color = if (entry.source == UnifiedSource.RADIO) Color.White else entry.badgeColor,
+            fontFamily = KairoMonoFont,
+            fontSize = 8.5.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (entry.source == UnifiedSource.RADIO) HiFiColors.AccentError else entry.badgeColor.copy(alpha = 0.16f))
+                .border(
+                    width = 0.75.dp,
+                    color = entry.badgeColor.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(4.dp)
+                )
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}

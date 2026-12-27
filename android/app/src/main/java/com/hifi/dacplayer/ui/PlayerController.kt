@@ -999,17 +999,10 @@ class PlayerController(
     }
 
     fun downloadRemoteTrack(track: RemoteTrack) {
-        val targetFolder = _uiState.value.savedFolders.firstOrNull()
-        if (targetFolder == null) {
-            _uiState.update {
-                it.copy(lastError = "Add a music folder first (Folders tab) so downloads can be saved to your library.")
-            }
-            return
-        }
-
         val currentDl = _uiState.value.downloads[track.id]
         if (currentDl?.status == DownloadStatus.DOWNLOADING) return
 
+        val targetFolder = _uiState.value.savedFolders.firstOrNull()
         scope.launch {
             _uiState.update { state ->
                 val map = state.downloads.toMutableMap()
@@ -1017,33 +1010,192 @@ class PlayerController(
                 state.copy(downloads = map, lastError = null)
             }
 
-            val result = repoManager.downloadTrackToFolder(
-                track = track,
-                targetFolderTreeUri = targetFolder.treeUri,
-                onProgress = { pct ->
+            if (targetFolder != null) {
+                val result = repoManager.downloadTrackToFolder(
+                    track = track,
+                    targetFolderTreeUri = targetFolder.treeUri,
+                    onProgress = { pct ->
+                        _uiState.update { state ->
+                            val map = state.downloads.toMutableMap()
+                            map[track.id] = TrackDownloadState(track.id, DownloadStatus.DOWNLOADING, pct)
+                            state.copy(downloads = map)
+                        }
+                    }
+                )
+                if (result.isSuccess) {
+                    _uiState.update { state ->
+                        val map = state.downloads.toMutableMap()
+                        map[track.id] = TrackDownloadState(track.id, DownloadStatus.COMPLETED, 1f)
+                        state.copy(downloads = map)
+                    }
+                    showToast("Descargada: ${track.title}")
+                    rescanLibrary()
+                } else {
+                    val msg = result.exceptionOrNull()?.localizedMessage ?: "Download failed"
+                    _uiState.update { state ->
+                        val map = state.downloads.toMutableMap()
+                        map[track.id] = TrackDownloadState(track.id, DownloadStatus.FAILED, 0f, msg)
+                        state.copy(downloads = map, lastError = "Download failed (${track.title}): $msg")
+                    }
+                }
+            } else {
+                // Sin permiso de carpeta SAF: descarga temporal y guarda vía MediaStore en KAIRO_Downloads
+                val tmpDir = java.io.File(context.cacheDir, "catalog_dl_tmp").apply { mkdirs() }
+                val safeName = track.fileName.replace(Regex("""[\\/:*?"<>|]"""), "_").ifBlank { "${track.id.hashCode()}.flac" }
+                val tmpFile = java.io.File(tmpDir, safeName)
+                val dl = repoManager.downloadTrackToFile(track, tmpFile) { pct ->
                     _uiState.update { state ->
                         val map = state.downloads.toMutableMap()
                         map[track.id] = TrackDownloadState(track.id, DownloadStatus.DOWNLOADING, pct)
                         state.copy(downloads = map)
                     }
                 }
-            )
-
-            if (result.isSuccess) {
-                _uiState.update { state ->
-                    val map = state.downloads.toMutableMap()
-                    map[track.id] = TrackDownloadState(track.id, DownloadStatus.COMPLETED, 1f)
-                    state.copy(downloads = map)
-                }
-                rescanLibrary()
-            } else {
-                val msg = result.exceptionOrNull()?.localizedMessage ?: "Download failed"
-                _uiState.update { state ->
-                    val map = state.downloads.toMutableMap()
-                    map[track.id] = TrackDownloadState(track.id, DownloadStatus.FAILED, 0f, msg)
-                    state.copy(downloads = map, lastError = "Download failed (${track.title}): $msg")
+                if (dl.isSuccess) {
+                    saveLocalAudioToLibrary(
+                        sourceFile = tmpFile,
+                        displayName = safeName,
+                        titleHint = track.title,
+                        artistHint = track.artist
+                    ) { ok, msg ->
+                        runCatching { tmpFile.delete() }
+                        _uiState.update { state ->
+                            val map = state.downloads.toMutableMap()
+                            map[track.id] = if (ok) {
+                                TrackDownloadState(track.id, DownloadStatus.COMPLETED, 1f)
+                            } else {
+                                TrackDownloadState(track.id, DownloadStatus.FAILED, 0f, msg)
+                            }
+                            state.copy(downloads = map, lastError = if (ok) null else msg)
+                        }
+                        showToast(msg)
+                    }
+                } else {
+                    runCatching { tmpFile.delete() }
+                    val msg = dl.exceptionOrNull()?.localizedMessage ?: "Error de descarga"
+                    _uiState.update { state ->
+                        val map = state.downloads.toMutableMap()
+                        map[track.id] = TrackDownloadState(track.id, DownloadStatus.FAILED, 0f, msg)
+                        state.copy(downloads = map, lastError = "Descarga fallida (${track.title}): $msg")
+                    }
                 }
             }
+        }
+    }
+
+    private val remoteCoverUrlCache = android.util.LruCache<String, Bitmap>(36)
+
+    fun getCachedRemoteCoverUrl(url: String?): Bitmap? {
+        if (url.isNullOrBlank()) return null
+        return remoteCoverUrlCache.get(url)
+    }
+
+    suspend fun loadRemoteCoverUrl(url: String?): Bitmap? = withContext(Dispatchers.IO) {
+        if (url.isNullOrBlank()) return@withContext null
+        remoteCoverUrlCache.get(url)?.let { return@withContext it }
+        runCatching {
+            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 7000
+                readTimeout = 8000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "KAIROPlayer/0.6.12")
+            }
+            try {
+                if (conn.responseCode !in 200..299) return@withContext null
+                val bytes = conn.inputStream.use { it.readBytes() }
+                if (bytes.isEmpty()) return@withContext null
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 480 || bounds.outHeight / sample > 480) sample *= 2
+                val opts = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                if (bmp != null) remoteCoverUrlCache.put(url, bmp)
+                bmp
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Reproduce directamente una pista de Música Libre (Internet Archive), NAS
+     * (Subsonic/Navidrome/WebDAV) o Repos JSON con caché local automática (máx. 180 MB)
+     * respetando el motor activo (USB DAC bit-perfect o Sistema/Bluetooth + EQ).
+     */
+    fun playRemoteCatalogTrack(track: RemoteTrack, catalog: List<RemoteTrack> = emptyList()) {
+        scope.launch {
+            val cacheDir = java.io.File(context.cacheDir, "catalog_streams").apply { mkdirs() }
+            val ext = track.fileName.substringAfterLast('.', "").lowercase()
+                .ifBlank { track.format.lowercase().replace(Regex("[^a-z0-9]"), "") }
+                .ifBlank { "flac" }
+            val safeKey = track.id.hashCode().toUInt().toString(16) + "_" + track.downloadUrl.length
+            val dstFile = java.io.File(cacheDir, "cat_${safeKey}.$ext")
+
+            if (!dstFile.exists() || dstFile.length() < 512L) {
+                showToast("Cargando ${track.title}...")
+                val res = repoManager.downloadTrackToFile(track, dstFile) { pct ->
+                    _uiState.update { state ->
+                        val map = state.downloads.toMutableMap()
+                        map[track.id] = TrackDownloadState(track.id, DownloadStatus.DOWNLOADING, pct)
+                        state.copy(downloads = map)
+                    }
+                }
+                if (res.isFailure) {
+                    val err = res.exceptionOrNull()?.localizedMessage ?: "Error al cargar"
+                    _uiState.update { state ->
+                        val map = state.downloads.toMutableMap()
+                        map[track.id] = TrackDownloadState(track.id, DownloadStatus.FAILED, 0f, err)
+                        state.copy(downloads = map)
+                    }
+                    showToast("No se pudo reproducir: $err")
+                    return@launch
+                }
+                _uiState.update { state ->
+                    val map = state.downloads.toMutableMap()
+                    map.remove(track.id)
+                    state.copy(downloads = map)
+                }
+                // Poda LRU si supera 180 MB
+                runCatching {
+                    val files = cacheDir.listFiles()?.sortedBy { it.lastModified() }.orEmpty()
+                    var total = files.sumOf { it.length() }
+                    val maxBytes = 180L * 1024L * 1024L
+                    for (f in files) {
+                        if (total <= maxBytes) break
+                        if (f == dstFile) continue
+                        val sz = f.length()
+                        if (f.delete()) total -= sz
+                    }
+                }
+            } else {
+                runCatching { dstFile.setLastModified(System.currentTimeMillis()) }
+            }
+
+            val virtualTrack = LibraryTrack(
+                id = "cat_${track.id.hashCode().toUInt().toString(16)}",
+                uri = Uri.fromFile(dstFile),
+                folderName = track.repoName.ifBlank { "Catálogo" },
+                displayName = track.fileName,
+                title = track.title.ifBlank { track.fileName.substringBeforeLast('.') },
+                artist = track.artist.ifBlank { track.repoName },
+                album = track.album,
+                extension = ext,
+                sampleRate = track.sampleRate
+            )
+            _uiState.update {
+                it.copy(
+                    isLiveRadio = false,
+                    activeRadioStation = null,
+                    currentTrack = virtualTrack,
+                    activeRemotePeer = null,
+                    remoteSnapshot = null
+                )
+            }
+            openAndPlayUri(Uri.fromFile(dstFile))
+            showToast("Reproduciendo: ${virtualTrack.title}")
         }
     }
 

@@ -53,6 +53,14 @@ data class TgAudioAttachment(
         get() = if (sizeBytes > 0L) (downloadedBytes.toFloat() / sizeBytes.toFloat()).coerceIn(0f, 1f) else 0f
 }
 
+data class TgDiscoveredAudio(
+    val chatId: Long,
+    val username: String,
+    val chatTitle: String,
+    val messageId: Long,
+    val audio: TgAudioAttachment
+)
+
 data class TgChatMessage(
     val id: Long,
     val isOutgoing: Boolean,
@@ -98,6 +106,8 @@ object TelegramTdClient {
     var activeChatId by mutableLongStateOf(0L)
         private set
     var messages by mutableStateOf<List<TgChatMessage>>(emptyList())
+        private set
+    var discoveredAudios by mutableStateOf<List<TgDiscoveredAudio>>(emptyList())
         private set
     var tempCacheBytes by mutableLongStateOf(0L)
         private set
@@ -166,6 +176,7 @@ object TelegramTdClient {
                             withContext(Dispatchers.Main) {
                                 if (messages.none { it.id == parsed.id }) {
                                     messages = (messages + parsed).sortedByDescending { it.id }.take(40)
+                                    indexChatAudios(activeChatId, activeUsername.orEmpty(), activeChatTitle, listOf(parsed))
                                 }
                             }
                         }
@@ -326,6 +337,7 @@ object TelegramTdClient {
                     activeChatTitle = ""
                     activeChatId = 0L
                     messages = emptyList()
+                    discoveredAudios = emptyList()
                     tempCacheBytes = 0L
                     isBusy = false
                     authPhase = if (TelegramBotsStore.hasCredentials()) TdAuthPhase.DISCONNECTED else TdAuthPhase.NEED_CREDENTIALS
@@ -368,6 +380,7 @@ object TelegramTdClient {
                     activeChatTitle = chat.title.ifBlank { "@$clean" }
                     activeChatId = chat.id
                     messages = parsed
+                    indexChatAudios(chat.id, clean, chat.title.ifBlank { "@$clean" }, parsed)
                     isBusy = false
                 }
             } catch (e: CancellationException) {
@@ -406,6 +419,7 @@ object TelegramTdClient {
                 val parsed = history.messages.orEmpty().map { parseMessage(it) }.sortedByDescending { it.id }
                 withContext(Dispatchers.Main) {
                     messages = parsed
+                    indexChatAudios(chatId, activeUsername.orEmpty(), activeChatTitle, parsed)
                     isBusy = false
                 }
             } catch (e: CancellationException) {
@@ -419,6 +433,56 @@ object TelegramTdClient {
         }
     }
 
+    /**
+     * Carga hasta 40 mensajes anteriores del chat abierto para explorar más
+     * audios en la vista tipo catálogo ("Música") sin salir del reproductor.
+     */
+    fun loadOlderMessages(onToast: (String) -> Unit = {}) {
+        val chatId = activeChatId
+        val client = tdClient ?: return
+        if (chatId == 0L || authPhase != TdAuthPhase.READY || isBusy) return
+        val oldestId = messages.minOfOrNull { it.id } ?: 0L
+        isBusy = true
+        scope.launch {
+            try {
+                val history = withTimeout(REQUEST_TIMEOUT_MS) {
+                    client.send(TdApi.GetChatHistory(chatId, oldestId, 0, 40, false))
+                }
+                val older = history.messages.orEmpty().map { parseMessage(it) }
+                val merged = (messages + older).distinctBy { it.id }.sortedByDescending { it.id }
+                withContext(Dispatchers.Main) {
+                    val added = merged.size - messages.size
+                    messages = merged
+                    indexChatAudios(chatId, activeUsername.orEmpty(), activeChatTitle, merged)
+                    isBusy = false
+                    if (added <= 0) onToast("No hay más mensajes anteriores")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val err = formatTdError(e)
+                withContext(Dispatchers.Main) {
+                    isBusy = false
+                    onToast(err)
+                }
+            }
+        }
+    }
+
+    private fun indexChatAudios(chatId: Long, username: String, title: String, list: List<TgChatMessage>) {
+        val incoming = list.mapNotNull { m ->
+            val a = m.audio ?: return@mapNotNull null
+            TgDiscoveredAudio(chatId = chatId, username = username, chatTitle = title, messageId = m.id, audio = a)
+        }
+        if (incoming.isEmpty()) return
+        val byFileId = LinkedHashMap<Int, TgDiscoveredAudio>()
+        for (item in incoming) byFileId[item.audio.fileId] = item
+        for (existing in discoveredAudios) {
+            byFileId.putIfAbsent(existing.audio.fileId, existing)
+        }
+        discoveredAudios = byFileId.values.take(200)
+    }
+
     private fun refreshActiveChatSilent() {
         val chatId = activeChatId
         val client = tdClient ?: return
@@ -429,7 +493,10 @@ object TelegramTdClient {
                     client.send(TdApi.GetChatHistory(chatId, 0L, 0, 30, false))
                 }
                 val parsed = history.messages.orEmpty().map { parseMessage(it) }.sortedByDescending { it.id }
-                withContext(Dispatchers.Main) { messages = parsed }
+                withContext(Dispatchers.Main) {
+                    messages = parsed
+                    indexChatAudios(chatId, activeUsername.orEmpty(), activeChatTitle, parsed)
+                }
             }
         }
     }
