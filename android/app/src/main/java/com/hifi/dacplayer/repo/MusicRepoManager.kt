@@ -101,14 +101,14 @@ class MusicRepoManager(private val context: Context) {
                 val luceneQuery = "($cleanQ) AND mediatype:audio AND (format:\"24bit Flac\" OR format:\"Flac\")"
                 val searchUrl = "https://archive.org/advancedsearch.php?q=" +
                     URLEncoder.encode(luceneQuery, "UTF-8") +
-                    "&fl[]=identifier&fl[]=title&fl[]=creator&sort[]=downloads+desc&rows=6&output=json"
+                    "&fl[]=identifier&fl[]=title&fl[]=creator&sort[]=downloads+desc&rows=10&output=json"
 
                 val searchJson = JSONObject(httpGetText(searchUrl))
                 val docs = searchJson.optJSONObject("response")?.optJSONArray("docs") ?: JSONArray()
                 val tracks = mutableListOf<RemoteTrack>()
 
                 for (i in 0 until docs.length()) {
-                    if (tracks.size >= 24) break
+                    if (tracks.size >= 40) break
                     val doc = docs.optJSONObject(i) ?: continue
                     val identifier = doc.optString("identifier").takeIf { it.isNotBlank() } ?: continue
                     val itemAlbum = doc.optString("title").takeIf { it.isNotBlank() } ?: identifier
@@ -121,7 +121,7 @@ class MusicRepoManager(private val context: Context) {
                     val files = meta.optJSONArray("files") ?: continue
                     var perItemCount = 0
                     for (j in 0 until files.length()) {
-                        if (perItemCount >= 4 || tracks.size >= 24) break
+                        if (perItemCount >= 8 || tracks.size >= 40) break
                         val f = files.optJSONObject(j) ?: continue
                         if (f.optString("private") == "true") continue
                         val fileName = f.optString("name").takeIf { it.isNotBlank() } ?: continue
@@ -154,7 +154,8 @@ class MusicRepoManager(private val context: Context) {
                                 bitDepth = if (is24Bit) 24 else 16,
                                 downloadUrl = dlUrl,
                                 fileName = safeName,
-                                lyricsUrl = null
+                                lyricsUrl = null,
+                                coverUrl = "https://archive.org/services/img/$identifier"
                             )
                         )
                         perItemCount++
@@ -168,6 +169,67 @@ class MusicRepoManager(private val context: Context) {
                 Result.failure(e)
             }
         }
+
+    /**
+     * Catálogo abierto y legal de descubrimiento (API pública Audius, sin clave).
+     * Incluye portadas 480×480, géneros modernos y streaming directo.
+     */
+    suspend fun fetchOpenDiscoveryTracks(
+        genre: String? = null,
+        query: String = "",
+        limit: Int = 30
+    ): Result<List<RemoteTrack>> = withContext(Dispatchers.IO) {
+        try {
+            val cleanQ = query.trim()
+            val cleanGenre = genre?.trim().orEmpty()
+            val url = if (cleanQ.isNotEmpty()) {
+                "https://api.audius.co/v1/tracks/search?query=" +
+                    URLEncoder.encode(cleanQ, "UTF-8") +
+                    "&limit=$limit&app_name=KAIROPlayer"
+            } else {
+                val gParam = if (cleanGenre.isNotEmpty()) {
+                    "&genre=" + URLEncoder.encode(cleanGenre, "UTF-8")
+                } else ""
+                "https://api.audius.co/v1/tracks/trending?limit=$limit$gParam&app_name=KAIROPlayer"
+            }
+            val root = JSONObject(httpGetText(url))
+            val arr = root.optJSONArray("data") ?: JSONArray()
+            val out = mutableListOf<RemoteTrack>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val title = obj.optString("title").takeIf { it.isNotBlank() } ?: continue
+                val userObj = obj.optJSONObject("user")
+                val artist = userObj?.optString("name")?.takeIf { it.isNotBlank() } ?: "Artista independiente"
+                val gLabel = obj.optString("genre").takeIf { it.isNotBlank() } ?: "Descubrimiento"
+                val artObj = obj.optJSONObject("artwork")
+                val cover = artObj?.optString("480x480")?.takeIf { it.startsWith("http") }
+                    ?: artObj?.optString("150x150")?.takeIf { it.startsWith("http") }
+                val safeFile = sanitizeFileName("$artist - $title.mp3")
+                out.add(
+                    RemoteTrack(
+                        id = "open:$id",
+                        repoUrl = "discovery://open",
+                        repoName = "Catálogo Abierto",
+                        title = title,
+                        artist = artist,
+                        album = gLabel,
+                        format = "MP3",
+                        sampleRate = 44100,
+                        bitDepth = 16,
+                        downloadUrl = "https://api.audius.co/v1/tracks/$id/stream?app_name=KAIROPlayer",
+                        fileName = safeFile,
+                        lyricsUrl = null,
+                        coverUrl = cover
+                    )
+                )
+            }
+            Result.success(out)
+        } catch (e: Exception) {
+            DiagnosticLog.e(TAG, "Open discovery fetch failed", e)
+            Result.failure(e)
+        }
+    }
 
     /**
      * Descarga y parsea el `registry.json` de una URL de repositorio.
@@ -257,7 +319,7 @@ class MusicRepoManager(private val context: Context) {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "KAIROPlayer/0.6.12")
+                setRequestProperty("User-Agent", "KAIROPlayer/0.6.13")
                 if (!track.authHeader.isNullOrBlank()) {
                     setRequestProperty("Authorization", track.authHeader)
                 }

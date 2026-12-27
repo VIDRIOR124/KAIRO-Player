@@ -1103,7 +1103,12 @@ private fun TopLibraryBar(
     )
 
     val topMetrics = rememberKairoWindowMetrics()
-    Column(modifier = Modifier.fillMaxWidth().background(HiFiColors.Background)) {
+    val topBarBg = when {
+        KairoDesignStore.config.surfaceMaterial == "normal" -> HiFiColors.Background
+        collapsed -> HiFiColors.Background.copy(alpha = 0.72f)
+        else -> Color.Transparent
+    }
+    Column(modifier = Modifier.fillMaxWidth().background(topBarBg)) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1264,13 +1269,18 @@ private fun KairoSubTabBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit
 ) {
+    val subShape = if (KairoDesignStore.config.cornerRadiusDp <= 4f) RoundedCornerShape(KairoRadii.Control) else CircleShape
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(CircleShape)
-            .background(HiFiColors.Surface)
-            .border(1.dp, HiFiColors.BorderSubtle, CircleShape)
+            .kairoMaterialSurface(
+                shape = subShape,
+                baseColor = HiFiColors.Surface,
+                accentTint = HiFiColors.AccentNowPlaying,
+                borderColor = HiFiColors.BorderSubtle,
+                isControl = true
+            )
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {

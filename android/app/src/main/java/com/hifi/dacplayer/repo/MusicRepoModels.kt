@@ -30,7 +30,8 @@ data class RemoteTrack(
     val downloadUrl: String,
     val fileName: String,
     val lyricsUrl: String? = null,
-    val authHeader: String? = null
+    val authHeader: String? = null,
+    val coverUrl: String? = null
 ) {
     val badge: AudioQualityBadge
         get() {

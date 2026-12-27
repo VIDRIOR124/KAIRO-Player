@@ -2,9 +2,16 @@ package com.hifi.dacplayer.telegram.mtproto
 
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material.icons.rounded.CheckCircle
+import com.hifi.dacplayer.library.LocalLibraryIndex
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -572,6 +579,8 @@ private fun TelegramMiniChatView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val uiState by controller.uiState.collectAsState()
+    val localIndex = remember(uiState.libraryTracks) { LocalLibraryIndex(uiState.libraryTracks) }
     var inputText by remember { mutableStateOf("") }
     var viewMode by remember { mutableStateOf("chat") } // chat | music
     var musicQuery by remember { mutableStateOf("") }
@@ -760,16 +769,38 @@ private fun TelegramMiniChatView(
                         val durStr = if (audio.durationSec > 0) String.format(Locale.US, "%d:%02d", audio.durationSec / 60, audio.durationSec % 60) else ""
                         val isHiRes = audio.extension in setOf("FLAC", "WAV", "DSF", "DFF", "ALAC", "WV", "APE", "AIFF")
                         val badgeColor = if (isHiRes) HiFiColors.AccentDsd else HiFiColors.AccentNowPlaying
+                        val localMatch = remember(localIndex, audio.title, audio.performer, audio.fileName) {
+                            localIndex.findMatch(audio.title, audio.performer, audio.fileName)
+                        }
+                        val coverBmp = remember(audio.fileId, audio.coverThumbPath, audio.localPath) {
+                            TelegramTdClient.resolveCoverBitmap(audio)
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(KairoRadii.Control))
                                 .background(HiFiColors.Surface)
-                                .border(1.dp, HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Control))
+                                .border(
+                                    1.dp,
+                                    if (localMatch != null) HiFiColors.AccentBitPerfect.copy(alpha = 0.45f) else HiFiColors.BorderSubtle,
+                                    RoundedCornerShape(KairoRadii.Control)
+                                )
                                 .clickable(enabled = !audio.isDownloading) {
-                                    TelegramTdClient.downloadAudioFile(audio = audio, onToast = { controller.showToast(it) }) { file ->
-                                        controller.openAndPlayUri(Uri.fromFile(file))
-                                        controller.showToast("Reproduciendo ${audio.title.ifBlank { audio.fileName }}")
+                                    if (localMatch != null) {
+                                        controller.playTrackFromList(localMatch, uiState.libraryTracks)
+                                        controller.showToast("Desde tu biblioteca: ${localMatch.title}")
+                                    } else {
+                                        TelegramTdClient.downloadAudioFile(audio = audio, onToast = { controller.showToast(it) }) { file ->
+                                            val cov = TelegramTdClient.ensureCoverFileForPlayback(context, audio)
+                                            controller.playLocalFileWithMetadata(
+                                                file = file,
+                                                title = audio.title.ifBlank { audio.fileName.substringBeforeLast('.') },
+                                                artist = audio.performer.ifBlank { "@$username" },
+                                                album = TelegramTdClient.activeChatTitle,
+                                                coverFile = cov
+                                            )
+                                            controller.showToast("Reproduciendo ${audio.title.ifBlank { audio.fileName }}")
+                                        }
                                     }
                                 }
                                 .padding(10.dp),
@@ -781,20 +812,30 @@ private fun TelegramMiniChatView(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(48.dp)
                                         .clip(RoundedCornerShape(KairoRadii.Artwork))
                                         .background(badgeColor.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = audio.extension.take(4),
-                                        color = badgeColor,
-                                        fontFamily = KairoMonoFont,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    if (coverBmp != null) {
+                                        Image(
+                                            bitmap = coverBmp.asImageBitmap(),
+                                            contentDescription = audio.title,
+                                            contentScale = ContentScale.Crop,
+                                            filterQuality = FilterQuality.High,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Text(
+                                            text = audio.extension.take(4),
+                                            color = badgeColor,
+                                            fontFamily = KairoMonoFont,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         text = audio.title.ifBlank { audio.fileName.substringBeforeLast('.') },
                                         color = HiFiColors.TextPrimary,
@@ -804,31 +845,54 @@ private fun TelegramMiniChatView(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        text = listOf(audio.performer.ifBlank { "@$username" }, sizeMb, durStr)
-                                            .filter { it.isNotBlank() }
-                                            .joinToString(" · "),
-                                        color = HiFiColors.TextSecondary,
-                                        fontSize = 10.5.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        TelegramTdClient.downloadAudioFile(audio = audio, onToast = { controller.showToast(it) }) { file ->
-                                            controller.saveLocalAudioToLibrary(
-                                                sourceFile = file,
-                                                displayName = audio.fileName,
-                                                titleHint = audio.title,
-                                                artistHint = audio.performer
-                                            ) { _, message -> controller.showToast(message) }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (localMatch != null) {
+                                            Text(
+                                                text = "✓ En biblioteca",
+                                                color = HiFiColors.AccentBitPerfect,
+                                                fontFamily = KairoMonoFont,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         }
-                                    },
-                                    enabled = !audio.isDownloading,
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Download, "Guardar", tint = HiFiColors.TextSecondary, modifier = Modifier.size(19.dp))
+                                        Text(
+                                            text = listOf(audio.performer.ifBlank { "@$username" }, sizeMb, durStr)
+                                                .filter { it.isNotBlank() }
+                                                .joinToString(" · "),
+                                            color = HiFiColors.TextSecondary,
+                                            fontSize = 10.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (localMatch != null) {
+                                    Icon(
+                                        Icons.Rounded.CheckCircle,
+                                        contentDescription = "Ya en biblioteca",
+                                        tint = HiFiColors.AccentBitPerfect,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                } else {
+                                    IconButton(
+                                        onClick = {
+                                            TelegramTdClient.downloadAudioFile(audio = audio, onToast = { controller.showToast(it) }) { file ->
+                                                controller.saveLocalAudioToLibrary(
+                                                    sourceFile = file,
+                                                    displayName = audio.fileName,
+                                                    titleHint = audio.title,
+                                                    artistHint = audio.performer
+                                                ) { _, message -> controller.showToast(message) }
+                                            }
+                                        },
+                                        enabled = !audio.isDownloading,
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Download, "Guardar", tint = HiFiColors.TextSecondary, modifier = Modifier.size(19.dp))
+                                    }
                                 }
                             }
                             if (audio.isDownloading) {
@@ -938,29 +1002,49 @@ private fun TelegramMiniChatView(
                     // Audio attachment card
                     val audio = msg.audio
                     if (audio != null) {
+                        val localMatch = remember(localIndex, audio.title, audio.performer, audio.fileName) {
+                            localIndex.findMatch(audio.title, audio.performer, audio.fileName)
+                        }
                         TgAudioCard(
                             audio = audio,
+                            isAlreadyInLibrary = localMatch != null,
                             onPlay = {
-                                TelegramTdClient.downloadAudioFile(
-                                    audio = audio,
-                                    onToast = { controller.showToast(it) }
-                                ) { file ->
-                                    controller.openAndPlayUri(Uri.fromFile(file))
-                                    controller.showToast("Reproduciendo ${audio.fileName}")
+                                if (localMatch != null) {
+                                    controller.playTrackFromList(localMatch, uiState.libraryTracks)
+                                    controller.showToast("Desde tu biblioteca: ${localMatch.title}")
+                                } else {
+                                    TelegramTdClient.downloadAudioFile(
+                                        audio = audio,
+                                        onToast = { controller.showToast(it) }
+                                    ) { file ->
+                                        val cov = TelegramTdClient.ensureCoverFileForPlayback(context, audio)
+                                        controller.playLocalFileWithMetadata(
+                                            file = file,
+                                            title = audio.title.ifBlank { audio.fileName.substringBeforeLast('.') },
+                                            artist = audio.performer.ifBlank { "@$username" },
+                                            album = TelegramTdClient.activeChatTitle,
+                                            coverFile = cov
+                                        )
+                                        controller.showToast("Reproduciendo ${audio.title.ifBlank { audio.fileName }}")
+                                    }
                                 }
                             },
                             onSave = {
-                                TelegramTdClient.downloadAudioFile(
-                                    audio = audio,
-                                    onToast = { controller.showToast(it) }
-                                ) { file ->
-                                    controller.saveLocalAudioToLibrary(
-                                        sourceFile = file,
-                                        displayName = audio.fileName,
-                                        titleHint = audio.title,
-                                        artistHint = audio.performer
-                                    ) { _, message ->
-                                        controller.showToast(message)
+                                if (localMatch != null) {
+                                    controller.showToast("Ya está en tu biblioteca (${localMatch.folderName})")
+                                } else {
+                                    TelegramTdClient.downloadAudioFile(
+                                        audio = audio,
+                                        onToast = { controller.showToast(it) }
+                                    ) { file ->
+                                        controller.saveLocalAudioToLibrary(
+                                            sourceFile = file,
+                                            displayName = audio.fileName,
+                                            titleHint = audio.title,
+                                            artistHint = audio.performer
+                                        ) { _, message ->
+                                            controller.showToast(message)
+                                        }
                                     }
                                 }
                             },
@@ -1021,6 +1105,7 @@ private fun TelegramMiniChatView(
 @Composable
 private fun TgAudioCard(
     audio: TgAudioAttachment,
+    isAlreadyInLibrary: Boolean = false,
     onPlay: () -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit
@@ -1029,6 +1114,9 @@ private fun TgAudioCard(
     val durStr = if (audio.durationSec > 0) String.format(Locale.US, "%d:%02d", audio.durationSec / 60, audio.durationSec % 60) else ""
     val meta = listOf(audio.extension, sizeMb, durStr).filter { it.isNotBlank() }.joinToString(" · ")
     val isHiRes = audio.extension in setOf("FLAC", "WAV", "DSF", "DFF", "ALAC", "WV", "APE", "AIFF")
+    val coverBmp = remember(audio.fileId, audio.coverThumbPath, audio.localPath) {
+        TelegramTdClient.resolveCoverBitmap(audio)
+    }
 
     Column(
         modifier = Modifier
@@ -1037,7 +1125,11 @@ private fun TgAudioCard(
             .background(HiFiColors.SurfaceElevated)
             .border(
                 1.dp,
-                if (isHiRes) HiFiColors.AccentDsd.copy(alpha = 0.45f) else HiFiColors.BorderStrong,
+                when {
+                    isAlreadyInLibrary -> HiFiColors.AccentBitPerfect.copy(alpha = 0.55f)
+                    isHiRes -> HiFiColors.AccentDsd.copy(alpha = 0.45f)
+                    else -> HiFiColors.BorderStrong
+                },
                 RoundedCornerShape(KairoRadii.Control)
             )
             .padding(10.dp),
@@ -1045,30 +1137,62 @@ private fun TgAudioCard(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(
-                imageVector = Icons.Rounded.AudioFile,
-                contentDescription = null,
-                tint = if (isHiRes) HiFiColors.AccentDsd else HiFiColors.AccentNowPlaying,
-                modifier = Modifier.size(22.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(KairoRadii.Artwork))
+                    .background((if (isHiRes) HiFiColors.AccentDsd else HiFiColors.AccentNowPlaying).copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (coverBmp != null) {
+                    Image(
+                        bitmap = coverBmp.asImageBitmap(),
+                        contentDescription = audio.title,
+                        contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.High,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.AudioFile,
+                        contentDescription = null,
+                        tint = if (isHiRes) HiFiColors.AccentDsd else HiFiColors.AccentNowPlaying,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = audio.fileName,
+                    text = audio.title.ifBlank { audio.fileName },
                     color = HiFiColors.TextPrimary,
                     fontFamily = KairoActiveFont,
-                    fontSize = 12.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = meta,
-                    color = if (isHiRes) HiFiColors.AccentDsd else HiFiColors.TextSecondary,
-                    fontFamily = KairoMonoFont,
-                    fontSize = 10.sp
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (isAlreadyInLibrary) {
+                        Text(
+                            text = "✓ En biblioteca",
+                            color = HiFiColors.AccentBitPerfect,
+                            fontFamily = KairoMonoFont,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = meta,
+                        color = if (isHiRes) HiFiColors.AccentDsd else HiFiColors.TextSecondary,
+                        fontFamily = KairoMonoFont,
+                        fontSize = 10.sp
+                    )
+                }
             }
         }
 
@@ -1124,12 +1248,25 @@ private fun TgAudioCard(
                 onClick = onSave,
                 enabled = !audio.isDownloading,
                 shape = RoundedCornerShape(KairoRadii.Control),
-                border = BorderStroke(1.dp, HiFiColors.BorderStrong),
+                border = BorderStroke(
+                    1.dp,
+                    if (isAlreadyInLibrary) HiFiColors.AccentBitPerfect.copy(alpha = 0.6f) else HiFiColors.BorderStrong
+                ),
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Rounded.Download, null, tint = HiFiColors.TextPrimary, modifier = Modifier.size(15.dp))
+                Icon(
+                    imageVector = if (isAlreadyInLibrary) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
+                    contentDescription = null,
+                    tint = if (isAlreadyInLibrary) HiFiColors.AccentBitPerfect else HiFiColors.TextPrimary,
+                    modifier = Modifier.size(15.dp)
+                )
                 Spacer(Modifier.width(4.dp))
-                Text("Guardar", color = HiFiColors.TextPrimary, fontSize = 11.5.sp, maxLines = 1)
+                Text(
+                    text = if (isAlreadyInLibrary) "Guardada" else "Guardar",
+                    color = if (isAlreadyInLibrary) HiFiColors.AccentBitPerfect else HiFiColors.TextPrimary,
+                    fontSize = 11.5.sp,
+                    maxLines = 1
+                )
             }
         }
     }

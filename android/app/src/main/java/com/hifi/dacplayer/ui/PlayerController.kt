@@ -125,6 +125,10 @@ data class PlayerUiState(
     val archiveTracks: List<RemoteTrack> = emptyList(),
     val isSearchingArchive: Boolean = false,
     val archiveError: String? = null,
+    val discoveryTracks: List<RemoteTrack> = emptyList(),
+    val discoveryLoading: Boolean = false,
+    val discoveryGenre: String = "",
+    val discoveryError: String? = null,
     val nasTracks: List<RemoteTrack> = emptyList(),
     val isBrowsingNas: Boolean = false,
     val nasError: String? = null,
@@ -1097,7 +1101,7 @@ class PlayerController(
                 connectTimeout = 7000
                 readTimeout = 8000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "KAIROPlayer/0.6.12")
+                setRequestProperty("User-Agent", "KAIROPlayer/0.6.13")
             }
             try {
                 if (conn.responseCode !in 200..299) return@withContext null
@@ -1120,19 +1124,126 @@ class PlayerController(
         }.getOrNull()
     }
 
+    private var discoveryAutoLoaded = false
+
+    fun loadDiscoveryIfNeeded() {
+        if (discoveryAutoLoaded || _uiState.value.discoveryLoading) return
+        if (_uiState.value.discoveryTracks.isNotEmpty()) {
+            discoveryAutoLoaded = true
+            return
+        }
+        discoveryAutoLoaded = true
+        loadDiscoveryCatalog(genre = "", query = "")
+        if (_uiState.value.archiveTracks.isEmpty() && !_uiState.value.isSearchingArchive) {
+            searchOpenLosslessArchive("24bit Jazz")
+        }
+    }
+
+    fun loadDiscoveryCatalog(genre: String = "", query: String = "") {
+        scope.launch {
+            _uiState.update { it.copy(discoveryLoading = true, discoveryGenre = genre, discoveryError = null) }
+            val res = repoManager.fetchOpenDiscoveryTracks(genre = genre.ifBlank { null }, query = query, limit = 30)
+            res.onSuccess { list ->
+                _uiState.update {
+                    it.copy(
+                        discoveryTracks = list,
+                        discoveryLoading = false,
+                        discoveryError = if (list.isEmpty()) "No se encontraron canciones para esta búsqueda" else null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        discoveryLoading = false,
+                        discoveryError = err.localizedMessage ?: "Sin conexión al catálogo abierto"
+                    )
+                }
+            }
+        }
+    }
+
     /**
-     * Reproduce directamente una pista de Música Libre (Internet Archive), NAS
-     * (Subsonic/Navidrome/WebDAV) o Repos JSON con caché local automática (máx. 180 MB)
-     * respetando el motor activo (USB DAC bit-perfect o Sistema/Bluetooth + EQ).
+     * Reproduce un archivo local/temporal preservando título, artista, álbum y portada
+     * real (usado por Telegram y por streaming cacheado de Música Libre / NAS).
+     * Si ya existe coincidencia en la biblioteca local, reproduce la copia local.
+     */
+    fun playLocalFileWithMetadata(
+        file: java.io.File,
+        title: String,
+        artist: String,
+        album: String = "",
+        coverFile: java.io.File? = null,
+        sampleRate: Int = 0
+    ) {
+        val localMatch = com.hifi.dacplayer.library.LocalLibraryIndex(_uiState.value.libraryTracks)
+            .findMatch(title = title, artist = artist, fileName = file.name)
+        if (localMatch != null) {
+            playTrackFromList(localMatch, _uiState.value.libraryTracks)
+            showToast("Reproduciendo desde tu biblioteca: ${localMatch.title}")
+            return
+        }
+        val ext = file.name.substringAfterLast('.', "").lowercase().ifBlank { "flac" }
+        val virtualTrack = LibraryTrack(
+            id = "ext_${file.absolutePath.hashCode().toUInt().toString(16)}",
+            uri = Uri.fromFile(file),
+            folderName = album.ifBlank { "Descargas" },
+            displayName = file.name,
+            title = title.ifBlank { file.name.substringBeforeLast('.') },
+            artist = artist.ifBlank { "Artista" },
+            album = album,
+            extension = ext,
+            sampleRate = sampleRate,
+            coverFileUri = coverFile?.takeIf { it.exists() && it.length() > 64L }?.let { Uri.fromFile(it) },
+            badge = when (ext) {
+                "dsf", "dff", "iso" -> AudioQualityBadge.DSD
+                "flac", "wav", "alac" -> AudioQualityBadge.SQ
+                else -> AudioQualityBadge.STD
+            }
+        )
+        _uiState.update {
+            it.copy(
+                isLiveRadio = false,
+                activeRadioStation = null,
+                activeRemotePeer = null,
+                remoteSnapshot = null
+            )
+        }
+        playTrackFromList(virtualTrack, listOf(virtualTrack))
+    }
+
+    /**
+     * Reproduce directamente una pista de Catálogo Abierto, Música Libre (Internet Archive),
+     * NAS o Repos JSON con caché local (máx. 180 MB) y detección inteligente si ya existe local.
      */
     fun playRemoteCatalogTrack(track: RemoteTrack, catalog: List<RemoteTrack> = emptyList()) {
+        val localMatch = com.hifi.dacplayer.library.LocalLibraryIndex(_uiState.value.libraryTracks)
+            .findMatch(title = track.title, artist = track.artist, fileName = track.fileName)
+        if (localMatch != null) {
+            playTrackFromList(localMatch, _uiState.value.libraryTracks)
+            showToast("En tu biblioteca: ${localMatch.title}")
+            return
+        }
+
         scope.launch {
             val cacheDir = java.io.File(context.cacheDir, "catalog_streams").apply { mkdirs() }
             val ext = track.fileName.substringAfterLast('.', "").lowercase()
                 .ifBlank { track.format.lowercase().replace(Regex("[^a-z0-9]"), "") }
-                .ifBlank { "flac" }
+                .ifBlank { "mp3" }
             val safeKey = track.id.hashCode().toUInt().toString(16) + "_" + track.downloadUrl.length
             val dstFile = java.io.File(cacheDir, "cat_${safeKey}.$ext")
+            val coverFile = java.io.File(cacheDir, "cover_${safeKey}.jpg")
+
+            // Guardar portada en caché local para que Mini-Player y Now Playing la muestren al instante
+            if (!track.coverUrl.isNullOrBlank() && (!coverFile.exists() || coverFile.length() < 64L)) {
+                runCatching {
+                    val bmp = loadRemoteCoverUrl(track.coverUrl)
+                    if (bmp != null) {
+                        coverFile.outputStream().use { out ->
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                        }
+                    }
+                }
+            }
 
             if (!dstFile.exists() || dstFile.length() < 512L) {
                 showToast("Cargando ${track.title}...")
@@ -1158,9 +1269,8 @@ class PlayerController(
                     map.remove(track.id)
                     state.copy(downloads = map)
                 }
-                // Poda LRU si supera 180 MB
                 runCatching {
-                    val files = cacheDir.listFiles()?.sortedBy { it.lastModified() }.orEmpty()
+                    val files = cacheDir.listFiles()?.filter { it.name.startsWith("cat_") }?.sortedBy { it.lastModified() }.orEmpty()
                     var total = files.sumOf { it.length() }
                     val maxBytes = 180L * 1024L * 1024L
                     for (f in files) {
@@ -1174,28 +1284,15 @@ class PlayerController(
                 runCatching { dstFile.setLastModified(System.currentTimeMillis()) }
             }
 
-            val virtualTrack = LibraryTrack(
-                id = "cat_${track.id.hashCode().toUInt().toString(16)}",
-                uri = Uri.fromFile(dstFile),
-                folderName = track.repoName.ifBlank { "Catálogo" },
-                displayName = track.fileName,
+            playLocalFileWithMetadata(
+                file = dstFile,
                 title = track.title.ifBlank { track.fileName.substringBeforeLast('.') },
                 artist = track.artist.ifBlank { track.repoName },
                 album = track.album,
-                extension = ext,
+                coverFile = coverFile.takeIf { it.exists() && it.length() > 64L },
                 sampleRate = track.sampleRate
             )
-            _uiState.update {
-                it.copy(
-                    isLiveRadio = false,
-                    activeRadioStation = null,
-                    currentTrack = virtualTrack,
-                    activeRemotePeer = null,
-                    remoteSnapshot = null
-                )
-            }
-            openAndPlayUri(Uri.fromFile(dstFile))
-            showToast("Reproduciendo: ${virtualTrack.title}")
+            showToast("Reproduciendo: ${track.title}")
         }
     }
 

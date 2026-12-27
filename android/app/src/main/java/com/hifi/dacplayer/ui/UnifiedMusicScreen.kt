@@ -1,9 +1,7 @@
 package com.hifi.dacplayer.ui
 
-import android.net.Uri
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,12 +38,14 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -60,11 +59,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hifi.dacplayer.library.LibraryTrack
+import com.hifi.dacplayer.library.LocalLibraryIndex
 import com.hifi.dacplayer.radio.RadioStation
 import com.hifi.dacplayer.repo.RemoteTrack
 import com.hifi.dacplayer.telegram.mtproto.TelegramTdClient
@@ -76,13 +77,13 @@ import com.hifi.dacplayer.ui.theme.KairoRadii
 import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
 import java.util.Locale
 
-private enum class UnifiedSource(val label: String, val badge: String) {
-    ALL("Todo", ""),
-    LOCAL("Local", "LOCAL"),
-    PC("PC / Red", "PC"),
-    CATALOG("NAS / Libre", "NAS"),
-    TELEGRAM("Telegram", "TG"),
-    RADIO("Radio", "LIVE")
+private enum class UnifiedSource(val label: String) {
+    ALL("Todo"),
+    LOCAL("Local"),
+    PC("PC / Red"),
+    CATALOG("Descubrir / NAS"),
+    TELEGRAM("Telegram"),
+    RADIO("Radio")
 }
 
 private sealed interface UnifiedEntry {
@@ -93,6 +94,7 @@ private sealed interface UnifiedEntry {
     val searchText: String
     val badgeColor: Color
     val badgeLabel: String
+    val isInLibrary: Boolean
 
     data class Local(val track: LibraryTrack) : UnifiedEntry {
         override val key = "loc_${track.id}"
@@ -102,36 +104,37 @@ private sealed interface UnifiedEntry {
         override val searchText = "${track.title} ${track.artist} ${track.album}".lowercase(Locale.ROOT)
         override val badgeColor = HiFiColors.AccentBitPerfect
         override val badgeLabel = "LOCAL"
+        override val isInLibrary = true
     }
 
-    data class RemotePc(val item: com.hifi.dacplayer.connect.RemoteLibraryItem) : UnifiedEntry {
+    data class RemotePc(val item: com.hifi.dacplayer.connect.RemoteLibraryItem, override val isInLibrary: Boolean) : UnifiedEntry {
         override val key = "pc_${item.id}"
         override val source = UnifiedSource.PC
         override val title = item.title
         override val subtitle = listOf(item.artist, item.album).filter { it.isNotBlank() }.joinToString(" · ")
         override val searchText = "${item.title} ${item.artist} ${item.album}".lowercase(Locale.ROOT)
         override val badgeColor = HiFiColors.AccentPcm
-        override val badgeLabel = "PC"
+        override val badgeLabel = if (isInLibrary) "✓ LOCAL" else "PC"
     }
 
-    data class Catalog(val track: RemoteTrack, val kindLabel: String, val color: Color) : UnifiedEntry {
+    data class Catalog(val track: RemoteTrack, val kindLabel: String, val color: Color, override val isInLibrary: Boolean) : UnifiedEntry {
         override val key = "cat_${kindLabel}_${track.id}"
         override val source = UnifiedSource.CATALOG
         override val title = track.title
         override val subtitle = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · ")
         override val searchText = "${track.title} ${track.artist} ${track.album} ${track.repoName}".lowercase(Locale.ROOT)
-        override val badgeColor = color
-        override val badgeLabel = kindLabel
+        override val badgeColor = if (isInLibrary) HiFiColors.AccentBitPerfect else color
+        override val badgeLabel = if (isInLibrary) "✓ LOCAL" else kindLabel
     }
 
-    data class Telegram(val item: TgDiscoveredAudio) : UnifiedEntry {
+    data class Telegram(val item: TgDiscoveredAudio, override val isInLibrary: Boolean) : UnifiedEntry {
         override val key = "tg_${item.audio.fileId}"
         override val source = UnifiedSource.TELEGRAM
         override val title = item.audio.title.ifBlank { item.audio.fileName.substringBeforeLast('.') }
         override val subtitle = listOf(item.audio.performer.ifBlank { "@${item.username}" }, item.audio.extension).filter { it.isNotBlank() }.joinToString(" · ")
         override val searchText = "$title ${item.audio.performer} ${item.username} ${item.audio.extension}".lowercase(Locale.ROOT)
-        override val badgeColor = Color(0xFF38A5E0)
-        override val badgeLabel = "TG"
+        override val badgeColor = if (isInLibrary) HiFiColors.AccentBitPerfect else Color(0xFF38A5E0)
+        override val badgeLabel = if (isInLibrary) "✓ LOCAL" else "TG"
     }
 
     data class Radio(val station: RadioStation) : UnifiedEntry {
@@ -142,6 +145,7 @@ private sealed interface UnifiedEntry {
         override val searchText = "${station.name} ${station.country} ${station.tags} ${station.codec}".lowercase(Locale.ROOT)
         override val badgeColor = HiFiColors.AccentError
         override val badgeLabel = "LIVE"
+        override val isInLibrary = false
     }
 }
 
@@ -158,8 +162,9 @@ private data class UnifiedAlbumCardData(
 )
 
 /**
- * Hub Unificado de Música (Local + PC / Red + NAS / Música Libre / Repos + Telegram + Radio)
- * con búsqueda instantánea, filtros por fuente, carrusel de álbumes y reproducción en un toque.
+ * Hub Unificado de Música (Local + PC / Red + Descubrir / NAS / Libre + Telegram + Radio).
+ * Carga automáticamente el catálogo abierto de descubrimiento al abrirse y detecta
+ * qué pistas ya tienes guardadas en tu biblioteca local.
  */
 @Composable
 fun UnifiedMusicScreen(
@@ -169,7 +174,13 @@ fun UnifiedMusicScreen(
     onOpenNetworkSubTab: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    LaunchedEffect(Unit) {
+        controller.loadDiscoveryIfNeeded()
+    }
+
+    val context = LocalContext.current
     val metrics = rememberKairoWindowMetrics()
+    val localIndex = remember(uiState.libraryTracks) { LocalLibraryIndex(uiState.libraryTracks) }
     var query by remember { mutableStateOf("") }
     var activeSource by remember { mutableStateOf(UnifiedSource.ALL) }
     val tgAudios = TelegramTdClient.discoveredAudios
@@ -177,20 +188,41 @@ fun UnifiedMusicScreen(
     val allEntries = remember(
         uiState.libraryTracks,
         uiState.remoteLibrary,
+        uiState.discoveryTracks,
         uiState.nasTracks,
         uiState.archiveTracks,
         uiState.remoteTracks,
         tgAudios,
         uiState.radioFavorites,
-        uiState.radioStations
+        uiState.radioStations,
+        localIndex
     ) {
         val list = mutableListOf<UnifiedEntry>()
         uiState.libraryTracks.forEach { list.add(UnifiedEntry.Local(it)) }
-        uiState.remoteLibrary.forEach { list.add(UnifiedEntry.RemotePc(it)) }
-        uiState.nasTracks.forEach { list.add(UnifiedEntry.Catalog(it, "NAS", HiFiColors.AccentNowPlaying)) }
-        uiState.archiveTracks.forEach { list.add(UnifiedEntry.Catalog(it, "LIBRE", HiFiColors.AccentBitPerfect)) }
-        uiState.remoteTracks.forEach { list.add(UnifiedEntry.Catalog(it, "REPO", HiFiColors.AccentDsd)) }
-        tgAudios.forEach { list.add(UnifiedEntry.Telegram(it)) }
+        uiState.remoteLibrary.forEach { r ->
+            val owned = localIndex.findMatch(r.title, r.artist, r.fileName) != null
+            list.add(UnifiedEntry.RemotePc(r, owned))
+        }
+        uiState.discoveryTracks.forEach { d ->
+            val owned = localIndex.findMatch(d.title, d.artist, d.fileName) != null
+            list.add(UnifiedEntry.Catalog(d, "ABIERTO", HiFiColors.AccentBitPerfect, owned))
+        }
+        uiState.nasTracks.forEach { n ->
+            val owned = localIndex.findMatch(n.title, n.artist, n.fileName) != null
+            list.add(UnifiedEntry.Catalog(n, "NAS", HiFiColors.AccentNowPlaying, owned))
+        }
+        uiState.archiveTracks.forEach { a ->
+            val owned = localIndex.findMatch(a.title, a.artist, a.fileName) != null
+            list.add(UnifiedEntry.Catalog(a, "FLAC", HiFiColors.AccentBitPerfect, owned))
+        }
+        uiState.remoteTracks.forEach { rp ->
+            val owned = localIndex.findMatch(rp.title, rp.artist, rp.fileName) != null
+            list.add(UnifiedEntry.Catalog(rp, "REPO", HiFiColors.AccentDsd, owned))
+        }
+        tgAudios.forEach { tg ->
+            val owned = localIndex.findMatch(tg.audio.title, tg.audio.performer, tg.audio.fileName) != null
+            list.add(UnifiedEntry.Telegram(tg, owned))
+        }
         val radCombined = (uiState.radioFavorites + uiState.radioStations).distinctBy { it.url }.take(24)
         radCombined.forEach { list.add(UnifiedEntry.Radio(it)) }
         list
@@ -245,7 +277,7 @@ fun UnifiedMusicScreen(
                         key = "u_arch_$alb",
                         title = alb,
                         artist = first.artist,
-                        badge = "LIBRE",
+                        badge = "FLAC",
                         color = HiFiColors.AccentBitPerfect,
                         coverUrl = remoteTrackCoverUrl(first),
                         firstRemoteTrack = first
@@ -286,12 +318,11 @@ fun UnifiedMusicScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Buscador unificado
             item(key = "u_search") {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Buscar en Local, PC, NAS, Telegram y Radio...", color = HiFiColors.TextMuted, fontSize = 12.sp) },
+                    placeholder = { Text("Buscar en Local, Descubrir, NAS, Telegram y Radio...", color = HiFiColors.TextMuted, fontSize = 12.sp) },
                     leadingIcon = { Icon(Icons.Rounded.Search, null, tint = HiFiColors.TextSecondary, modifier = Modifier.size(18.dp)) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
@@ -314,7 +345,6 @@ fun UnifiedMusicScreen(
                 )
             }
 
-            // Hero summary + Shuffle
             item(key = "u_hero") {
                 Row(
                     modifier = Modifier
@@ -325,23 +355,13 @@ fun UnifiedMusicScreen(
                             accentTint = HiFiColors.AccentNowPlaying,
                             elevated = true
                         )
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(HiFiColors.AccentNowPlaying.copy(alpha = 0.16f), Color.Transparent)
-                            )
-                        )
+                        .background(Brush.horizontalGradient(listOf(HiFiColors.AccentNowPlaying.copy(alpha = 0.16f), Color.Transparent)))
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "BIBLIOTECA UNIFICADA",
-                            color = HiFiColors.AccentNowPlaying,
-                            fontFamily = KairoMonoFont,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("BIBLIOTECA UNIFICADA", color = HiFiColors.AccentNowPlaying, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Text(
                             text = "${allEntries.size} elementos · $activeSourceCount fuente${if (activeSourceCount == 1) "" else "s"}",
                             color = HiFiColors.TextPrimary,
@@ -349,11 +369,7 @@ fun UnifiedMusicScreen(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            text = "Todo tu catálogo en un solo lugar",
-                            color = HiFiColors.TextSecondary,
-                            fontSize = 11.5.sp
-                        )
+                        Text("Tu música y descubrimiento en un solo lugar", color = HiFiColors.TextSecondary, fontSize = 11.5.sp)
                     }
                     Button(
                         onClick = {
@@ -364,10 +380,7 @@ fun UnifiedMusicScreen(
                                 onOpenNetworkSubTab(0)
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = HiFiColors.AccentNowPlaying,
-                            contentColor = HiFiColors.AccentOnFill
-                        ),
+                        colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying, contentColor = HiFiColors.AccentOnFill),
                         shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
@@ -378,7 +391,6 @@ fun UnifiedMusicScreen(
                 }
             }
 
-            // Chips de fuente con conteo en vivo
             item(key = "u_chips") {
                 Row(
                     modifier = Modifier
@@ -389,16 +401,8 @@ fun UnifiedMusicScreen(
                     UnifiedSource.entries.forEach { src ->
                         val sel = activeSource == src
                         val c = counts[src] ?: 0
-                        val bg by animateColorAsState(
-                            if (sel) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated,
-                            tween(160),
-                            label = "uSrcBg"
-                        )
-                        val fg by animateColorAsState(
-                            if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
-                            tween(160),
-                            label = "uSrcFg"
-                        )
+                        val bg by animateColorAsState(if (sel) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated, tween(160), label = "uSrcBg")
+                        val fg by animateColorAsState(if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary, tween(160), label = "uSrcFg")
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -407,21 +411,60 @@ fun UnifiedMusicScreen(
                                 .clickable { activeSource = src }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Text(
-                                text = "${src.label} ($c)",
-                                color = fg,
-                                fontFamily = KairoActiveFont,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
-                            )
+                            Text("${src.label} ($c)", color = fg, fontFamily = KairoActiveFont, fontSize = 11.5.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
                         }
                     }
                 }
             }
 
-            // Accesos rápidos a fuentes vacías para descubrir sin rodeos
             if (activeSource == UnifiedSource.ALL && query.isBlank()) {
+                // Carrusel "Para Descubrir" (carga automática con portadas reales)
+                item(key = "u_disc_hdr") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("PARA DESCUBRIR", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Ver todo →",
+                            color = HiFiColors.AccentBitPerfect,
+                            fontFamily = KairoMonoFont,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { onOpenNetworkSubTab(0) }
+                        )
+                    }
+                }
+                item(key = "u_disc_row") {
+                    if (uiState.discoveryLoading && uiState.discoveryTracks.isEmpty()) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = HiFiColors.AccentBitPerfect, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                        }
+                    } else if (uiState.discoveryTracks.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(uiState.discoveryTracks.take(14), key = { "u_d_${it.id}" }) { trk ->
+                                val owned = remember(localIndex, trk.title, trk.artist, trk.fileName) {
+                                    localIndex.findMatch(trk.title, trk.artist, trk.fileName) != null
+                                }
+                                UnifiedAlbumTile(
+                                    album = UnifiedAlbumCardData(
+                                        key = trk.id,
+                                        title = trk.title,
+                                        artist = trk.artist,
+                                        badge = if (owned) "✓ LOCAL" else "NUEVO",
+                                        color = HiFiColors.AccentBitPerfect,
+                                        coverUrl = remoteTrackCoverUrl(trk),
+                                        firstRemoteTrack = trk
+                                    ),
+                                    controller = controller,
+                                    onClick = { controller.playRemoteCatalogTrack(trk) }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (featuredAlbums.isNotEmpty()) {
                     item(key = "u_alb_hdr") {
                         Text("ÁLBUMES DESTACADOS", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -468,7 +511,6 @@ fun UnifiedMusicScreen(
                 }
             }
 
-            // Lista unificada de pistas
             item(key = "u_list_hdr") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -524,22 +566,6 @@ fun UnifiedMusicScreen(
                             modifier = Modifier.size(34.dp)
                         )
                         Text("No hay elementos en esta vista", color = HiFiColors.TextSecondary, fontSize = 12.5.sp)
-                        if (activeSource == UnifiedSource.CATALOG || activeSource == UnifiedSource.TELEGRAM || activeSource == UnifiedSource.PC) {
-                            Button(
-                                onClick = {
-                                    when (activeSource) {
-                                        UnifiedSource.CATALOG -> onOpenNetworkSubTab(0)
-                                        UnifiedSource.PC -> onOpenNetworkSubTab(1)
-                                        UnifiedSource.TELEGRAM -> onOpenNetworkSubTab(2)
-                                        else -> Unit
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying, contentColor = HiFiColors.AccentOnFill),
-                                shape = CircleShape
-                            ) {
-                                Text("Explorar ${activeSource.label}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
                     }
                 }
             } else {
@@ -553,9 +579,22 @@ fun UnifiedMusicScreen(
                                 is UnifiedEntry.RemotePc -> controller.playRemoteTrackLocally(entry.item, uiState.remoteLibrary)
                                 is UnifiedEntry.Catalog -> controller.playRemoteCatalogTrack(entry.track)
                                 is UnifiedEntry.Telegram -> {
-                                    TelegramTdClient.downloadAudioFile(entry.item.audio, { controller.showToast(it) }) { file ->
-                                        controller.openAndPlayUri(Uri.fromFile(file))
-                                        controller.showToast("Reproduciendo ${entry.title}")
+                                    val match = localIndex.findMatch(entry.item.audio.title, entry.item.audio.performer, entry.item.audio.fileName)
+                                    if (match != null) {
+                                        controller.playTrackFromList(match, uiState.libraryTracks)
+                                        controller.showToast("Desde tu biblioteca: ${match.title}")
+                                    } else {
+                                        TelegramTdClient.downloadAudioFile(entry.item.audio, { controller.showToast(it) }) { file ->
+                                            val cov = TelegramTdClient.ensureCoverFileForPlayback(context, entry.item.audio)
+                                            controller.playLocalFileWithMetadata(
+                                                file = file,
+                                                title = entry.title,
+                                                artist = entry.item.audio.performer.ifBlank { "@${entry.item.username}" },
+                                                album = entry.item.chatTitle,
+                                                coverFile = cov
+                                            )
+                                            controller.showToast("Reproduciendo ${entry.title}")
+                                        }
                                     }
                                 }
                                 is UnifiedEntry.Radio -> controller.playRadioStation(entry.station)
@@ -586,7 +625,7 @@ private fun UnifiedAlbumTile(
     }
     Column(
         modifier = Modifier
-            .width(124.dp)
+            .width(126.dp)
             .kairoMaterialSurface(RoundedCornerShape(KairoRadii.Card), HiFiColors.Surface, album.color)
             .clickable { onClick() }
             .padding(7.dp),
@@ -594,7 +633,7 @@ private fun UnifiedAlbumTile(
     ) {
         Box(
             modifier = Modifier
-                .size(110.dp)
+                .size(112.dp)
                 .clip(RoundedCornerShape(KairoRadii.Artwork))
                 .background(HiFiColors.SurfaceElevated),
             contentAlignment = Alignment.Center
@@ -603,7 +642,7 @@ private fun UnifiedAlbumTile(
                 album.localTrack != null -> TrackArtwork(
                     track = album.localTrack,
                     controller = controller,
-                    size = 110.dp,
+                    size = 112.dp,
                     cornerRadius = KairoRadii.Artwork,
                     decodePx = 220,
                     showObi = false
@@ -660,6 +699,48 @@ private fun UnifiedEntryRow(
                 decodePx = 128,
                 showObi = false
             )
+            is UnifiedEntry.Telegram -> {
+                val cov = remember(entry.item.audio.fileId, entry.item.audio.coverThumbPath, entry.item.audio.localPath) {
+                    TelegramTdClient.resolveCoverBitmap(entry.item.audio)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(KairoRadii.Artwork))
+                        .background(entry.badgeColor.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (cov != null) {
+                        Image(bitmap = cov.asImageBitmap(), contentDescription = entry.title, contentScale = ContentScale.Crop, filterQuality = FilterQuality.High, modifier = Modifier.fillMaxSize())
+                    } else {
+                        Icon(Icons.Rounded.PlayArrow, null, tint = entry.badgeColor, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+            is UnifiedEntry.Catalog -> {
+                val covUrl = remoteTrackCoverUrl(entry.track)
+                val cov by produceState<android.graphics.Bitmap?>(
+                    initialValue = controller.getCachedRemoteCoverUrl(covUrl),
+                    key1 = covUrl
+                ) {
+                    val c = controller.getCachedRemoteCoverUrl(covUrl)
+                    value = c
+                    if (c == null && !covUrl.isNullOrBlank()) value = controller.loadRemoteCoverUrl(covUrl)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(KairoRadii.Artwork))
+                        .background(entry.badgeColor.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (cov != null) {
+                        Image(bitmap = cov!!.asImageBitmap(), contentDescription = entry.title, contentScale = ContentScale.Crop, filterQuality = FilterQuality.High, modifier = Modifier.fillMaxSize())
+                    } else {
+                        Icon(Icons.Rounded.Dns, null, tint = entry.badgeColor, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
             else -> Box(
                 modifier = Modifier
                     .size(44.dp)
@@ -671,7 +752,6 @@ private fun UnifiedEntryRow(
                     imageVector = when (entry.source) {
                         UnifiedSource.RADIO -> Icons.Rounded.Radio
                         UnifiedSource.PC -> Icons.Rounded.Devices
-                        UnifiedSource.CATALOG -> Icons.Rounded.Dns
                         else -> Icons.Rounded.PlayArrow
                     },
                     contentDescription = null,
@@ -707,11 +787,7 @@ private fun UnifiedEntryRow(
             modifier = Modifier
                 .clip(RoundedCornerShape(4.dp))
                 .background(if (entry.source == UnifiedSource.RADIO) HiFiColors.AccentError else entry.badgeColor.copy(alpha = 0.16f))
-                .border(
-                    width = 0.75.dp,
-                    color = entry.badgeColor.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(4.dp)
-                )
+                .border(0.75.dp, entry.badgeColor.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
                 .padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }

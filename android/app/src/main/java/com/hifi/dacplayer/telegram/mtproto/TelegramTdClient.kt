@@ -1,6 +1,10 @@
 package com.hifi.dacplayer.telegram.mtproto
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +51,10 @@ data class TgAudioAttachment(
     val localPath: String,
     val isDownloading: Boolean,
     val isDownloaded: Boolean,
-    val downloadedBytes: Long
+    val downloadedBytes: Long,
+    val coverThumbFileId: Int = 0,
+    val coverThumbPath: String = "",
+    val miniThumbBytes: ByteArray? = null
 ) {
     val progress: Float
         get() = if (sizeBytes > 0L) (downloadedBytes.toFloat() / sizeBytes.toFloat()).coerceIn(0f, 1f) else 0f
@@ -88,6 +95,52 @@ object TelegramTdClient {
     private var tdClient: TdClient? = null
     private var updatesJob: Job? = null
     private val pendingPlayCallbacks = mutableMapOf<Int, (File) -> Unit>()
+    private val coverBitmapCache = LruCache<Int, Bitmap>(48)
+
+    fun resolveCoverBitmap(audio: TgAudioAttachment): Bitmap? {
+        coverBitmapCache.get(audio.fileId)?.let { return it }
+        var bmp: Bitmap? = null
+        if (audio.coverThumbPath.isNotBlank()) {
+            val f = File(audio.coverThumbPath)
+            if (f.exists() && f.length() > 64L) {
+                bmp = runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
+            }
+        }
+        if (bmp == null && audio.miniThumbBytes != null && audio.miniThumbBytes.isNotEmpty()) {
+            bmp = runCatching { BitmapFactory.decodeByteArray(audio.miniThumbBytes, 0, audio.miniThumbBytes.size) }.getOrNull()
+        }
+        if (bmp == null && audio.localPath.isNotBlank()) {
+            val af = File(audio.localPath)
+            if (af.exists() && af.length() > 1024L && audio.extension !in setOf("DSF", "DFF", "ISO")) {
+                val mmr = MediaMetadataRetriever()
+                bmp = runCatching {
+                    mmr.setDataSource(af.absolutePath)
+                    val pic = mmr.embeddedPicture
+                    if (pic != null && pic.isNotEmpty()) BitmapFactory.decodeByteArray(pic, 0, pic.size) else null
+                }.getOrNull()
+                runCatching { mmr.release() }
+            }
+        }
+        if (bmp != null) coverBitmapCache.put(audio.fileId, bmp)
+        return bmp
+    }
+
+    fun ensureCoverFileForPlayback(context: Context, audio: TgAudioAttachment): File? {
+        if (audio.coverThumbPath.isNotBlank()) {
+            val f = File(audio.coverThumbPath)
+            if (f.exists() && f.length() > 64L) return f
+        }
+        val bytes = audio.miniThumbBytes
+        if (bytes != null && bytes.isNotEmpty()) {
+            val dir = File(context.cacheDir, "tg_covers").apply { mkdirs() }
+            val out = File(dir, "cov_${audio.fileId}.jpg")
+            if (!out.exists() || out.length() < 64L) {
+                runCatching { out.writeBytes(bytes) }
+            }
+            if (out.exists() && out.length() > 64L) return out
+        }
+        return null
+    }
 
     var authPhase by mutableStateOf(TdAuthPhase.DISCONNECTED)
         private set
@@ -663,9 +716,18 @@ object TelegramTdClient {
                             isDownloaded = done
                         )
                     )
+                } else if (a != null && a.coverThumbFileId == file.id && done) {
+                    coverBitmapCache.remove(a.fileId)
+                    m.copy(audio = a.copy(coverThumbPath = local.path ?: a.coverThumbPath))
                 } else m
             }
             if (done) {
+                discoveredAudios = discoveredAudios.map { d ->
+                    if (d.audio.coverThumbFileId == file.id) {
+                        coverBitmapCache.remove(d.audio.fileId)
+                        d.copy(audio = d.audio.copy(coverThumbPath = local.path ?: d.audio.coverThumbPath))
+                    } else d
+                }
                 appContext?.let { refreshCacheSize(it) }
                 callbackToRun = synchronized(pendingPlayCallbacks) { pendingPlayCallbacks.remove(file.id) }
             }
@@ -755,6 +817,11 @@ object TelegramTdClient {
                 val finalName = if (rawName.contains('.')) rawName else "$rawName.$ext"
                 if (f != null) {
                     val local = f.local
+                    val thumbFile = a.externalAlbumCovers?.firstOrNull()?.file ?: a.albumCoverThumbnail?.file
+                    if (thumbFile != null && thumbFile.local?.isDownloadingCompleted != true) {
+                        val c = tdClient
+                        if (c != null) scope.launch { runCatching { c.send(TdApi.DownloadFile(thumbFile.id, 4, 0L, 0L, false)) } }
+                    }
                     audioAtt = TgAudioAttachment(
                         fileId = f.id,
                         fileName = finalName,
@@ -766,7 +833,10 @@ object TelegramTdClient {
                         localPath = local?.path.orEmpty(),
                         isDownloading = local?.isDownloadingActive == true,
                         isDownloaded = local?.isDownloadingCompleted == true && !local.path.isNullOrBlank(),
-                        downloadedBytes = local?.downloadedSize ?: 0L
+                        downloadedBytes = local?.downloadedSize ?: 0L,
+                        coverThumbFileId = thumbFile?.id ?: 0,
+                        coverThumbPath = thumbFile?.local?.path.orEmpty(),
+                        miniThumbBytes = a.albumCoverMinithumbnail?.data
                     )
                 }
                 text = c.caption?.text.orEmpty()
@@ -778,6 +848,11 @@ object TelegramTdClient {
                 val ext = rawName.substringAfterLast('.', "").lowercase()
                 if (f != null && ext in AUDIO_EXTENSIONS) {
                     val local = f.local
+                    val thumbFile = d.thumbnail?.file
+                    if (thumbFile != null && thumbFile.local?.isDownloadingCompleted != true) {
+                        val c = tdClient
+                        if (c != null) scope.launch { runCatching { c.send(TdApi.DownloadFile(thumbFile.id, 4, 0L, 0L, false)) } }
+                    }
                     audioAtt = TgAudioAttachment(
                         fileId = f.id,
                         fileName = rawName,
@@ -789,7 +864,10 @@ object TelegramTdClient {
                         localPath = local?.path.orEmpty(),
                         isDownloading = local?.isDownloadingActive == true,
                         isDownloaded = local?.isDownloadingCompleted == true && !local.path.isNullOrBlank(),
-                        downloadedBytes = local?.downloadedSize ?: 0L
+                        downloadedBytes = local?.downloadedSize ?: 0L,
+                        coverThumbFileId = thumbFile?.id ?: 0,
+                        coverThumbPath = thumbFile?.local?.path.orEmpty(),
+                        miniThumbBytes = d.minithumbnail?.data
                     )
                 }
                 text = c.caption?.text.orEmpty()
