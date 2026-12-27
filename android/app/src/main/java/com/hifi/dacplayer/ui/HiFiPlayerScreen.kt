@@ -261,7 +261,7 @@ fun HiFiPlayerScreen(
     }
     var playlistTargetTrack by remember { mutableStateOf<LibraryTrack?>(null) }
     var hasCrashLog by remember { mutableStateOf(DiagnosticLog.hasSavedCrashLog()) }
-    val parallaxState = rememberDeviceParallax(enabled = isNowPlayingExpanded || uiState.showVolumeHud)
+    val parallaxState = rememberDeviceParallax(enabled = KairoDesignStore.config.npParallaxEnabled)
 
     // Extraer acento dinámico de la carátula actual (1:1 con PC)
     LaunchedEffect(uiState.currentTrack?.id, uiState.isControllingRemote, uiState.remoteArtwork, uiState.dynamicAccentEnabled) {
@@ -711,6 +711,7 @@ fun HiFiPlayerScreen(
                         FloatingAppleMusicMiniPlayer(
                             uiState = uiState,
                             controller = controller,
+                            parallaxState = parallaxState,
                             onExpand = { isNowPlayingExpanded = true },
                             onOpenQueue = { showQueueSheet = true }
                         )
@@ -3781,6 +3782,7 @@ private fun LastFmScrobblerCard(uiState: PlayerUiState, controller: PlayerContro
 private fun FloatingAppleMusicMiniPlayer(
     uiState: PlayerUiState,
     controller: PlayerController,
+    parallaxState: State<Offset>,
     onExpand: () -> Unit,
     onOpenQueue: () -> Unit
 ) {
@@ -3839,10 +3841,18 @@ private fun FloatingAppleMusicMiniPlayer(
         }
     }
 
+    val miniPScale = if (design.npParallaxEnabled) design.npParallaxStrength else 0f
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
+            .graphicsLayer {
+                if (miniPScale > 0f) {
+                    val p = parallaxState.value
+                    translationX = -p.x * 2.5.dp.toPx() * miniPScale
+                    translationY = -p.y * 1.2.dp.toPx() * miniPScale
+                }
+            }
             .shadow(14.dp, pillShape, clip = false)
             .clip(pillShape)
             .background(HiFiColors.MiniPlayerBg) // base 100% opaca (sin sangrado de texto)

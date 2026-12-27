@@ -480,6 +480,7 @@ fun NowPlayingScreen(
     val isWideTablet = windowMetrics.useTwoColumnNowPlaying
     val isShortLandscape = windowMetrics.isCompactHeight && windowMetrics.isLandscape
     val isCompact = !isWideTablet && (screenH < 700.dp || screenW < 365.dp)
+    val npPScale = if (design.npParallaxEnabled) design.npParallaxStrength else 0f
     val useFullBleedEdgeCover = (design.npLayoutStyle == "tonal_poster" || design.npLayoutStyle == "immersive_bleed") && centerMode == NowPlayingCenterMode.ARTWORK && !isWideTablet
 
     Box(
@@ -518,6 +519,8 @@ fun NowPlayingScreen(
                 displayTitle = displayTitle,
                 artScale = artScale,
                 coverHeight = (screenH * 0.58f * design.npArtworkScale).coerceIn(280.dp, 620.dp),
+                parallaxState = parallaxState,
+                parallaxScale = npPScale,
                 modifier = Modifier.align(Alignment.TopCenter)
             )
         }
@@ -1210,6 +1213,13 @@ fun NowPlayingScreen(
                     ) {
                         Row(
                             modifier = Modifier
+                                .graphicsLayer {
+                                    if (npPScale > 0f) {
+                                        val p = parallaxState.value
+                                        translationX = -p.x * 4.5.dp.toPx() * npPScale
+                                        translationY = -p.y * 2.2.dp.toPx() * npPScale
+                                    }
+                                }
                                 .clip(CircleShape)
                                 .background(HiFiColors.AccentError.copy(alpha = 0.16f))
                                 .border(1.dp, HiFiColors.AccentError.copy(alpha = 0.55f), CircleShape)
@@ -1242,6 +1252,17 @@ fun NowPlayingScreen(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         val progressFrac = if (duration > 0.0) (displayPos / duration).toFloat().coerceIn(0f, 1f) else 0f
                         val canSeek = (isRemote || dsd.isActive) && duration > 0.0
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    if (npPScale > 0f) {
+                                        val p = parallaxState.value
+                                        translationX = -p.x * 3.5.dp.toPx() * npPScale
+                                        translationY = -p.y * 1.8.dp.toPx() * npPScale
+                                    }
+                                }
+                        ) {
                         NowPlayingCustomSeekbar(
                             style = design.npSeekbarStyle,
                             progressFrac = progressFrac,
@@ -1263,6 +1284,7 @@ fun NowPlayingScreen(
                             onDragCancel = { isDragging = false },
                             thicknessDp = design.npSeekbarThicknessDp
                         )
+                        }
 
                         // Tiempos + Cápsula técnica Lossless / DSD
                         Row(
@@ -1280,6 +1302,13 @@ fun NowPlayingScreen(
                             if (design.npShowQualityBadge) {
                                 Row(
                                     modifier = Modifier
+                                        .graphicsLayer {
+                                            if (npPScale > 0f) {
+                                                val p = parallaxState.value
+                                                translationX = -p.x * 4.5.dp.toPx() * npPScale
+                                                translationY = -p.y * 2.2.dp.toPx() * npPScale
+                                            }
+                                        }
                                         .clip(CircleShape)
                                         .background(Color.White.copy(alpha = 0.08f))
                                         .border(
@@ -1350,7 +1379,15 @@ fun NowPlayingScreen(
             if (isSplitCapsule) {
                 // Chunky 3-pill tonal transport row (signature expressive style)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            if (npPScale > 0f) {
+                                val p = parallaxState.value
+                                translationX = -p.x * 2.5.dp.toPx() * npPScale
+                                translationY = -p.y * 1.2.dp.toPx() * npPScale
+                            }
+                        },
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1445,7 +1482,15 @@ fun NowPlayingScreen(
                 }
             } else {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        if (npPScale > 0f) {
+                            val p = parallaxState.value
+                            translationX = -p.x * 2.5.dp.toPx() * npPScale
+                            translationY = -p.y * 1.2.dp.toPx() * npPScale
+                        }
+                    },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1773,7 +1818,15 @@ fun NowPlayingScreen(
                 }
             } else {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        if (npPScale > 0f) {
+                            val p = parallaxState.value
+                            translationX = -p.x * 2.5.dp.toPx() * npPScale
+                            translationY = -p.y * 1.2.dp.toPx() * npPScale
+                        }
+                    },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {

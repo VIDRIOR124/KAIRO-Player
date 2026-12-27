@@ -688,6 +688,31 @@ fun DesignCustomizationScreen(
                 onCheckedChange = { on -> KairoDesignStore.update(context) { it.copy(npBlurReactive = on) } }
             )
             StudioToggleRow(
+                title = "Efecto Parallax (sensor)",
+                subtitle = "Profundidad sutil en portada, fondo, blur y barra al inclinar el dispositivo",
+                checked = cfg.npParallaxEnabled,
+                onCheckedChange = { on -> KairoDesignStore.update(context) { it.copy(npParallaxEnabled = on) } }
+            )
+            if (cfg.npParallaxEnabled) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Intensidad de parallax", color = HiFiColors.TextSecondary, fontSize = 11.5.sp)
+                        Text("${(cfg.npParallaxStrength * 100f).roundToInt()}%", color = HiFiColors.AccentNowPlaying, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Slider(
+                        value = cfg.npParallaxStrength,
+                        onValueChange = { v -> KairoDesignStore.update(context) { it.copy(npParallaxStrength = v) } },
+                        valueRange = 0.20f..1.40f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = HiFiColors.AccentNowPlaying,
+                            activeTrackColor = HiFiColors.AccentNowPlaying,
+                            inactiveTrackColor = HiFiColors.SurfaceElevated
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            StudioToggleRow(
                 title = "Onda reactiva (Waveform)",
                 subtitle = "Visualizador detrás de la canción en el reproductor grande",
                 checked = cfg.npWaveformEnabled,

@@ -180,6 +180,8 @@ data class KairoDesignConfig(
     val npIconPack: String = "rounded",             // rounded | outlined | sharp | bold_glyph | wire_minimal | split_capsule | pixel_retro | tonal_boxes
     val npBackgroundStyle: String = "blur_vivid",   // blur_vivid | blur | gradient | amoled_pure | cyber_grid | crt_scanlines
     val npBlurReactive: Boolean = true,
+    val npParallaxEnabled: Boolean = true,
+    val npParallaxStrength: Float = 0.65f,          // 0.20f..1.40f
     val npWaveformEnabled: Boolean = true,
     val npShowQualityBadge: Boolean = true,
     val npShowShuffleRepeat: Boolean = true,
@@ -235,6 +237,8 @@ object KairoDesignStore {
             npIconPack = sp.getString("np_icon_pack", "rounded") ?: "rounded",
             npBackgroundStyle = sp.getString("np_background_style", "blur_vivid") ?: "blur_vivid",
             npBlurReactive = sp.getBoolean("np_blur_reactive", true),
+            npParallaxEnabled = sp.getBoolean("np_parallax_enabled", true),
+            npParallaxStrength = sp.getFloat("np_parallax_strength", 0.65f).coerceIn(0.20f, 1.40f),
             npWaveformEnabled = resolvedWave,
             npShowQualityBadge = sp.getBoolean("np_show_quality_badge", true),
             npShowShuffleRepeat = sp.getBoolean("np_show_shuffle_repeat", true),
@@ -253,6 +257,7 @@ object KairoDesignStore {
             it.copy(
                 cornerRadiusDp = it.cornerRadiusDp.coerceIn(0f, 24f),
                 npBlurIntensity = it.npBlurIntensity.coerceIn(0f, 1f),
+                npParallaxStrength = it.npParallaxStrength.coerceIn(0.20f, 1.40f),
                 npSeekbarThicknessDp = it.npSeekbarThicknessDp.coerceIn(2f, 10f),
                 npArtworkScale = it.npArtworkScale.coerceIn(0.80f, 1.25f),
                 npControlsScale = it.npControlsScale.coerceIn(0.80f, 1.25f),
@@ -550,6 +555,8 @@ object KairoDesignStore {
             .putString("np_icon_pack", c.npIconPack)
             .putString("np_background_style", c.npBackgroundStyle)
             .putBoolean("np_blur_reactive", c.npBlurReactive)
+            .putBoolean("np_parallax_enabled", c.npParallaxEnabled)
+            .putFloat("np_parallax_strength", c.npParallaxStrength)
             .putBoolean("np_waveform_enabled", c.npWaveformEnabled)
             .putBoolean("np_show_quality_badge", c.npShowQualityBadge)
             .putBoolean("np_show_shuffle_repeat", c.npShowShuffleRepeat)

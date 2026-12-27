@@ -300,6 +300,7 @@ fun NowPlayingBackgroundLayer(
     val reactiveRot = if (design.npBlurReactive && isPlaying) {
         sin(driftPhase * 0.45f) * (2.6f + smoothBass * 3.8f)
     } else 0f
+    val pScale = if (design.npParallaxEnabled) design.npParallaxStrength else 0f
 
     Box(
         modifier = modifier
@@ -337,10 +338,10 @@ fun NowPlayingBackgroundLayer(
                                 .fillMaxSize()
                                 .graphicsLayer {
                                     val p = parallaxState.value
-                                    scaleX = reactiveScale
-                                    scaleY = reactiveScale
-                                    translationX = p.x * 20.dp.toPx() + reactiveShiftX.dp.toPx()
-                                    translationY = p.y * 14.dp.toPx() + reactiveShiftY.dp.toPx()
+                                    scaleX = reactiveScale + (0.045f * pScale)
+                                    scaleY = reactiveScale + (0.045f * pScale)
+                                    translationX = p.x * 22.dp.toPx() * pScale + reactiveShiftX.dp.toPx()
+                                    translationY = p.y * 15.dp.toPx() * pScale + reactiveShiftY.dp.toPx()
                                     rotationZ = reactiveRot
                                 }
                                 .then(
@@ -363,8 +364,11 @@ fun NowPlayingBackgroundLayer(
                 }
                 if (design.npBlurReactive && isPlaying) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val cx1 = size.width * (0.30f + 0.24f * cos(driftPhase * 0.7f))
-                        val cy1 = size.height * (0.64f + 0.14f * sin(driftPhase * 0.55f))
+                        val p = parallaxState.value
+                        val pOffX = p.x * 16.dp.toPx() * pScale
+                        val pOffY = p.y * 10.dp.toPx() * pScale
+                        val cx1 = size.width * (0.30f + 0.24f * cos(driftPhase * 0.7f)) + pOffX
+                        val cy1 = size.height * (0.64f + 0.14f * sin(driftPhase * 0.55f)) + pOffY
                         val r1 = size.width * (0.58f + smoothBass * 0.28f)
                         drawCircle(
                             brush = Brush.radialGradient(
@@ -378,8 +382,8 @@ fun NowPlayingBackgroundLayer(
                             radius = r1,
                             center = Offset(cx1, cy1)
                         )
-                        val cx2 = size.width * (0.72f - 0.22f * sin(driftPhase * 0.6f))
-                        val cy2 = size.height * (0.78f - 0.12f * cos(driftPhase * 0.5f))
+                        val cx2 = size.width * (0.72f - 0.22f * sin(driftPhase * 0.6f)) - pOffX * 0.7f
+                        val cy2 = size.height * (0.78f - 0.12f * cos(driftPhase * 0.5f)) - pOffY * 0.7f
                         val r2 = size.width * (0.52f + smoothMid * 0.24f)
                         drawCircle(
                             brush = Brush.radialGradient(
@@ -435,6 +439,23 @@ fun NowPlayingBackgroundLayer(
                             )
                         )
                 )
+                if (pScale > 0f) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val p = parallaxState.value
+                        val cx = size.width * 0.5f + p.x * 22.dp.toPx() * pScale
+                        val cy = size.height * 0.34f + p.y * 14.dp.toPx() * pScale
+                        val r = size.width * 0.78f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(bgTop.copy(alpha = 0.22f), Color.Transparent),
+                                center = Offset(cx, cy),
+                                radius = r
+                            ),
+                            radius = r,
+                            center = Offset(cx, cy)
+                        )
+                    }
+                }
             }
 
             "amoled_pure" -> {
@@ -463,15 +484,20 @@ fun NowPlayingBackgroundLayer(
                     val w = size.width
                     val h = size.height
                     val horizonY = h * 0.58f
+                    val p = parallaxState.value
+                    val glowCenter = Offset(
+                        w * 0.5f + p.x * 16.dp.toPx() * pScale,
+                        h * 0.24f + p.y * 10.dp.toPx() * pScale
+                    )
                     // Upper ambient neon glow
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(accent.copy(alpha = 0.18f), Color.Transparent),
-                            center = Offset(w * 0.5f, h * 0.24f),
+                            center = glowCenter,
                             radius = w * 0.65f
                         ),
                         radius = w * 0.65f,
-                        center = Offset(w * 0.5f, h * 0.24f)
+                        center = glowCenter
                     )
                     // Horizon line
                     drawLine(
@@ -1294,6 +1320,8 @@ fun FullBleedImmersiveCoverLayer(
     displayTitle: String,
     artScale: Float,
     coverHeight: Dp,
+    parallaxState: State<Offset>? = null,
+    parallaxScale: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1321,8 +1349,11 @@ fun FullBleedImmersiveCoverLayer(
                     modifier = Modifier
                         .size(184.dp)
                         .graphicsLayer {
+                            val p = parallaxState?.value ?: Offset.Zero
                             scaleX = 0.96f + 0.04f * artScale
                             scaleY = 0.96f + 0.04f * artScale
+                            translationX = -p.x * 6.dp.toPx() * parallaxScale
+                            translationY = -p.y * 4.dp.toPx() * parallaxScale
                         }
                         .shadow(24.dp, RoundedCornerShape(30.dp), ambientColor = HiFiColors.AccentNowPlaying, spotColor = HiFiColors.AccentNowPlaying, clip = false)
                         .clip(RoundedCornerShape(30.dp))
@@ -1367,9 +1398,12 @@ fun FullBleedImmersiveCoverLayer(
                 .fillMaxWidth()
                 .height(coverHeight)
                 .graphicsLayer {
-                    val s = 0.99f + 0.025f * artScale
+                    val p = parallaxState?.value ?: Offset.Zero
+                    val s = 0.99f + 0.025f * artScale + 0.035f * parallaxScale
                     scaleX = s
                     scaleY = s
+                    translationX = -p.x * 7.dp.toPx() * parallaxScale
+                    translationY = -p.y * 5.dp.toPx() * parallaxScale
                     compositingStrategy = CompositingStrategy.Offscreen
                 }
                 .drawWithContent {
@@ -1444,6 +1478,7 @@ fun NowPlayingArtworkStage(
 ) {
     val accent = HiFiColors.AccentNowPlaying
     val layout = design.npLayoutStyle
+    val stagePScale = if (design.npParallaxEnabled) design.npParallaxStrength else 0f
 
     val spinInf = rememberInfiniteTransition(label = "vinylSpin")
     val spinAngle by spinInf.animateFloat(
@@ -1580,8 +1615,8 @@ fun NowPlayingArtworkStage(
                         val p = parallaxState.value
                         scaleX = artScale
                         scaleY = artScale
-                        translationX = -p.x * 3.dp.toPx()
-                        translationY = -p.y * 2.dp.toPx()
+                        translationX = -p.x * 3.dp.toPx() * stagePScale
+                        translationY = -p.y * 2.dp.toPx() * stagePScale
                     }
                     .shadow(22.dp, RoundedCornerShape(cardCorner), clip = false),
                 contentAlignment = Alignment.Center
@@ -1915,8 +1950,8 @@ fun NowPlayingArtworkStage(
                         val p = parallaxState.value
                         scaleX = artScale
                         scaleY = artScale
-                        translationX = -p.x * 4.dp.toPx()
-                        translationY = -p.y * 3.dp.toPx()
+                        translationX = -p.x * 4.dp.toPx() * stagePScale
+                        translationY = -p.y * 3.dp.toPx() * stagePScale
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -1998,10 +2033,10 @@ fun NowPlayingArtworkStage(
                         val p = parallaxState.value
                         scaleX = artScale
                         scaleY = artScale
-                        translationX = -p.x * 5.dp.toPx()
-                        translationY = -p.y * 4.dp.toPx()
-                        rotationY = p.x * 2.4f
-                        rotationX = -p.y * 2.0f
+                        translationX = -p.x * 5.dp.toPx() * stagePScale
+                        translationY = -p.y * 4.dp.toPx() * stagePScale
+                        rotationY = p.x * 2.4f * stagePScale
+                        rotationX = -p.y * 2.0f * stagePScale
                         cameraDistance = 18f * density
                     }
                     .then(
@@ -2151,6 +2186,39 @@ fun NowPlayingAppearanceSheet(
                 checked = design.npBlurReactive,
                 onCheckedChange = { on -> KairoDesignStore.update(context) { it.copy(npBlurReactive = on) } }
             )
+
+            SheetToggleRow(
+                title = "Efecto Parallax (sensor)",
+                subtitle = "Profundidad sutil en portada, fondo, blur y barra al inclinar el dispositivo",
+                checked = design.npParallaxEnabled,
+                onCheckedChange = { on -> KairoDesignStore.update(context) { it.copy(npParallaxEnabled = on) } }
+            )
+
+            if (design.npParallaxEnabled) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Intensidad de parallax", color = HiFiColors.TextSecondary, fontSize = 11.5.sp)
+                        Text(
+                            "${(design.npParallaxStrength * 100f).roundToInt()}%",
+                            color = accent,
+                            fontFamily = KairoMonoFont,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Slider(
+                        value = design.npParallaxStrength,
+                        onValueChange = { v -> KairoDesignStore.update(context) { it.copy(npParallaxStrength = v) } },
+                        valueRange = 0.20f..1.40f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = accent,
+                            activeTrackColor = accent,
+                            inactiveTrackColor = HiFiColors.SurfaceElevated
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
 
             SheetToggleRow(
                 title = "Onda reactiva (Waveform)",
