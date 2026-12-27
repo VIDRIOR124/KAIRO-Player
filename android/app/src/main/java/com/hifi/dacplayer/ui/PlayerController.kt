@@ -1101,7 +1101,7 @@ class PlayerController(
                 connectTimeout = 7000
                 readTimeout = 8000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "KAIROPlayer/0.6.14")
+                setRequestProperty("User-Agent", "KAIROPlayer/0.6.15")
             }
             try {
                 if (conn.responseCode !in 200..299) return@withContext null
@@ -3277,6 +3277,7 @@ class PlayerController(
                     currentTrack = radioTrack,
                     activeRadioStation = station,
                     isLiveRadio = true,
+                    sacdAlbum = null,
                     currentLyrics = null,
                     isFetchingLyrics = false,
                     activeRemotePeer = null,

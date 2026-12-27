@@ -34,7 +34,7 @@ class RadioRepository(context: Context) {
     companion object {
         private const val PREFS_NAME = "kairo_radio_prefs"
         private const val KEY_FAVORITES = "radio_favorites"
-        private const val USER_AGENT = "KAIROPlayer/0.6.14"
+        private const val USER_AGENT = "KAIROPlayer/0.6.15"
         private val MIRRORS = listOf(
             "https://de1.api.radio-browser.info",
             "https://fi1.api.radio-browser.info",
@@ -252,12 +252,12 @@ class RadioRepository(context: Context) {
             try {
                 if (conn.responseCode != 200) return@runCatching null
                 val bytes = conn.inputStream.readBytes()
-                if (bytes.isEmpty() || bytes.size > 1024 * 1024) return@runCatching null
+                if (bytes.isEmpty() || bytes.size > 2 * 1024 * 1024) return@runCatching null
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                 var sample = 1
                 val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-                while (maxDim / sample > 256) sample *= 2
+                while (maxDim / sample > 512) sample *= 2
                 val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
                     inSampleSize = sample
                 })

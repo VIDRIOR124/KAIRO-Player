@@ -2,12 +2,18 @@ package com.hifi.dacplayer.ui
 
 import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -26,8 +32,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +54,7 @@ import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private val RADIO_COUNTRIES = listOf(
     "Mexico" to "México",
@@ -221,12 +232,17 @@ fun RadioScreen(
                 }
             }
 
-            // BIG Featured Radio Hero Card (logo 136dp + título grande 20sp + escala tuner)
+            // BIG Featured Radio Hero Card (logo + título grande + dial FM interactivo)
             if (heroStation != null && searchText.isBlank()) {
                 val isHeroLive = uiState.isLiveRadio && uiState.activeRadioStation?.url == heroStation.url
                 val isHeroFav = heroStation.url in favUrls || heroStation.uuid in favIds
+                val dialStations = remember(uiState.radioStations, uiState.radioFavorites, heroStation) {
+                    val base = uiState.radioStations.ifEmpty { uiState.radioFavorites }
+                    if (base.any { it.url == heroStation.url }) base else listOf(heroStation) + base
+                }
                 RadioHeroCard(
                     station = heroStation,
+                    stations = dialStations,
                     isPlaying = isHeroLive && uiState.dsdStatus.isPlaying,
                     isLive = isHeroLive,
                     isFavorite = isHeroFav,
@@ -235,6 +251,7 @@ fun RadioScreen(
                         if (isHeroLive) controller.togglePlayPause()
                         else controller.playRadioStation(heroStation)
                     },
+                    onSelectStation = { chosen -> controller.playRadioStation(chosen) },
                     onToggleFav = { controller.toggleRadioFavorite(heroStation) }
                 )
             }
@@ -344,18 +361,33 @@ fun RadioScreen(
 @Composable
 private fun RadioHeroCard(
     station: RadioStation,
+    stations: List<RadioStation>,
     isPlaying: Boolean,
     isLive: Boolean,
     isFavorite: Boolean,
     controller: PlayerController,
     onPlayPause: () -> Unit,
+    onSelectStation: (RadioStation) -> Unit,
     onToggleFav: () -> Unit
 ) {
-    var favicon by remember(station.favicon) { mutableStateOf(controller.getCachedRadioFavicon(station.favicon)) }
-    LaunchedEffect(station.favicon) {
-        favicon = controller.getCachedRadioFavicon(station.favicon)
-        if (favicon == null && station.favicon.isNotBlank()) {
-            favicon = controller.loadRadioFavicon(station.favicon)
+    val activeIdx = remember(station.url, stations) {
+        stations.indexOfFirst { it.url == station.url }.coerceAtLeast(0)
+    }
+    var isScrubbingDial by remember { mutableStateOf(false) }
+    var scrubFrac by remember { mutableFloatStateOf(0f) }
+    val previewIdx = if (isScrubbingDial && stations.size > 1) {
+        (scrubFrac * stations.lastIndex).roundToInt().coerceIn(0, stations.lastIndex)
+    } else {
+        activeIdx
+    }
+    val shownStation = stations.getOrNull(previewIdx) ?: station
+    val shownIsLive = isLive && shownStation.url == station.url
+
+    var favicon by remember(shownStation.favicon) { mutableStateOf(controller.getCachedRadioFavicon(shownStation.favicon)) }
+    LaunchedEffect(shownStation.favicon) {
+        favicon = controller.getCachedRadioFavicon(shownStation.favicon)
+        if (favicon == null && shownStation.favicon.isNotBlank()) {
+            favicon = controller.loadRadioFavicon(shownStation.favicon)
         }
     }
     val heroMetrics = rememberKairoWindowMetrics()
@@ -415,7 +447,7 @@ private fun RadioHeroCard(
                     if (favicon != null) {
                         Image(
                             bitmap = favicon!!.asImageBitmap(),
-                            contentDescription = station.name,
+                            contentDescription = shownStation.name,
                             contentScale = ContentScale.Fit,
                             filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                             modifier = Modifier.fillMaxSize().padding(8.dp).clip(RoundedCornerShape(KairoRadii.Artwork))
@@ -424,7 +456,7 @@ private fun RadioHeroCard(
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(Icons.Rounded.Radio, null, tint = HiFiColors.AccentNowPlaying, modifier = Modifier.size(34.dp))
                             Text(
-                                station.name.take(3).uppercase(),
+                                shownStation.name.take(3).uppercase(),
                                 color = HiFiColors.TextPrimary,
                                 fontFamily = KairoMonoFont,
                                 fontSize = 14.sp,
@@ -432,7 +464,7 @@ private fun RadioHeroCard(
                             )
                         }
                     }
-                    if (isLive) {
+                    if (shownIsLive) {
                         Row(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
@@ -454,7 +486,7 @@ private fun RadioHeroCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = station.name,
+                        text = shownStation.name,
                         color = HiFiColors.TextPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
@@ -463,16 +495,20 @@ private fun RadioHeroCard(
                         lineHeight = 20.sp
                     )
                     val meta = buildString {
-                        if (station.country.isNotBlank()) append(station.country)
-                        if (station.codec.isNotBlank()) {
+                        if (shownStation.country.isNotBlank()) append(shownStation.country)
+                        if (shownStation.codec.isNotBlank()) {
                             if (isNotEmpty()) append(" · ")
-                            append(station.codec.uppercase())
-                            if (station.bitrate > 0) append(" ${station.bitrate}k")
+                            append(shownStation.codec.uppercase())
+                            if (shownStation.bitrate > 0) append(" ${shownStation.bitrate}k")
                         }
                     }.ifBlank { "Radio en vivo" }
                     Text(
-                        text = if (isLive) "EN VIVO · $meta" else meta,
-                        color = if (isLive) HiFiColors.AccentNowPlaying else if (station.codec.equals("FLAC", true)) HiFiColors.AccentBitPerfect else HiFiColors.TextSecondary,
+                        text = when {
+                            isScrubbingDial -> "SINTONIZANDO · $meta"
+                            shownIsLive -> "EN VIVO · $meta"
+                            else -> meta
+                        },
+                        color = if (shownIsLive || isScrubbingDial) HiFiColors.AccentNowPlaying else if (shownStation.codec.equals("FLAC", true)) HiFiColors.AccentBitPerfect else HiFiColors.TextSecondary,
                         fontFamily = KairoMonoFont,
                         fontSize = 10.5.sp,
                         maxLines = 1,
@@ -541,20 +577,212 @@ private fun RadioHeroCard(
                 }
             }
 
-            // Compact analog tuner scale
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                repeat(25) { i ->
-                    Box(
-                        modifier = Modifier
-                            .width(1.5.dp)
-                            .height(if (i == 12) 12.dp else if (i % 4 == 0) 8.dp else 4.dp)
-                            .background(if (i == 12) HiFiColors.AccentNowPlaying else HiFiColors.BorderStrong)
+            // Dial FM analógico interactivo: arrastra o toca las líneas para sintonizar emisoras
+            InteractiveRadioTunerDial(
+                stationsCount = stations.size,
+                activeIndex = activeIdx,
+                previewIndex = previewIdx,
+                previewName = shownStation.name,
+                isScrubbing = isScrubbingDial,
+                scrubFraction = scrubFrac,
+                onScrubStart = { frac ->
+                    isScrubbingDial = true
+                    scrubFrac = frac
+                },
+                onScrubMove = { frac ->
+                    scrubFrac = frac
+                },
+                onScrubCommit = { targetIdx ->
+                    isScrubbingDial = false
+                    stations.getOrNull(targetIdx)?.let { chosen ->
+                        if (chosen.url != station.url || !isLive) {
+                            onSelectStation(chosen)
+                        }
+                    }
+                },
+                onScrubCancel = { isScrubbingDial = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun InteractiveRadioTunerDial(
+    stationsCount: Int,
+    activeIndex: Int,
+    previewIndex: Int,
+    previewName: String,
+    isScrubbing: Boolean,
+    scrubFraction: Float,
+    onScrubStart: (Float) -> Unit,
+    onScrubMove: (Float) -> Unit,
+    onScrubCommit: (Int) -> Unit,
+    onScrubCancel: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val maxIdx = (stationsCount - 1).coerceAtLeast(1)
+    val restFraction = if (stationsCount > 1) (activeIndex.toFloat() / maxIdx.toFloat()).coerceIn(0f, 1f) else 0.5f
+    val targetFraction = if (isScrubbing) scrubFraction else restFraction
+    val animatedFraction by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = if (isScrubbing) tween(25) else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "fmTunerNeedle"
+    )
+
+    val freqMhz = 88.1f + animatedFraction * (107.9f - 88.1f)
+    val accent = HiFiColors.AccentNowPlaying
+    val tickColor = HiFiColors.BorderStrong
+
+    val latestCount by rememberUpdatedState(stationsCount)
+    val latestOnStart by rememberUpdatedState(onScrubStart)
+    val latestOnMove by rememberUpdatedState(onScrubMove)
+    val latestOnCommit by rememberUpdatedState(onScrubCommit)
+    val latestOnCancel by rememberUpdatedState(onScrubCancel)
+    var lastHapticIdx by remember { mutableIntStateOf(activeIndex) }
+
+    LaunchedEffect(previewIndex, isScrubbing) {
+        if (isScrubbing && previewIndex != lastHapticIdx) {
+            lastHapticIdx = previewIndex
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        } else if (!isScrubbing) {
+            lastHapticIdx = activeIndex
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = String.format(java.util.Locale.US, "%.1f FM", freqMhz),
+                color = accent,
+                fontFamily = KairoMonoFont,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = if (isScrubbing) {
+                    "CH ${previewIndex + 1}/$stationsCount · $previewName"
+                } else if (stationsCount > 1) {
+                    "CH ${activeIndex + 1}/$stationsCount · Desliza el dial"
+                } else {
+                    "Sintonizador FM"
+                },
+                color = if (isScrubbing) HiFiColors.TextPrimary else HiFiColors.TextMuted,
+                fontFamily = KairoMonoFont,
+                fontSize = 9.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f).padding(start = 8.dp)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(HiFiColors.Background.copy(alpha = if (isScrubbing) 0.42f else 0.24f))
+                .border(
+                    width = 0.75.dp,
+                    color = if (isScrubbing) accent.copy(alpha = 0.55f) else HiFiColors.BorderSubtle.copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(8.dp)
+                )
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        if (latestCount <= 1 || size.width <= 0) return@detectTapGestures
+                        val pad = 12.dp.toPx()
+                        val span = (size.width - pad * 2f).coerceAtLeast(1f)
+                        val frac = ((offset.x - pad) / span).coerceIn(0f, 1f)
+                        val idx = (frac * (latestCount - 1)).roundToInt().coerceIn(0, latestCount - 1)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        latestOnCommit(idx)
+                    }
+                }
+                .pointerInput(Unit) {
+                    var currentFrac = 0.5f
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            if (latestCount <= 1 || size.width <= 0) return@detectHorizontalDragGestures
+                            val pad = 12.dp.toPx()
+                            val span = (size.width - pad * 2f).coerceAtLeast(1f)
+                            currentFrac = ((offset.x - pad) / span).coerceIn(0f, 1f)
+                            latestOnStart(currentFrac)
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            if (latestCount <= 1 || size.width <= 0) return@detectHorizontalDragGestures
+                            change.consume()
+                            val pad = 12.dp.toPx()
+                            val span = (size.width - pad * 2f).coerceAtLeast(1f)
+                            currentFrac = (currentFrac + dragAmount / span).coerceIn(0f, 1f)
+                            latestOnMove(currentFrac)
+                        },
+                        onDragEnd = {
+                            if (latestCount <= 1) {
+                                latestOnCancel()
+                                return@detectHorizontalDragGestures
+                            }
+                            val idx = (currentFrac * (latestCount - 1)).roundToInt().coerceIn(0, latestCount - 1)
+                            latestOnCommit(idx)
+                        },
+                        onDragCancel = { latestOnCancel() }
                     )
                 }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+                val ticks = 37
+                val cy = size.height / 2f
+                val needleX = animatedFraction * size.width
+
+                for (i in 0 until ticks) {
+                    val f = i.toFloat() / (ticks - 1).toFloat()
+                    val x = f * size.width
+                    val dist = abs(f - animatedFraction)
+                    val nearBoost = (1f - (dist / 0.14f)).coerceIn(0f, 1f)
+                    val baseH = when {
+                        i % 9 == 0 -> 13.dp.toPx()
+                        i % 3 == 0 -> 9.dp.toPx()
+                        else -> 5.dp.toPx()
+                    }
+                    val h = baseH + nearBoost * 6.dp.toPx()
+                    val col = if (nearBoost > 0.35f) {
+                        accent.copy(alpha = 0.45f + nearBoost * 0.50f)
+                    } else {
+                        tickColor.copy(alpha = 0.72f)
+                    }
+                    drawLine(
+                        color = col,
+                        start = Offset(x, cy - h / 2f),
+                        end = Offset(x, cy + h / 2f),
+                        strokeWidth = if (i % 9 == 0) 1.7.dp.toPx() else 1.2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // Halo suave de la aguja sintonizadora
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(accent.copy(alpha = if (isScrubbing) 0.45f else 0.28f), Color.Transparent),
+                        center = Offset(needleX, cy),
+                        radius = 18.dp.toPx()
+                    ),
+                    radius = 18.dp.toPx(),
+                    center = Offset(needleX, cy)
+                )
+                // Aguja principal del dial FM
+                drawLine(
+                    color = accent,
+                    start = Offset(needleX, 4.dp.toPx()),
+                    end = Offset(needleX, size.height - 4.dp.toPx()),
+                    strokeWidth = 2.6.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
             }
         }
     }

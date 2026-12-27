@@ -409,10 +409,22 @@ fun NowPlayingScreen(
 
     val displayTitle = when {
         isRemote -> snap?.title?.ifBlank { uiState.activeRemotePeer?.deviceName } ?: "HiFi Connect"
+        isLiveRadio -> uiState.activeRadioStation?.name?.ifBlank { track?.title } ?: track?.title ?: "Radio en vivo"
         else -> activeIsoTrack?.title ?: track?.title ?: "Not Playing"
     }
     val displayArtist = when {
         isRemote -> snap?.artist?.ifBlank { uiState.activeRemotePeer?.deviceName } ?: "PC"
+        isLiveRadio -> {
+            val st = uiState.activeRadioStation
+            buildString {
+                if (!st?.country.isNullOrBlank()) append(st!!.country)
+                val tags = st?.tags?.split(',')?.map { it.trim() }?.filter { it.isNotBlank() }?.take(2)?.joinToString(" · ")
+                if (!tags.isNullOrBlank()) {
+                    if (isNotEmpty()) append(" · ")
+                    append(tags)
+                }
+            }.ifBlank { track?.artist?.ifBlank { "Radio en vivo" } ?: "Radio en vivo" }
+        }
         activeIsoTrack != null && activeIsoTrack.performer.isNotBlank() -> activeIsoTrack.performer
         uiState.sacdAlbum != null && uiState.sacdAlbum.albumArtist.isNotBlank() -> uiState.sacdAlbum.albumArtist
         else -> track?.artist ?: "KAIRO Player"
@@ -2222,9 +2234,9 @@ fun NowPlayingScreen(
                 }
             }
 
-            // Tracklist del SACD ISO si está activo
+            // Tracklist del SACD ISO si está activo (nunca durante Radio en vivo o modo remoto)
             val sacdAlbum = uiState.sacdAlbum
-            if (sacdAlbum != null && sacdAlbum.tracks.isNotEmpty()) {
+            if (!isLiveRadio && !isRemote && sacdAlbum != null && sacdAlbum.tracks.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(20.dp))
                 Card(
                     modifier = Modifier.fillMaxWidth(),

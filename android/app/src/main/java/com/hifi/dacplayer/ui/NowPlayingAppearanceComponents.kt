@@ -1361,38 +1361,107 @@ fun FullBleedImmersiveCoverLayer(
         if (isLiveRadio) {
             if (radioFaviconBitmap != null) {
                 val rImg = remember(radioFaviconBitmap) { radioFaviconBitmap.asImageBitmap() }
-                // Fondo tonal detrás del logo para PNGs con transparencia + logo edge-to-edge con el mismo fade suave
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    HiFiColors.AccentNowPlaying.copy(alpha = 0.42f),
-                                    HiFiColors.SurfaceElevated.copy(alpha = 0.90f),
-                                    HiFiColors.Background
+                val isLowRes = minOf(radioFaviconBitmap.width, radioFaviconBitmap.height) < 360
+                if (isLowRes) {
+                    val softBackdrop = remember(radioFaviconBitmap) {
+                        blurBitmapCompat(radioFaviconBitmap, 22).asImageBitmap()
+                    }
+                    Image(
+                        bitmap = softBackdrop,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.High,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val p = parallaxState?.value ?: Offset.Zero
+                                scaleX = 1.24f
+                                scaleY = 1.24f
+                                translationX = (-p.x * 8.dp.toPx() * parallaxScale)
+                                translationY = (-p.y * 6.dp.toPx() * parallaxScale)
+                            }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = 0.10f),
+                                        Color.Black.copy(alpha = 0.48f)
+                                    )
                                 )
                             )
-                        )
-                )
-                Image(
-                    bitmap = rImg,
-                    contentDescription = displayTitle,
-                    contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.High,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val p = parallaxState?.value ?: Offset.Zero
-                            val s = 1.09f + 0.03f * artScale + 0.04f * parallaxScale
-                            val maxX = 16.dp.toPx()
-                            val maxY = 12.dp.toPx()
-                            scaleX = s
-                            scaleY = s
-                            translationX = (-p.x * 10.dp.toPx() * parallaxScale).coerceIn(-maxX, maxX)
-                            translationY = (-p.y * 7.dp.toPx() * parallaxScale).coerceIn(-maxY, maxY)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 56.dp, bottom = 52.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val emblemShape = RoundedCornerShape(24.dp)
+                        Box(
+                            modifier = Modifier
+                                .size((coverHeight * 0.44f).coerceIn(148.dp, 204.dp))
+                                .graphicsLayer {
+                                    val p = parallaxState?.value ?: Offset.Zero
+                                    val s = 0.96f + 0.04f * artScale
+                                    scaleX = s
+                                    scaleY = s
+                                    translationX = (-p.x * 9.dp.toPx() * parallaxScale)
+                                    translationY = (-p.y * 6.dp.toPx() * parallaxScale)
+                                }
+                                .shadow(22.dp, emblemShape, clip = false)
+                                .clip(emblemShape)
+                                .background(Color(0xD8111318))
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), emblemShape)
+                                .padding(14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                bitmap = rImg,
+                                contentDescription = displayTitle,
+                                contentScale = ContentScale.Fit,
+                                filterQuality = FilterQuality.High,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                            )
                         }
-                )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        HiFiColors.AccentNowPlaying.copy(alpha = 0.42f),
+                                        HiFiColors.SurfaceElevated.copy(alpha = 0.90f),
+                                        HiFiColors.Background
+                                    )
+                                )
+                            )
+                    )
+                    Image(
+                        bitmap = rImg,
+                        contentDescription = displayTitle,
+                        contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.High,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val p = parallaxState?.value ?: Offset.Zero
+                                val s = 1.09f + 0.03f * artScale + 0.04f * parallaxScale
+                                val maxX = 16.dp.toPx()
+                                val maxY = 12.dp.toPx()
+                                scaleX = s
+                                scaleY = s
+                                translationX = (-p.x * 10.dp.toPx() * parallaxScale).coerceIn(-maxX, maxX)
+                                translationY = (-p.y * 7.dp.toPx() * parallaxScale).coerceIn(-maxY, maxY)
+                            }
+                    )
+                }
             } else {
                 Box(
                     modifier = Modifier
@@ -1511,16 +1580,38 @@ fun NowPlayingArtworkStage(
             ) {
                 if (radioFaviconBitmap != null) {
                     val rImg = remember(radioFaviconBitmap) { radioFaviconBitmap.asImageBitmap() }
+                    val softBg = remember(radioFaviconBitmap) { blurBitmapCompat(radioFaviconBitmap, 18).asImageBitmap() }
                     Image(
-                        bitmap = rImg,
-                        contentDescription = displayTitle,
-                        contentScale = ContentScale.Fit,
-                        filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                        bitmap = softBg,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.High,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(22.dp)
-                            .clip(RoundedCornerShape(KairoRadii.Artwork))
+                            .background(Color.Black.copy(alpha = 0.36f))
                     )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize(0.72f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xCC111318))
+                            .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(18.dp))
+                            .padding(14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            bitmap = rImg,
+                            contentDescription = displayTitle,
+                            contentScale = ContentScale.Fit,
+                            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(KairoRadii.Artwork))
+                        )
+                    }
                 } else {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,

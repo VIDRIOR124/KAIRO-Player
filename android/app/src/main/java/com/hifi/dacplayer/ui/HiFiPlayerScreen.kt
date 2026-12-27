@@ -1103,7 +1103,7 @@ private fun TopLibraryBar(
         isNormalSurface -> Modifier.background(HiFiColors.Background)
         collapsed -> Modifier.background(
             Brush.verticalGradient(
-                listOf(HiFiColors.Background.copy(alpha = 0.38f), Color.Transparent)
+                listOf(HiFiColors.Background.copy(alpha = 0.22f), Color.Transparent)
             )
         )
         else -> Modifier
@@ -1966,7 +1966,7 @@ private fun SongRowItem(
                     )
                 }
             } else {
-                Box(modifier = Modifier.fillMaxSize().background(HiFiColors.Background))
+                Box(modifier = Modifier.fillMaxSize())
             }
         }
     ) {
@@ -1986,10 +1986,15 @@ private fun SongRowItem(
         tween(200),
         label = "songRowBg"
     )
+    val swipeMaskBg = if (swipeState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
+        HiFiColors.Background.copy(alpha = 0.88f)
+    } else {
+        Color.Transparent
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(HiFiColors.Background)
+            .background(swipeMaskBg)
     ) {
     Row(
         modifier = Modifier
@@ -3875,20 +3880,29 @@ private fun FloatingAppleMusicMiniPlayer(
     val dsd = uiState.dsdStatus
     val activeIsoTrack = uiState.sacdAlbum?.tracks?.getOrNull(uiState.sacdAlbum.activeTrackIndex)
 
+    val isPlayingNow = if (isRemote) snap?.isPlaying == true else dsd.isPlaying
+    val isLiveRadio = !isRemote && uiState.isLiveRadio
+    val activeRadio = uiState.activeRadioStation
     val title = when {
         isRemote -> snap?.title?.ifBlank { uiState.activeRemotePeer?.deviceName } ?: "HiFi Connect"
+        isLiveRadio -> activeRadio?.name?.ifBlank { track?.title } ?: track?.title ?: "Radio en vivo"
         else -> activeIsoTrack?.title ?: track?.title ?: "Not Playing"
     }
     val subtitle = when {
         isRemote -> "CONNECT · ${uiState.activeRemotePeer?.deviceName ?: "PC"} · ${snap?.artist.orEmpty()}"
+        isLiveRadio -> buildString {
+            if (!activeRadio?.country.isNullOrBlank()) append(activeRadio!!.country)
+            if (!activeRadio?.codec.isNullOrBlank()) {
+                if (isNotEmpty()) append(" · ")
+                append(activeRadio!!.codec.uppercase(java.util.Locale.US))
+                if (activeRadio.bitrate > 0) append(" ${activeRadio.bitrate}k")
+            }
+        }.ifBlank { track?.artist?.ifBlank { "Radio en vivo" } ?: "Radio en vivo" }
         activeIsoTrack != null -> uiState.sacdAlbum?.albumArtist?.ifBlank { "SACD ISO" } ?: "SACD ISO"
         track != null -> track.artist
         uiState.isDacConnected -> "USB DAC Ready"
         else -> uiState.systemOutput.deviceName
     }
-
-    val isPlayingNow = if (isRemote) snap?.isPlaying == true else dsd.isPlaying
-    val isLiveRadio = !isRemote && uiState.isLiveRadio
     val localPosSec by controller.playbackPositionSec.collectAsState()
     val liveProgress = when {
         isRemote -> if ((snap?.durationMs ?: 0L) > 0L) ((snap?.positionMs ?: 0L).toFloat() / snap!!.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
