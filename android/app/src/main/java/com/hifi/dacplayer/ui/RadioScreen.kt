@@ -261,10 +261,10 @@ fun RadioScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
+                columns = GridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 176.dp)
             ) {
                 item(key = "radio_top_hero", span = { GridItemSpan(maxLineSpan) }) {
@@ -339,6 +339,7 @@ private fun RadioHeroCard(
 ) {
     var favicon by remember(station.favicon) { mutableStateOf(controller.getCachedRadioFavicon(station.favicon)) }
     LaunchedEffect(station.favicon) {
+        favicon = controller.getCachedRadioFavicon(station.favicon)
         if (favicon == null && station.favicon.isNotBlank()) {
             favicon = controller.loadRadioFavicon(station.favicon)
         }
@@ -346,123 +347,163 @@ private fun RadioHeroCard(
     Surface(
         shape = RoundedCornerShape(KairoRadii.Card),
         color = HiFiColors.Surface,
-        border = BorderStroke(1.dp, if (isLive) HiFiColors.AccentNowPlaying.copy(alpha = 0.65f) else HiFiColors.BorderSubtle),
+        border = BorderStroke(1.dp, if (isLive) HiFiColors.AccentNowPlaying.copy(alpha = 0.72f) else HiFiColors.BorderSubtle),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    Brush.verticalGradient(
-                        listOf(HiFiColors.AccentNowPlaying.copy(alpha = if (isLive) 0.16f else 0.08f), Color.Transparent)
+                    Brush.horizontalGradient(
+                        listOf(HiFiColors.AccentNowPlaying.copy(alpha = if (isLive) 0.18f else 0.08f), Color.Transparent)
                     )
                 )
-                .padding(horizontal = 16.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(136.dp)
-                    .clip(RoundedCornerShape(KairoRadii.Card))
-                    .background(HiFiColors.SurfaceElevated)
-                    .border(1.dp, HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Card))
-                    .clickable { onPlayPause() },
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (favicon != null) {
-                    Image(
-                        bitmap = favicon!!.asImageBitmap(),
-                        contentDescription = station.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().padding(10.dp).clip(RoundedCornerShape(KairoRadii.Artwork))
-                    )
-                } else {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.Radio, null, tint = HiFiColors.AccentNowPlaying, modifier = Modifier.size(44.dp))
-                        Text(
-                            station.name.take(3).uppercase(),
-                            color = HiFiColors.TextPrimary,
-                            fontFamily = KairoMonoFont,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
+                Box(
+                    modifier = Modifier
+                        .size(96.dp)
+                        .clip(RoundedCornerShape(KairoRadii.Card))
+                        .background(HiFiColors.SurfaceElevated)
+                        .border(1.dp, if (isLive) HiFiColors.AccentNowPlaying.copy(alpha = 0.6f) else HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Card))
+                        .clickable { onPlayPause() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (favicon != null) {
+                        Image(
+                            bitmap = favicon!!.asImageBitmap(),
+                            contentDescription = station.name,
+                            contentScale = ContentScale.Fit,
+                            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                            modifier = Modifier.fillMaxSize().padding(8.dp).clip(RoundedCornerShape(KairoRadii.Artwork))
                         )
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Rounded.Radio, null, tint = HiFiColors.AccentNowPlaying, modifier = Modifier.size(34.dp))
+                            Text(
+                                station.name.take(3).uppercase(),
+                                color = HiFiColors.TextPrimary,
+                                fontFamily = KairoMonoFont,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    if (isLive) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(5.dp)
+                                .clip(CircleShape)
+                                .background(HiFiColors.AccentError)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Box(Modifier.size(4.dp).clip(CircleShape).background(Color.White))
+                            Text("LIVE", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = KairoMonoFont)
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = station.name,
+                        color = HiFiColors.TextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = 20.sp
+                    )
+                    val meta = buildString {
+                        if (station.country.isNotBlank()) append(station.country)
+                        if (station.codec.isNotBlank()) {
+                            if (isNotEmpty()) append(" · ")
+                            append(station.codec.uppercase())
+                            if (station.bitrate > 0) append(" ${station.bitrate}k")
+                        }
+                    }.ifBlank { "Radio en vivo" }
+                    Text(
+                        text = if (isLive) "EN VIVO · $meta" else meta,
+                        color = if (isLive) HiFiColors.AccentNowPlaying else if (station.codec.equals("FLAC", true)) HiFiColors.AccentBitPerfect else HiFiColors.TextSecondary,
+                        fontFamily = KairoMonoFont,
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(HiFiColors.SurfaceElevated)
+                                .border(1.dp, HiFiColors.BorderSubtle, CircleShape)
+                                .clickable { controller.skipPreviousRadioStation() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.SkipPrevious, "Anterior", tint = HiFiColors.TextPrimary, modifier = Modifier.size(18.dp))
+                        }
+                        Button(
+                            onClick = onPlayPause,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HiFiColors.AccentNowPlaying,
+                                contentColor = HiFiColors.AccentOnFill
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (isPlaying) "Pausa" else "Escuchar", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(HiFiColors.SurfaceElevated)
+                                .border(1.dp, HiFiColors.BorderSubtle, CircleShape)
+                                .clickable { controller.skipNextRadioStation() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.SkipNext, "Siguiente", tint = HiFiColors.TextPrimary, modifier = Modifier.size(18.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(HiFiColors.SurfaceElevated)
+                                .border(1.dp, HiFiColors.BorderSubtle, CircleShape)
+                                .clickable { onToggleFav() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                "Favorito",
+                                tint = if (isFavorite) HiFiColors.AccentNowPlaying else HiFiColors.TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            Text(
-                text = station.name,
-                color = HiFiColors.TextPrimary,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = 24.sp
-            )
-
-            val meta = buildString {
-                if (station.country.isNotBlank()) append(station.country)
-                if (station.codec.isNotBlank()) {
-                    if (isNotEmpty()) append(" · ")
-                    append(station.codec.uppercase())
-                    if (station.bitrate > 0) append(" ${station.bitrate}k")
-                }
-            }.ifBlank { "Radio en vivo" }
-            Text(
-                text = if (isLive) "EN VIVO · $meta" else meta,
-                color = if (isLive) HiFiColors.AccentNowPlaying else HiFiColors.TextSecondary,
-                fontFamily = KairoMonoFont,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
+            // Compact analog tuner scale
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = onPlayPause,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = HiFiColors.AccentNowPlaying,
-                        contentColor = HiFiColors.AccentOnFill
-                    ),
-                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)
-                ) {
-                    Icon(
-                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (isPlaying) "Pausar" else "Escuchar", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(HiFiColors.SurfaceElevated)
-                        .border(1.dp, HiFiColors.BorderSubtle, CircleShape)
-                        .clickable { onToggleFav() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = "Favorito",
-                        tint = if (isFavorite) HiFiColors.AccentNowPlaying else HiFiColors.TextSecondary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-            }
-
-            // Sutil reglilla de sintonizador analógico
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 16.dp, end = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -470,7 +511,7 @@ private fun RadioHeroCard(
                     Box(
                         modifier = Modifier
                             .width(1.5.dp)
-                            .height(if (i == 12) 14.dp else if (i % 4 == 0) 9.dp else 5.dp)
+                            .height(if (i == 12) 12.dp else if (i % 4 == 0) 8.dp else 4.dp)
                             .background(if (i == 12) HiFiColors.AccentNowPlaying else HiFiColors.BorderStrong)
                     )
                 }
@@ -491,6 +532,7 @@ private fun RadioStationTile(
     val stripeColor = remember(station.name) { FALLBACK_ACCENT_STRIPES[abs(station.name.hashCode()) % FALLBACK_ACCENT_STRIPES.size] }
     var favicon by remember(station.favicon) { mutableStateOf(controller.getCachedRadioFavicon(station.favicon)) }
     LaunchedEffect(station.favicon) {
+        favicon = controller.getCachedRadioFavicon(station.favicon)
         if (favicon == null && station.favicon.isNotBlank()) {
             favicon = controller.loadRadioFavicon(station.favicon)
         }
@@ -504,7 +546,6 @@ private fun RadioStationTile(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(0.92f)
             .clip(RoundedCornerShape(KairoRadii.Card))
             .clickable { onPlay() },
         shape = RoundedCornerShape(KairoRadii.Card),
@@ -514,117 +555,118 @@ private fun RadioStationTile(
             color = borderCol
         )
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (favicon != null) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            if (isPlaying) HiFiColors.AccentNowPlaying.copy(alpha = 0.14f) else stripeColor.copy(alpha = 0.10f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = 34.dp, start = 10.dp, end = 10.dp, top = 12.dp),
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(KairoRadii.Artwork))
+                        .background(HiFiColors.SurfaceElevated)
+                        .border(1.dp, HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Artwork)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Image(
-                        bitmap = favicon!!.asImageBitmap(),
-                        contentDescription = station.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(8.dp))
-                    )
+                    if (favicon != null) {
+                        Image(
+                            bitmap = favicon!!.asImageBitmap(),
+                            contentDescription = station.name,
+                            contentScale = ContentScale.Fit,
+                            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                            modifier = Modifier.fillMaxSize().padding(4.dp).clip(RoundedCornerShape(6.dp))
+                        )
+                    } else {
+                        Text(
+                            station.name.take(2).uppercase(),
+                            color = HiFiColors.TextPrimary,
+                            fontFamily = KairoMonoFont,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
-            } else {
+
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 34.dp),
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(HiFiColors.Background.copy(alpha = 0.55f))
+                        .clickable { onToggleFav() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        station.name,
-                        color = HiFiColors.TextPrimary,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 14.sp
+                    Icon(
+                        if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Favorito",
+                        tint = if (isFavorite) HiFiColors.AccentNowPlaying else HiFiColors.TextSecondary,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
 
-            // Live dot / codec pill top-left
-            if (isPlaying) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(start = 6.dp, top = 6.dp)
-                        .clip(CircleShape)
-                        .background(HiFiColors.AccentError)
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(Color.White))
-                    Text("LIVE", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                }
-            } else if (station.codec.equals("FLAC", ignoreCase = true)) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(start = 6.dp, top = 6.dp)
-                        .clip(CircleShape)
-                        .background(HiFiColors.AccentBitPerfect)
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) {
-                    Text("FLAC", color = HiFiColors.AccentOnFill, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                }
-            }
+            Text(
+                station.name,
+                color = HiFiColors.TextPrimary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 16.sp,
+                modifier = Modifier.heightIn(min = 32.dp)
+            )
 
-            // Favorite heart top-right
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(5.dp)
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(HiFiColors.Background.copy(alpha = 0.72f))
-                    .clickable { onToggleFav() },
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "Favorito",
-                    tint = if (isFavorite) HiFiColors.AccentNowPlaying else HiFiColors.TextSecondary,
-                    modifier = Modifier.size(14.dp)
-                )
-            }
-
-            // Bottom matte label strip
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .background(HiFiColors.SurfaceElevated)
-                    .padding(start = 8.dp, end = 6.dp, top = 5.dp, bottom = 6.dp)
-            ) {
-                Text(
-                    station.name,
-                    color = HiFiColors.TextPrimary,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
                 val meta = buildString {
                     if (station.codec.isNotBlank()) append(station.codec.uppercase())
                     if (station.bitrate > 0) append(" ${station.bitrate}k")
-                }.ifBlank { station.country }
-                if (meta.isNotBlank()) {
+                }.ifBlank { station.country.ifBlank { "Radio" } }
+                val badgeBg = when {
+                    isPlaying -> HiFiColors.AccentError
+                    station.codec.equals("FLAC", true) -> HiFiColors.AccentBitPerfect
+                    else -> HiFiColors.SurfaceElevated
+                }
+                val badgeFg = when {
+                    isPlaying -> Color.White
+                    station.codec.equals("FLAC", true) -> HiFiColors.AccentOnFill
+                    else -> HiFiColors.TextSecondary
+                }
+                Text(
+                    text = if (isPlaying) "● LIVE" else meta,
+                    color = badgeFg,
+                    fontFamily = KairoMonoFont,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(badgeBg)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+                if (station.country.isNotBlank()) {
                     Text(
-                        meta,
-                        color = HiFiColors.TextSecondary,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1
+                        station.country.take(10),
+                        color = HiFiColors.TextMuted,
+                        fontSize = 9.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

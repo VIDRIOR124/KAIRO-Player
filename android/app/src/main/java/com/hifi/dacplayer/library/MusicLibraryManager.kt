@@ -901,7 +901,7 @@ class MusicLibraryManager(private val context: Context) {
             }
             val opts = BitmapFactory.Options().apply {
                 inSampleSize = inSample
-                inPreferredConfig = Bitmap.Config.RGB_565
+                inPreferredConfig = if (reqSize >= 600) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
             }
             context.contentResolver.openInputStream(uri)?.use { input ->
                 BitmapFactory.decodeStream(input, null, opts)
@@ -921,7 +921,7 @@ class MusicLibraryManager(private val context: Context) {
         }
         val opts = BitmapFactory.Options().apply {
             inSampleSize = inSample
-            inPreferredConfig = Bitmap.Config.RGB_565
+            inPreferredConfig = if (reqSize >= 600) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }

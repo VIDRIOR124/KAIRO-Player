@@ -1230,6 +1230,45 @@ private fun NetworkConnectTabContent(
     controller: PlayerController,
     onOpenConnectDialog: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val localIps = remember(uiState.localIp, com.hifi.dacplayer.connect.OfflineDirectConnectManager.groupOwnerIp) {
+        controller.getLocalIpAddresses()
+    }
+    var pendingP2pAction by remember { mutableStateOf<String?>(null) }
+    val p2pPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val ok = grants.values.any { it }
+        if (ok) {
+            when (pendingP2pAction) {
+                "discover" -> com.hifi.dacplayer.connect.OfflineDirectConnectManager.startDiscovery { controller.showToast(it) }
+                "group" -> com.hifi.dacplayer.connect.OfflineDirectConnectManager.createOfflineGroup { controller.showToast(it) }
+            }
+        } else {
+            controller.showToast("Permiso requerido para buscar dispositivos sin internet")
+        }
+        pendingP2pAction = null
+    }
+    val launchP2pWithPerm: (String) -> Unit = { action ->
+        val needed = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(android.Manifest.permission.NEARBY_WIFI_DEVICES)
+        } else {
+            arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        val granted = needed.all { perm ->
+            androidx.core.content.ContextCompat.checkSelfPermission(context, perm) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        if (granted) {
+            when (action) {
+                "discover" -> com.hifi.dacplayer.connect.OfflineDirectConnectManager.startDiscovery { controller.showToast(it) }
+                "group" -> com.hifi.dacplayer.connect.OfflineDirectConnectManager.createOfflineGroup { controller.showToast(it) }
+            }
+        } else {
+            pendingP2pAction = action
+            p2pPermLauncher.launch(needed)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1250,12 +1289,23 @@ private fun NetworkConnectTabContent(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
-                Text(
-                    "IP local: ${uiState.localIp.ifBlank { "Wi-Fi desconectado" }}",
-                    color = HiFiColors.TextPrimary,
-                    fontFamily = KairoMonoFont,
-                    fontSize = 12.sp
-                )
+                if (localIps.isNotEmpty()) {
+                    localIps.forEach { (label, ip) ->
+                        Text(
+                            "$label: $ip",
+                            color = HiFiColors.TextPrimary,
+                            fontFamily = KairoMonoFont,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                } else {
+                    Text(
+                        "IP local: ${uiState.localIp.ifBlank { "Wi-Fi desconectado" }}",
+                        color = HiFiColors.TextPrimary,
+                        fontFamily = KairoMonoFont,
+                        fontSize = 12.sp
+                    )
+                }
                 if (uiState.connectPin.isNotBlank()) {
                     Text(
                         "PIN: ${uiState.connectPin}",
@@ -1277,6 +1327,110 @@ private fun NetworkConnectTabContent(
                     Icon(Icons.Rounded.Devices, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Gestionar dispositivos y emparejar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        // Conexión directa sin internet ni router (Wi-Fi Direct P2P / Hotspot / LAN offline)
+        val direct = com.hifi.dacplayer.connect.OfflineDirectConnectManager
+        Card(
+            colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
+            border = BorderStroke(
+                1.dp,
+                if (direct.isConnected) HiFiColors.AccentBitPerfect.copy(alpha = 0.55f) else HiFiColors.BorderSubtle
+            ),
+            shape = RoundedCornerShape(KairoRadii.Card)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "SIN INTERNET (WI-FI DIRECT / HOTSPOT)",
+                    color = if (direct.isConnected) HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying,
+                    fontFamily = KairoMonoFont,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    direct.statusText,
+                    color = if (direct.isConnected) HiFiColors.AccentBitPerfect else HiFiColors.TextSecondary,
+                    fontSize = 11.5.sp
+                )
+                Text(
+                    "Conecta dos teléfonos por Wi-Fi Direct o comparte zona Wi-Fi (Hotspot) con tu PC sin necesitar internet.",
+                    color = HiFiColors.TextMuted,
+                    fontSize = 10.5.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { launchP2pWithPerm("discover") },
+                        shape = RoundedCornerShape(KairoRadii.Control),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HiFiColors.AccentNowPlaying,
+                            contentColor = HiFiColors.AccentOnFill
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Buscar Directo", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { launchP2pWithPerm("group") },
+                        shape = RoundedCornerShape(KairoRadii.Control),
+                        border = BorderStroke(1.dp, HiFiColors.BorderStrong),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Crear grupo", color = HiFiColors.TextPrimary, fontSize = 11.5.sp, maxLines = 1)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { controller.scanOfflineConnect() },
+                        shape = RoundedCornerShape(KairoRadii.Control),
+                        border = BorderStroke(1.dp, HiFiColors.AccentBitPerfect.copy(alpha = 0.55f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Escanear Hotspot / LAN", color = HiFiColors.AccentBitPerfect, fontSize = 11.sp, maxLines = 1)
+                    }
+                    if (direct.isConnected) {
+                        OutlinedButton(
+                            onClick = { direct.disconnect { controller.showToast(it) } },
+                            shape = RoundedCornerShape(KairoRadii.Control),
+                            border = BorderStroke(1.dp, HiFiColors.AccentError.copy(alpha = 0.6f))
+                        ) {
+                            Text("Desconectar", color = HiFiColors.AccentError, fontSize = 11.sp, maxLines = 1)
+                        }
+                    }
+                }
+                if (direct.p2pPeers.isNotEmpty()) {
+                    Text(
+                        "DISPOSITIVOS CERCANOS (${direct.p2pPeers.size})",
+                        color = HiFiColors.TextMuted,
+                        fontFamily = KairoMonoFont,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    direct.p2pPeers.forEach { p ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(KairoRadii.Control))
+                                .background(HiFiColors.SurfaceElevated)
+                                .border(1.dp, HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Control))
+                                .clickable { direct.connectToPeer(p.deviceAddress, p.deviceName) { controller.showToast(it) } }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(p.deviceName, color = HiFiColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(p.statusLabel, color = HiFiColors.TextSecondary, fontSize = 10.sp)
+                            }
+                            Text("CONECTAR", color = HiFiColors.AccentNowPlaying, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
@@ -3659,6 +3813,7 @@ private fun FloatingAppleMusicMiniPlayer(
         initialValue = if (radioFavUrl.isNotBlank()) controller.getCachedRadioFavicon(radioFavUrl) else null,
         key1 = radioFavUrl
     ) {
+        value = if (radioFavUrl.isNotBlank()) controller.getCachedRadioFavicon(radioFavUrl) else null
         if (radioFavUrl.isNotBlank() && value == null) {
             value = controller.loadRadioFavicon(radioFavUrl)
         }
@@ -3792,13 +3947,13 @@ private fun FloatingAppleMusicMiniPlayer(
                 if (design.miniShowPrevNext) {
                     IconButton(
                         onClick = { controller.skipPrevious() },
-                        enabled = isRemote || uiState.hasPrevInQueue || uiState.sacdAlbum != null,
+                        enabled = isLiveRadio || isRemote || uiState.hasPrevInQueue || uiState.sacdAlbum != null,
                         modifier = Modifier.size(30.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SkipPrevious,
-                            contentDescription = "Pista anterior",
-                            tint = if (isRemote || uiState.hasPrevInQueue || uiState.sacdAlbum != null) HiFiColors.TextPrimary else HiFiColors.TextMuted,
+                            contentDescription = if (isLiveRadio) "Estación anterior" else "Pista anterior",
+                            tint = if (isLiveRadio || isRemote || uiState.hasPrevInQueue || uiState.sacdAlbum != null) HiFiColors.TextPrimary else HiFiColors.TextMuted,
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -3824,13 +3979,13 @@ private fun FloatingAppleMusicMiniPlayer(
                 if (design.miniShowPrevNext) {
                     IconButton(
                         onClick = { controller.skipNext() },
-                        enabled = isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null,
+                        enabled = isLiveRadio || isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null,
                         modifier = Modifier.size(30.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = "Siguiente pista",
-                            tint = if (isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null) HiFiColors.TextPrimary else HiFiColors.TextMuted,
+                            contentDescription = if (isLiveRadio) "Siguiente estación" else "Siguiente pista",
+                            tint = if (isLiveRadio || isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null) HiFiColors.TextPrimary else HiFiColors.TextMuted,
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -3926,11 +4081,12 @@ private fun MiniPlayerProgressBar(
             },
         contentAlignment = Alignment.CenterStart
     ) {
+        val barBaseH = (KairoDesignStore.config.npSeekbarThicknessDp * 0.68f).coerceIn(2.2f, 6.5f)
         LinearProgressIndicator(
             progress = { displayProgress },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (isScrubbing) 5.dp else 3.5.dp)
+                .height(if (isScrubbing) (barBaseH + 1.5f).dp else barBaseH.dp)
                 .clip(CircleShape),
             color = accentColor,
             trackColor = Color.White.copy(alpha = 0.14f)

@@ -707,12 +707,12 @@ fun NowPlayingCustomSeekbar(
                             strokeWidth = 1.dp.toPx()
                         )
                     }
-                    val notchW = (3.5f + thicknessDp * 0.25f).dp.toPx()
+                    val notchW = ((3.5f + thicknessDp * 0.42f)).dp.toPx()
                     val nx = fillW.coerceIn(notchW / 2f, (w - notchW / 2f).coerceAtLeast(notchW / 2f))
                     drawRect(
                         color = Color.White,
-                        topLeft = Offset(nx - notchW / 2f, cy - trackH * 0.72f),
-                        size = Size(notchW, trackH * 1.44f)
+                        topLeft = Offset(nx - notchW / 2f, cy - trackH * 0.78f),
+                        size = Size(notchW, trackH * 1.56f)
                     )
                 }
 
@@ -748,9 +748,9 @@ fun NowPlayingCustomSeekbar(
                             style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
                         )
                     }
-                    // Vertical capsule handle
-                    val thumbW = if (isDragging) 5.dp.toPx() else 3.8.dp.toPx()
-                    val thumbH = if (isDragging) 18.dp.toPx() else 14.dp.toPx()
+                    // Vertical capsule handle scaled proportionally with thicknessDp
+                    val thumbW = ((if (isDragging) 5.5f else 4.2f) * thickScale.coerceIn(0.75f, 1.85f)).dp.toPx()
+                    val thumbH = ((if (isDragging) 20f else 15f) + (thicknessDp - 4f) * 1.4f).coerceIn(11f, 28f).dp.toPx()
                     val tx = fillW.coerceIn(thumbW / 2f, (w - thumbW / 2f).coerceAtLeast(thumbW / 2f))
                     drawRoundRect(
                         color = Color.White,
@@ -772,8 +772,8 @@ fun NowPlayingCustomSeekbar(
                         topLeft = Offset(0f, cy - railH / 2f),
                         size = Size(fillW, railH)
                     )
-                    val needleW = if (isDragging) 3.5.dp.toPx() else 2.5.dp.toPx()
-                    val needleH = if (isDragging) 20.dp.toPx() else 16.dp.toPx()
+                    val needleW = ((if (isDragging) 4.0f else 2.8f) * thickScale.coerceIn(0.75f, 1.9f)).dp.toPx()
+                    val needleH = ((if (isDragging) 22f else 17f) + (thicknessDp - 4f) * 1.4f).coerceIn(12f, 30f).dp.toPx()
                     val nx = fillW.coerceIn(needleW / 2f, (w - needleW / 2f).coerceAtLeast(needleW / 2f))
                     drawRect(
                         color = Color.White,
@@ -858,8 +858,8 @@ fun NowPlayingCustomSeekbar(
                         radius = 2.dp.toPx(),
                         center = Offset(w - 2.dp.toPx(), cy)
                     )
-                    val stemW = if (isDragging) 5.5.dp.toPx() else 4.dp.toPx()
-                    val stemH = if (isDragging) 20.dp.toPx() else 16.dp.toPx()
+                    val stemW = ((if (isDragging) 5.8f else 4.2f) * thickScale.coerceIn(0.75f, 1.85f)).dp.toPx()
+                    val stemH = ((if (isDragging) 22f else 17f) + (thicknessDp - 4f) * 1.4f).coerceIn(12f, 30f).dp.toPx()
                     val sx = fillW.coerceIn(stemW / 2f, (w - stemW / 2f).coerceAtLeast(stemW / 2f))
                     drawRoundRect(
                         color = accentColor,
@@ -1276,24 +1276,71 @@ fun FullBleedImmersiveCoverLayer(
     coverHeight: Dp,
     modifier: Modifier = Modifier
 ) {
-    val cachedHigh = remember(track?.id) { controller.getCachedArtwork(track?.id, 1024) }
+    val cachedHigh = remember(track?.id) { controller.getCachedArtwork(track?.id, 1440) }
     val localHigh by produceState<Bitmap?>(initialValue = cachedHigh, key1 = track?.id) {
         value = cachedHigh
         if (cachedHigh == null && track != null && !isRemote && !isLiveRadio) {
-            value = controller.loadArtwork(track, 1024)
+            value = controller.loadArtwork(track, 1440)
         }
     }
-    val bmp = when {
-        isLiveRadio -> radioFaviconBitmap
-        isRemote -> remoteArtwork
-        else -> localHigh
+    if (isLiveRadio) {
+        // Crisp centered radio station medallion over the reactive blurred background (never upscales small favicon edge-to-edge)
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(coverHeight),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(184.dp)
+                        .graphicsLayer {
+                            scaleX = 0.96f + 0.04f * artScale
+                            scaleY = 0.96f + 0.04f * artScale
+                        }
+                        .shadow(24.dp, RoundedCornerShape(30.dp), ambientColor = HiFiColors.AccentNowPlaying, spotColor = HiFiColors.AccentNowPlaying, clip = false)
+                        .clip(RoundedCornerShape(30.dp))
+                        .background(HiFiColors.SurfaceElevated.copy(alpha = 0.92f))
+                        .border(2.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(30.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (radioFaviconBitmap != null) {
+                        val rImg = remember(radioFaviconBitmap) { radioFaviconBitmap.asImageBitmap() }
+                        Image(
+                            bitmap = rImg,
+                            contentDescription = displayTitle,
+                            contentScale = ContentScale.Fit,
+                            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(18.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Radio,
+                            contentDescription = displayTitle,
+                            tint = HiFiColors.AccentNowPlaying,
+                            modifier = Modifier.size(72.dp)
+                        )
+                    }
+                }
+            }
+        }
+        return
     }
+    val bmp = if (isRemote) remoteArtwork else localHigh
     if (bmp != null) {
         val imgBmp = remember(bmp) { bmp.asImageBitmap() }
         Image(
             bitmap = imgBmp,
             contentDescription = displayTitle,
             contentScale = ContentScale.Crop,
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
             modifier = modifier
                 .fillMaxWidth()
                 .height(coverHeight)
@@ -1411,6 +1458,7 @@ fun NowPlayingArtworkStage(
                         bitmap = rImg,
                         contentDescription = displayTitle,
                         contentScale = ContentScale.Fit,
+                        filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(22.dp)
@@ -1446,6 +1494,7 @@ fun NowPlayingArtworkStage(
                 bitmap = remoteImg,
                 contentDescription = displayTitle,
                 contentScale = ContentScale.Crop,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                 modifier = m
                     .clip(shape)
                     .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
@@ -1456,7 +1505,7 @@ fun NowPlayingArtworkStage(
                 controller = controller,
                 size = 330.dp,
                 cornerRadius = cornerDp,
-                decodePx = 900,
+                decodePx = 1440,
                 showObi = false,
                 modifier = m.clip(shape)
             )
@@ -2320,5 +2369,71 @@ private fun SheetScaleSlider(
             ),
             modifier = Modifier.fillMaxWidth().height(26.dp)
         )
+    }
+}
+
+/**
+ * Barra de volumen horizontal personalizada con el mismo grosor y tallo vertical
+ * proporcional que la barra de reproducción.
+ */
+@Composable
+fun NowPlayingInlineVolumeBar(
+    volumePercent: Int,
+    thicknessDp: Float,
+    accentColor: Color,
+    onVolumeChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val frac = (volumePercent.coerceIn(0, 100) / 100f)
+    val thickScale = (thicknessDp / 4f).coerceIn(0.5f, 2.5f)
+    val boxH = (24f + (thicknessDp - 4f).coerceAtLeast(0f) * 1.4f).dp
+    Box(
+        modifier = modifier
+            .height(boxH)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val f = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    onVolumeChange((f * 100f).roundToInt())
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    val f = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    onVolumeChange((f * 100f).roundToInt())
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(boxH)) {
+            val w = size.width
+            val cy = size.height / 2f
+            val railH = thicknessDp.coerceIn(2f, 9f).dp.toPx()
+            val cr = CornerRadius(railH / 2f, railH / 2f)
+            val fillW = w * frac
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.18f),
+                topLeft = Offset(0f, cy - railH / 2f),
+                size = Size(w, railH),
+                cornerRadius = cr
+            )
+            if (fillW > 1f) {
+                drawRoundRect(
+                    color = accentColor,
+                    topLeft = Offset(0f, cy - railH / 2f),
+                    size = Size(fillW, railH),
+                    cornerRadius = cr
+                )
+            }
+            val stemW = (4.0f * thickScale.coerceIn(0.75f, 1.85f)).dp.toPx()
+            val stemH = (14f + (thicknessDp - 4f) * 1.2f).coerceIn(10f, 24f).dp.toPx()
+            val sx = fillW.coerceIn(stemW / 2f, (w - stemW / 2f).coerceAtLeast(stemW / 2f))
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(sx - stemW / 2f, cy - stemH / 2f),
+                size = Size(stemW, stemH),
+                cornerRadius = CornerRadius(stemW / 2f, stemW / 2f)
+            )
+        }
     }
 }

@@ -407,7 +407,7 @@ class HiFiConnectService(
                 ?: UUID.randomUUID().toString().replace("-", "")
             trustedIncoming[peer.deviceId] = peer.deviceName to returnTok
 
-            val conn = (URL("http://${peer.ip}:${peer.port}/api/connect/pair").openConnection() as HttpURLConnection).apply {
+            val conn = openLocalHttpConnection(URL("http://${peer.ip}:${peer.port}/api/connect/pair")).apply {
                 requestMethod = "POST"
                 doOutput = true
                 connectTimeout = 3500
@@ -618,22 +618,152 @@ class HiFiConnectService(
         nsdManager = null
     }
 
-    fun getLocalIpAddress(): String {
-        return runCatching {
+    fun getAllLocalIpAddresses(): List<Pair<String, String>> {
+        val out = mutableListOf<Pair<String, String>>()
+        runCatching {
             val ifaces = NetworkInterface.getNetworkInterfaces()
             while (ifaces.hasMoreElements()) {
                 val nif = ifaces.nextElement()
                 if (!nif.isUp || nif.isLoopback) continue
+                val n = nif.name.lowercase()
+                if (n.startsWith("tun") || n.startsWith("ppp") || n.startsWith("rmnet") || n.startsWith("ccmni") || n.startsWith("dummy")) continue
+                val label = when {
+                    n.startsWith("p2p") -> "Wi-Fi Direct"
+                    n.startsWith("ap") || n.startsWith("swlan") -> "Hotspot"
+                    n.startsWith("wlan") -> "Wi-Fi"
+                    n.startsWith("rndis") || n.startsWith("usb") -> "USB"
+                    n.startsWith("eth") -> "Ethernet"
+                    else -> nif.name
+                }
                 val addrs = nif.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val addr = addrs.nextElement()
                     if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
-                        return addr.hostAddress ?: "127.0.0.1"
+                        val ip = addr.hostAddress ?: continue
+                        out.add(label to ip)
                     }
                 }
             }
-            "127.0.0.1"
-        }.getOrDefault("127.0.0.1")
+        }
+        return out.sortedBy { (lbl, _) ->
+            when (lbl) {
+                "Wi-Fi Direct" -> 0
+                "Hotspot" -> 1
+                "Wi-Fi" -> 2
+                "USB" -> 3
+                else -> 4
+            }
+        }
+    }
+
+    fun getLocalIpAddress(): String {
+        val list = getAllLocalIpAddresses()
+        return list.firstOrNull()?.second ?: "127.0.0.1"
+    }
+
+    /**
+     * Abre conexiones HTTP hacia IPs privadas (LAN / Hotspot / Wi-Fi Direct) forzando la red Wi-Fi
+     * cuando está disponible, evitando que Android desvíe el tráfico local por datos móviles
+     * si la red Wi-Fi no tiene salida a internet.
+     */
+    private fun openLocalHttpConnection(url: URL): HttpURLConnection {
+        val host = url.host.orEmpty()
+        val isPrivate = host.startsWith("192.168.") || host.startsWith("10.") || host.startsWith("172.")
+        if (isPrivate) {
+            runCatching {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                if (cm != null) {
+                    @Suppress("DEPRECATION")
+                    val net = cm.allNetworks.firstOrNull { n ->
+                        val caps = cm.getNetworkCapabilities(n)
+                        caps != null && (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))
+                    }
+                    if (net != null) {
+                        return net.openConnection(url) as HttpURLConnection
+                    }
+                }
+            }
+        }
+        return url.openConnection() as HttpURLConnection
+    }
+
+    fun scanOfflineSubnets(onFound: (ConnectPeer) -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            val candidates = linkedSetOf<String>()
+            // Common offline gateways: Wi-Fi Direct, Android Hotspot, Windows Mobile Hotspot
+            candidates.add("192.168.49.1")
+            candidates.add("192.168.43.1")
+            candidates.add("192.168.137.1")
+            // Also include .1 gateway of every active local subnet + saved peers
+            getAllLocalIpAddresses().forEach { (_, ip) ->
+                val prefix = ip.substringBeforeLast('.', "")
+                if (prefix.isNotBlank()) {
+                    candidates.add("$prefix.1")
+                }
+            }
+            savedPeersMap.values.forEach { sp -> if (sp.ip.isNotBlank()) candidates.add(sp.ip) }
+            val myIps = getAllLocalIpAddresses().map { it.second }.toSet()
+            candidates.removeAll(myIps)
+
+            // Burst UDP beacon across every broadcast address first
+            runCatching {
+                val sock = DatagramSocket().apply { broadcast = true }
+                try {
+                    val st = hostBridge.buildStateJson()
+                    val beacon = JSONObject().apply {
+                        put("magic", "HIFI_CONNECT_V1")
+                        put("deviceId", localDeviceId)
+                        put("deviceName", hostBridge.getDeviceName())
+                        put("platform", "ANDROID")
+                        put("port", HTTP_PORT)
+                        put("dacName", hostBridge.getDacSummary())
+                        put("isPlaying", st.optBoolean("isPlaying", false))
+                        put("trackTitle", st.optString("title", ""))
+                        put("trackArtist", st.optString("artist", ""))
+                    }.toString().toByteArray(Charsets.UTF_8)
+                    val targets = mutableSetOf<InetAddress>(InetAddress.getByName("255.255.255.255"))
+                    val ifaces = NetworkInterface.getNetworkInterfaces()
+                    while (ifaces.hasMoreElements()) {
+                        val nif = ifaces.nextElement()
+                        if (!nif.isUp || nif.isLoopback) continue
+                        nif.interfaceAddresses.forEach { ia -> ia.broadcast?.let { targets.add(it) } }
+                    }
+                    repeat(2) {
+                        targets.forEach { addr ->
+                            runCatching { sock.send(DatagramPacket(beacon, beacon.size, addr, DISCOVERY_PORT)) }
+                        }
+                        delay(160L)
+                    }
+                } finally {
+                    runCatching { sock.close() }
+                }
+            }
+
+            // Probe likely offline gateways and saved peers in parallel
+            candidates.map { ip ->
+                launch {
+                    val snap = fetchRemoteState(ip, HTTP_PORT)
+                    if (snap != null && snap.deviceId != localDeviceId) {
+                        val peer = ConnectPeer(
+                            deviceId = snap.deviceId,
+                            deviceName = snap.deviceName,
+                            platform = snap.platform,
+                            ip = ip,
+                            port = HTTP_PORT,
+                            dacName = snap.dacName,
+                            isPlaying = snap.isPlaying,
+                            trackTitle = snap.title,
+                            trackArtist = snap.artist,
+                            lastSeenMs = System.currentTimeMillis() + 120_000L
+                        )
+                        peersMap[peer.deviceId] = peer
+                        publishPeers()
+                        onFound(peer)
+                    }
+                }
+            }.joinAll()
+        }
     }
 
     fun addManualPeer(ip: String, port: Int = HTTP_PORT, onFound: ((ConnectPeer) -> Unit)? = null) {
@@ -1068,7 +1198,7 @@ class HiFiConnectService(
 
     suspend fun fetchRemoteState(ip: String, port: Int, deviceId: String? = null): RemoteDeviceSnapshot? = withContext(Dispatchers.IO) {
         runCatching {
-            val conn = (URL("http://$ip:$port/api/state").openConnection() as HttpURLConnection).apply {
+            val conn = openLocalHttpConnection(URL("http://$ip:$port/api/state")).apply {
                 connectTimeout = 2500
                 readTimeout = 2500
                 attachAuth(this, ip, deviceId)
@@ -1147,7 +1277,7 @@ class HiFiConnectService(
 
     suspend fun fetchRemoteArtwork(ip: String, port: Int, deviceId: String? = null): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
-            val conn = (URL("http://$ip:$port/api/artwork").openConnection() as HttpURLConnection).apply {
+            val conn = openLocalHttpConnection(URL("http://$ip:$port/api/artwork")).apply {
                 connectTimeout = 2500
                 readTimeout = 3000
                 attachAuth(this, ip, deviceId)
@@ -1168,7 +1298,7 @@ class HiFiConnectService(
         if (trackId.isBlank()) return@withContext null
         runCatching {
             val enc = URLEncoder.encode(trackId, "UTF-8")
-            val conn = (URL("http://$ip:$port/api/track-art?id=$enc").openConnection() as HttpURLConnection).apply {
+            val conn = openLocalHttpConnection(URL("http://$ip:$port/api/track-art?id=$enc")).apply {
                 connectTimeout = 2500
                 readTimeout = 3000
                 attachAuth(this, ip, deviceId)
@@ -1195,7 +1325,7 @@ class HiFiConnectService(
         runCatching {
             val enc = URLEncoder.encode(query, "UTF-8")
             val safeLimit = limit.coerceIn(1, 1000)
-            val conn = (URL("http://$ip:$port/api/library?q=$enc&limit=$safeLimit").openConnection() as HttpURLConnection).apply {
+            val conn = openLocalHttpConnection(URL("http://$ip:$port/api/library?q=$enc&limit=$safeLimit")).apply {
                 connectTimeout = 3500
                 readTimeout = 5000
                 attachAuth(this, ip, deviceId)
@@ -1235,7 +1365,7 @@ class HiFiConnectService(
 
     suspend fun sendCommand(peer: ConnectPeer, action: String, extras: Map<String, Any> = emptyMap()): Boolean = withContext(Dispatchers.IO) {
         runCatching {
-            val conn = (URL("http://${peer.ip}:${peer.port}/api/command").openConnection() as HttpURLConnection).apply {
+            val conn = openLocalHttpConnection(URL("http://${peer.ip}:${peer.port}/api/command")).apply {
                 requestMethod = "POST"
                 doOutput = true
                 connectTimeout = 2500
@@ -1258,7 +1388,7 @@ class HiFiConnectService(
 
     suspend fun fetchRemoteCollectionsSync(ip: String, port: Int, deviceId: String? = null): JSONObject? = withContext(Dispatchers.IO) {
         runCatching {
-            val conn = (URL("http://$ip:$port/api/sync/collections").openConnection() as HttpURLConnection).apply {
+            val conn = openLocalHttpConnection(URL("http://$ip:$port/api/sync/collections")).apply {
                 connectTimeout = 3500
                 readTimeout = 4500
                 attachAuth(this, ip, deviceId)
@@ -1274,7 +1404,7 @@ class HiFiConnectService(
 
     suspend fun pushCollectionsSync(ip: String, port: Int, payload: JSONObject, deviceId: String? = null): Boolean = withContext(Dispatchers.IO) {
         runCatching {
-            val conn = (URL("http://$ip:$port/api/sync/collections").openConnection() as HttpURLConnection).apply {
+            val conn = openLocalHttpConnection(URL("http://$ip:$port/api/sync/collections")).apply {
                 requestMethod = "POST"
                 doOutput = true
                 connectTimeout = 3500
@@ -1339,7 +1469,7 @@ class HiFiConnectService(
         withContext(Dispatchers.IO) {
             try {
                 val enc = URLEncoder.encode(trackId, "UTF-8")
-                val conn = (URL("http://$ip:$port/api/stream?id=$enc").openConnection() as HttpURLConnection).apply {
+                val conn = openLocalHttpConnection(URL("http://$ip:$port/api/stream?id=$enc")).apply {
                     connectTimeout = 8000
                     readTimeout = 180_000
                     attachAuth(this, ip, deviceId)

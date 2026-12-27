@@ -86,6 +86,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
@@ -343,6 +344,7 @@ fun NowPlayingScreen(
         initialValue = if (activeRadioFavUrl.isNotBlank()) controller.getCachedRadioFavicon(activeRadioFavUrl) else null,
         key1 = activeRadioFavUrl
     ) {
+        value = if (activeRadioFavUrl.isNotBlank()) controller.getCachedRadioFavicon(activeRadioFavUrl) else null
         if (activeRadioFavUrl.isNotBlank() && value == null) {
             value = controller.loadRadioFavicon(activeRadioFavUrl)
         }
@@ -1136,7 +1138,20 @@ fun NowPlayingScreen(
                                 textAlign = if (centerHeader) TextAlign.Center else TextAlign.Start
                             )
                         }
-                        if (track != null) {
+                        val activeRadio = uiState.activeRadioStation
+                        val isRadioFav = isLiveRadio && activeRadio != null && (
+                            uiState.radioFavorites.any { it.url == activeRadio.url || it.uuid == activeRadio.uuid }
+                        )
+                        if (isLiveRadio && activeRadio != null) {
+                            IconButton(onClick = { controller.toggleRadioFavorite(activeRadio) }) {
+                                Icon(
+                                    imageVector = if (isRadioFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = "Radio favorite",
+                                    tint = if (isRadioFav) HiFiColors.AccentNowPlaying else Color.White.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        } else if (track != null) {
                             IconButton(onClick = { controller.toggleFavorite(track.id) }) {
                                 Icon(
                                     imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -1392,16 +1407,12 @@ fun NowPlayingScreen(
                             size = 16.dp
                         )
                     }
-                    Slider(
-                        value = uiState.volumePercent.toFloat().coerceIn(0f, 100f),
-                        onValueChange = { v -> controller.setVolumePercent(v.toInt(), showHud = false) },
-                        valueRange = 0f..100f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = HiFiColors.AccentNowPlaying,
-                            activeTrackColor = HiFiColors.AccentNowPlaying,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.18f)
-                        ),
-                        modifier = Modifier.weight(1f).height(26.dp)
+                    NowPlayingInlineVolumeBar(
+                        volumePercent = uiState.volumePercent,
+                        thicknessDp = design.npSeekbarThicknessDp,
+                        accentColor = HiFiColors.AccentNowPlaying,
+                        onVolumeChange = { pct -> controller.setVolumePercent(pct, showHud = false) },
+                        modifier = Modifier.weight(1f)
                     )
                     NowPlayingTransportIcon(
                         slot = NpIconSlot.VOLUME_ON,
@@ -1416,7 +1427,22 @@ fun NowPlayingScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (isLiveRadio || !design.npShowShuffleRepeat) {
+                if (isLiveRadio) {
+                    val activeRadio = uiState.activeRadioStation
+                    Box(
+                        modifier = btnBoxModifier(46.dp).clickable(enabled = activeRadio != null) {
+                            controller.reconnectRadioStation()
+                        },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Reconectar radio",
+                            tint = Color.White.copy(alpha = 0.80f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                } else if (!design.npShowShuffleRepeat) {
                     Spacer(modifier = Modifier.size(48.dp))
                 } else {
                     Box(
@@ -1534,7 +1560,25 @@ fun NowPlayingScreen(
                     )
                 }
 
-                if (isLiveRadio || !design.npShowShuffleRepeat) {
+                if (isLiveRadio) {
+                    val activeRadio = uiState.activeRadioStation
+                    val isRadioFavBtn = activeRadio != null && uiState.radioFavorites.any {
+                        it.url == activeRadio.url || it.uuid == activeRadio.uuid
+                    }
+                    Box(
+                        modifier = btnBoxModifier(46.dp).clickable(enabled = activeRadio != null) {
+                            if (activeRadio != null) controller.toggleRadioFavorite(activeRadio)
+                        },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isRadioFavBtn) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = "Guardar emisora",
+                            tint = if (isRadioFavBtn) HiFiColors.AccentNowPlaying else Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                } else if (!design.npShowShuffleRepeat) {
                     Spacer(modifier = Modifier.size(48.dp))
                 } else {
                     Box(
@@ -1561,22 +1605,56 @@ fun NowPlayingScreen(
 
             // Barra inferior de utilidades
             if (isSplitCapsule) {
+                val activeRadio = uiState.activeRadioStation
+                val isRadioFavPill = isLiveRadio && activeRadio != null && uiState.radioFavorites.any {
+                    it.url == activeRadio.url || it.uuid == activeRadio.uuid
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = if (centerMode == NowPlayingCenterMode.LYRICS) 0.24f else 0.12f))
-                            .clickable {
-                                centerMode = if (centerMode == NowPlayingCenterMode.LYRICS) NowPlayingCenterMode.ARTWORK else NowPlayingCenterMode.LYRICS
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        NowPlayingTransportIcon(slot = NpIconSlot.LYRICS, iconPack = iconPack, tint = Color.White, size = 20.dp, contentDescription = "Lyrics")
+                    if (isLiveRadio) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .clickable(enabled = activeRadio != null) { controller.reconnectRadioStation() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Reconectar", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(if (isRadioFavPill) HiFiColors.AccentNowPlaying.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.12f))
+                                .clickable(enabled = activeRadio != null) {
+                                    if (activeRadio != null) controller.toggleRadioFavorite(activeRadio)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                if (isRadioFavPill) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = "Favorita",
+                                tint = if (isRadioFavPill) HiFiColors.AccentNowPlaying else Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = if (centerMode == NowPlayingCenterMode.LYRICS) 0.24f else 0.12f))
+                                .clickable {
+                                    centerMode = if (centerMode == NowPlayingCenterMode.LYRICS) NowPlayingCenterMode.ARTWORK else NowPlayingCenterMode.LYRICS
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            NowPlayingTransportIcon(slot = NpIconSlot.LYRICS, iconPack = iconPack, tint = Color.White, size = 20.dp, contentDescription = "Lyrics")
+                        }
                     }
 
                     // Joined split-pill Shuffle | Repeat

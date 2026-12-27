@@ -527,6 +527,17 @@ class PlayerController(
         startTelemetryPolling()
         connectService.start()
         refreshConnectAuthUi()
+        com.hifi.dacplayer.connect.OfflineDirectConnectManager.init(context) { ownerIp, isOwner ->
+            refreshLocalIp()
+            if (!isOwner && ownerIp.isNotBlank()) {
+                connectService.addManualPeer(ownerIp) { peer ->
+                    showToast("Conectado sin internet con ${peer.deviceName}")
+                }
+            }
+            connectService.scanOfflineSubnets { peer ->
+                showToast("Detectado offline: ${peer.deviceName}")
+            }
+        }
         com.hifi.dacplayer.telegram.TelegramBotManager.attach(
             context = context,
             togglePlayPause = { togglePlayPause() },
@@ -1262,6 +1273,10 @@ class PlayerController(
             return
         }
         val state = _uiState.value
+        if (state.isLiveRadio) {
+            skipNextRadioStation()
+            return
+        }
         // Solo avanzar internamente si es un SACD ISO antiguo no expandido
         val album = state.sacdAlbum
         if ((state.currentTrack?.sacdTrackIndex ?: -1) < 0 &&
@@ -1298,6 +1313,10 @@ class PlayerController(
             return
         }
         val state = _uiState.value
+        if (state.isLiveRadio) {
+            skipPreviousRadioStation()
+            return
+        }
         // Si llevamos > 4 segundos de canción, volver al inicio de la canción actual
         if (state.dsdStatus.isActive && _playbackPositionSec.value > 4.0) {
             seekTo(0.0)
@@ -2562,7 +2581,22 @@ class PlayerController(
         }
     }
 
+    fun getLocalIpAddresses(): List<Pair<String, String>> = connectService.getAllLocalIpAddresses()
+
+    fun refreshLocalIp() {
+        _uiState.update { it.copy(localIp = connectService.getLocalIpAddress()) }
+    }
+
+    fun scanOfflineConnect() {
+        refreshLocalIp()
+        showToast("Escaneando Hotspot / LAN / Wi-Fi Direct...")
+        connectService.scanOfflineSubnets { peer ->
+            showToast("Encontrado: ${peer.deviceName} (${peer.ip})")
+        }
+    }
+
     fun release() {
+        com.hifi.dacplayer.connect.OfflineDirectConnectManager.release()
         com.hifi.dacplayer.telegram.mtproto.TelegramTdClient.shutdown()
         com.hifi.dacplayer.telegram.TelegramBotManager.detach()
         connectService.stop()
@@ -2937,6 +2971,32 @@ class PlayerController(
     suspend fun loadRadioFavicon(url: String): Bitmap? = radioRepo.loadFavicon(url)
 
     fun getCachedRadioFavicon(url: String): Bitmap? = radioRepo.getCachedFavicon(url)
+
+    fun skipNextRadioStation() {
+        val st = _uiState.value
+        val list = if (st.radioStations.isNotEmpty()) st.radioStations else st.radioFavorites
+        if (list.isEmpty()) return
+        val curUrl = st.activeRadioStation?.url
+        val idx = list.indexOfFirst { it.url == curUrl }
+        val next = list[(idx + 1).mod(list.size)]
+        playRadioStation(next)
+    }
+
+    fun skipPreviousRadioStation() {
+        val st = _uiState.value
+        val list = if (st.radioStations.isNotEmpty()) st.radioStations else st.radioFavorites
+        if (list.isEmpty()) return
+        val curUrl = st.activeRadioStation?.url
+        val idx = list.indexOfFirst { it.url == curUrl }
+        val prev = if (idx <= 0) list.last() else list[idx - 1]
+        playRadioStation(prev)
+    }
+
+    fun reconnectRadioStation() {
+        val st = _uiState.value.activeRadioStation ?: return
+        showToast("Reconectando ${st.name}...")
+        playRadioStation(st)
+    }
 
     fun playRadioStation(station: RadioStation) {
         playJob?.cancel()
