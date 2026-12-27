@@ -160,6 +160,7 @@ val KairoMonoTypography = buildKairoTypography("mono")
 data class KairoDesignConfig(
     val presetId: String = "expressive",
     val surfaceTheme: String = "obsidian",          // 15 cohesive dark surface worlds
+    val surfaceMaterial: String = "normal",         // normal | liquid_glass | glossy_2000s | frosted_acrylic | smoked_glass | holo_prism
     val accentArgb: Long = 0xFFF26B3AL,
     val cornerRadiusDp: Float = 18f,                // 0f..24f
     val borderStrength: String = "subtle",          // none | subtle | strong
@@ -217,6 +218,7 @@ object KairoDesignStore {
         config = KairoDesignConfig(
             presetId = sp.getString("preset_id", "expressive") ?: "expressive",
             surfaceTheme = sp.getString("surface_theme", "obsidian") ?: "obsidian",
+            surfaceMaterial = sp.getString("surface_material", "normal") ?: "normal",
             accentArgb = sp.getLong("accent_argb", 0xFFF26B3AL),
             cornerRadiusDp = sp.getFloat("corner_radius_dp", 18f).coerceIn(0f, 24f),
             borderStrength = sp.getString("border_strength", "subtle") ?: "subtle",
@@ -282,7 +284,7 @@ object KairoDesignStore {
                 listDensity = "comfortable", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "expressive"
             )
             "frosted_glass" -> cur.copy(
-                presetId = "frosted_glass", surfaceTheme = "frosted", accentArgb = 0xFFFF4D6DL,
+                presetId = "frosted_glass", surfaceTheme = "frosted", surfaceMaterial = "liquid_glass", accentArgb = 0xFFFF4D6DL,
                 cornerRadiusDp = 16f, borderStrength = "subtle", fontFamilyId = "sans",
                 navBarStyle = "docked", navLabelMode = "always",
                 npLayoutStyle = "classic_card", npSeekbarStyle = "smooth_pill", npIconPack = "outlined", npBackgroundStyle = "blur",
@@ -290,7 +292,7 @@ object KairoDesignStore {
                 listDensity = "comfortable", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "expressive"
             )
             "acrylic_mica" -> cur.copy(
-                presetId = "acrylic_mica", surfaceTheme = "mica", accentArgb = 0xFF60CDFFL,
+                presetId = "acrylic_mica", surfaceTheme = "mica", surfaceMaterial = "frosted_acrylic", accentArgb = 0xFF60CDFFL,
                 cornerRadiusDp = 8f, borderStrength = "subtle", fontFamilyId = "sans",
                 navBarStyle = "docked", navLabelMode = "always",
                 npLayoutStyle = "compact_deck", npSeekbarStyle = "needle_bar", npIconPack = "outlined", npBackgroundStyle = "gradient",
@@ -471,7 +473,7 @@ object KairoDesignStore {
             )
             // ── Inspiración & Innovadores (6) ──
             "sunset_poster" -> cur.copy(
-                presetId = "sunset_poster", surfaceTheme = "plum", accentArgb = 0xFFFFAEBCL,
+                presetId = "sunset_poster", surfaceTheme = "plum", surfaceMaterial = "liquid_glass", accentArgb = 0xFFFFAEBCL,
                 cornerRadiusDp = 22f, borderStrength = "none", fontFamilyId = "geometric",
                 navBarStyle = "capsule", navLabelMode = "active_only",
                 npLayoutStyle = "tonal_poster", npSeekbarStyle = "pill_stem", npIconPack = "split_capsule", npBackgroundStyle = "blur_vivid",
@@ -514,8 +516,36 @@ object KairoDesignStore {
                 presetId = "glass_vinyl", surfaceTheme = "frosted", accentArgb = 0xFF7FFFD4L,
                 cornerRadiusDp = 20f, borderStrength = "subtle", fontFamilyId = "editorial",
                 navBarStyle = "capsule", navLabelMode = "active_only",
+                surfaceMaterial = "smoked_glass",
                 npLayoutStyle = "vinyl_stage", npSeekbarStyle = "squiggly_wave", npIconPack = "outlined", npBackgroundStyle = "blur_vivid",
                 npArtworkStyle = "circle", npPlayStyle = "circle", npBlurIntensity = 0.90f,
+                listDensity = "comfortable", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "expressive"
+            )
+            "liquid_crystal" -> cur.copy(
+                presetId = "liquid_crystal", surfaceTheme = "frosted", surfaceMaterial = "liquid_glass", accentArgb = 0xFF7CE8FFL,
+                cornerRadiusDp = 22f, borderStrength = "subtle", fontFamilyId = "geometric",
+                navBarStyle = "capsule", navLabelMode = "active_only",
+                npLayoutStyle = "immersive_bleed", npSeekbarStyle = "squiggly_wave", npIconPack = "split_capsule", npBackgroundStyle = "blur_vivid",
+                npBlurReactive = true, npParallaxEnabled = true, npParallaxStrength = 0.85f,
+                npArtworkStyle = "rounded", npPlayStyle = "morphing_pill", npBlurIntensity = 0.92f,
+                listDensity = "comfortable", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "expressive"
+            )
+            "glossy_2000s" -> cur.copy(
+                presetId = "glossy_2000s", surfaceTheme = "midnight", surfaceMaterial = "glossy_2000s", accentArgb = 0xFF38C6FFL,
+                cornerRadiusDp = 16f, borderStrength = "strong", fontFamilyId = "sans",
+                navBarStyle = "capsule", navLabelMode = "always",
+                npLayoutStyle = "classic_card", npSeekbarStyle = "gradient_ribbon", npIconPack = "rounded", npBackgroundStyle = "blur_vivid",
+                npBlurReactive = true, npParallaxEnabled = true, npParallaxStrength = 0.80f,
+                npArtworkStyle = "glow", npPlayStyle = "circle", npBlurIntensity = 0.90f,
+                listDensity = "comfortable", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "expressive"
+            )
+            "prism_iridescent" -> cur.copy(
+                presetId = "prism_iridescent", surfaceTheme = "indigo", surfaceMaterial = "holo_prism", accentArgb = 0xFFB388FFL,
+                cornerRadiusDp = 20f, borderStrength = "subtle", fontFamilyId = "geometric",
+                navBarStyle = "capsule", navLabelMode = "active_only",
+                npLayoutStyle = "immersive_bleed", npSeekbarStyle = "gradient_ribbon", npIconPack = "split_capsule", npBackgroundStyle = "blur_vivid",
+                npBlurReactive = true, npParallaxEnabled = true, npParallaxStrength = 0.90f,
+                npArtworkStyle = "glow", npPlayStyle = "morphing_pill", npBlurIntensity = 0.95f,
                 listDensity = "comfortable", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "expressive"
             )
             else -> KairoDesignConfig()
@@ -534,6 +564,7 @@ object KairoDesignStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("preset_id", c.presetId)
             .putString("surface_theme", c.surfaceTheme)
+            .putString("surface_material", c.surfaceMaterial)
             .putLong("accent_argb", c.accentArgb)
             .putFloat("corner_radius_dp", c.cornerRadiusDp)
             .putString("border_strength", c.borderStrength)

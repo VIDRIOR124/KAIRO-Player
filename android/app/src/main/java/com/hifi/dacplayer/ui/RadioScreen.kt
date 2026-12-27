@@ -36,9 +36,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hifi.dacplayer.radio.RadioStation
 import com.hifi.dacplayer.ui.theme.HiFiColors
+import com.hifi.dacplayer.ui.theme.KairoActiveFont
+import com.hifi.dacplayer.ui.theme.KairoDesignStore
 import com.hifi.dacplayer.ui.theme.KairoMonoFont
 import com.hifi.dacplayer.ui.theme.KairoRadii
 import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
 import kotlin.math.abs
 
 private val RADIO_COUNTRIES = listOf(
@@ -362,11 +366,19 @@ private fun RadioHeroCard(
     }
     val ctrlBtnSize = if (heroMetrics.isNarrowPhone) 30.dp else 34.dp
     val ctrlIconSize = if (heroMetrics.isNarrowPhone) 16.dp else 18.dp
-    Surface(
-        shape = RoundedCornerShape(KairoRadii.Card),
-        color = HiFiColors.Surface,
-        border = BorderStroke(1.dp, if (isLive) HiFiColors.AccentNowPlaying.copy(alpha = 0.72f) else HiFiColors.BorderSubtle),
-        modifier = Modifier.fillMaxWidth()
+    val heroParallax = LocalKairoParallax.current
+    val heroPScale = if (KairoDesignStore.config.npParallaxEnabled) KairoDesignStore.config.npParallaxStrength else 0f
+    val heroShape = RoundedCornerShape(KairoRadii.Card)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .kairoMaterialSurface(
+                shape = heroShape,
+                baseColor = HiFiColors.Surface,
+                accentTint = HiFiColors.AccentNowPlaying,
+                elevated = true,
+                borderColor = if (isLive) HiFiColors.AccentNowPlaying.copy(alpha = 0.72f) else HiFiColors.BorderSubtle
+            )
     ) {
         Column(
             modifier = Modifier
@@ -387,6 +399,13 @@ private fun RadioHeroCard(
                 Box(
                     modifier = Modifier
                         .size(logoSize)
+                        .graphicsLayer {
+                            if (heroPScale > 0f) {
+                                val p = heroParallax.value
+                                translationX = -p.x * 3.dp.toPx() * heroPScale
+                                translationY = -p.y * 2.dp.toPx() * heroPScale
+                            }
+                        }
                         .clip(RoundedCornerShape(KairoRadii.Card))
                         .background(HiFiColors.SurfaceElevated)
                         .border(1.dp, if (isLive) HiFiColors.AccentNowPlaying.copy(alpha = 0.6f) else HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Card))
@@ -564,17 +583,17 @@ private fun RadioStationTile(
         tween(200),
         label = "radioBorder"
     )
-    Surface(
+    val tileShape = RoundedCornerShape(KairoRadii.Card)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(KairoRadii.Card))
-            .clickable { onPlay() },
-        shape = RoundedCornerShape(KairoRadii.Card),
-        color = HiFiColors.Surface,
-        border = BorderStroke(
-            width = if (isPlaying) 1.5.dp else 1.dp,
-            color = borderCol
-        )
+            .kairoMaterialSurface(
+                shape = tileShape,
+                baseColor = HiFiColors.Surface,
+                accentTint = if (isPlaying) HiFiColors.AccentNowPlaying else stripeColor,
+                borderColor = borderCol
+            )
+            .clickable { onPlay() }
     ) {
         Column(
             modifier = Modifier
@@ -642,6 +661,7 @@ private fun RadioStationTile(
             Text(
                 station.name,
                 color = HiFiColors.TextPrimary,
+                fontFamily = KairoActiveFont,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,

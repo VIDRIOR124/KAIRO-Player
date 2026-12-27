@@ -178,6 +178,8 @@ import com.hifi.dacplayer.library.AudioQualityBadge
 import com.hifi.dacplayer.library.LibraryTrack
 import com.hifi.dacplayer.nativeaudio.Uac2Capabilities
 import com.hifi.dacplayer.ui.theme.HiFiColors
+import androidx.compose.runtime.CompositionLocalProvider
+import com.hifi.dacplayer.ui.theme.KairoActiveFont
 import com.hifi.dacplayer.ui.theme.KairoDesignStore
 import com.hifi.dacplayer.ui.theme.KairoRadii
 import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
@@ -387,13 +389,41 @@ fun HiFiPlayerScreen(
         )
     }
 
+    CompositionLocalProvider(LocalKairoParallax provides parallaxState) {
     Surface(
         modifier = modifier.fillMaxSize(),
         color = HiFiColors.Background
     ) {
         val windowMetrics = rememberKairoWindowMetrics()
         val isTablet = windowMetrics.isTablet
+        val activeDesign = KairoDesignStore.config
         Box(modifier = Modifier.fillMaxSize()) {
+            if (activeDesign.surfaceMaterial != "normal") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    HiFiColors.AccentNowPlaying.copy(alpha = 0.14f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(220f, 180f),
+                                radius = 920f
+                            )
+                        )
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    HiFiColors.AccentPcm.copy(alpha = 0.08f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(860f, 1520f),
+                                radius = 960f
+                            )
+                        )
+                )
+            }
             Row(modifier = Modifier.fillMaxSize()) {
                 if (isTablet) {
                     TabletSideNavRail(
@@ -814,6 +844,7 @@ fun HiFiPlayerScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -1056,6 +1087,7 @@ private fun TopLibraryBar(
         Text(
             text = title,
             fontSize = titleSize.sp,
+            fontFamily = KairoActiveFont,
             fontWeight = FontWeight.Bold,
             letterSpacing = (-0.5).sp,
             color = HiFiColors.TextPrimary,
@@ -1114,12 +1146,17 @@ private fun TopLibraryBar(
             tween(220),
             label = "pillAlpha"
         )
+        val ledPillShape = if (KairoDesignStore.config.cornerRadiusDp <= 4f) RoundedCornerShape(KairoRadii.Control) else CircleShape
         Row(
             modifier = Modifier
                 .graphicsLayer { alpha = pillAlpha }
-                .clip(CircleShape)
-                .background(HiFiColors.SurfaceElevated)
-                .border(1.dp, ledColor.copy(alpha = 0.55f), CircleShape)
+                .kairoMaterialSurface(
+                    shape = ledPillShape,
+                    baseColor = HiFiColors.SurfaceElevated,
+                    accentTint = ledColor,
+                    borderColor = ledColor.copy(alpha = 0.55f),
+                    isControl = true
+                )
                 .clickable { onOpenAudioDac() }
                 .padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -3814,7 +3851,7 @@ private fun FloatingAppleMusicMiniPlayer(
     }
 
     val design = KairoDesignStore.config
-    val pillShape = RoundedCornerShape(KairoRadii.Card.coerceAtLeast(12.dp))
+    val pillShape = RoundedCornerShape(KairoRadii.Card)
     val dynAccent = HiFiColors.AccentNowPlaying
     val playCorner by animateDpAsState(
         targetValue = when (design.npPlayStyle) {
@@ -3854,22 +3891,12 @@ private fun FloatingAppleMusicMiniPlayer(
                 }
             }
             .shadow(14.dp, pillShape, clip = false)
-            .clip(pillShape)
-            .background(HiFiColors.MiniPlayerBg) // base 100% opaca (sin sangrado de texto)
-            .background(
-                Brush.horizontalGradient(
-                    colors = listOf(
-                        dynAccent.copy(alpha = 0.14f),
-                        Color.Transparent,
-                        Color.Transparent
-                    )
-                )
-            )
-            .border(
-                1.dp,
-                if (uiState.isDacConnected && !uiState.usingSystemOutput) HiFiColors.AccentBitPerfect.copy(alpha = 0.45f)
-                else HiFiColors.BorderSubtle,
-                pillShape
+            .kairoMaterialSurface(
+                shape = pillShape,
+                baseColor = HiFiColors.MiniPlayerBg,
+                accentTint = dynAccent,
+                elevated = true,
+                borderColor = if (uiState.isDacConnected && !uiState.usingSystemOutput) HiFiColors.AccentBitPerfect.copy(alpha = 0.48f) else HiFiColors.BorderSubtle
             )
             .clickable { onExpand() }
     ) {
@@ -3941,6 +3968,7 @@ private fun FloatingAppleMusicMiniPlayer(
                         Text(
                             text = t,
                             color = HiFiColors.TextPrimary,
+                            fontFamily = KairoActiveFont,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -4134,12 +4162,18 @@ private fun BottomAppleTabBar(
     val design = KairoDesignStore.config
     val isDocked = design.navBarStyle == "docked"
     val isMinimal = design.navBarStyle == "minimal"
-    val capsuleShape = if (isDocked) RoundedCornerShape(0.dp) else RoundedCornerShape(28.dp)
+    val capsuleShape = when {
+        isDocked -> RoundedCornerShape(0.dp)
+        design.cornerRadiusDp <= 4f -> RoundedCornerShape(KairoRadii.Card)
+        else -> RoundedCornerShape(28.dp)
+    }
     val navBg = when {
         isMinimal -> Color.Transparent
         isDocked -> HiFiColors.Surface
         else -> HiFiColors.SurfaceElevated.copy(alpha = 0.97f)
     }
+    val navParallax = LocalKairoParallax.current
+    val navPScale = if (design.npParallaxEnabled) design.npParallaxStrength else 0f
     val navMetrics = rememberKairoWindowMetrics()
     val isNarrowNav = navMetrics.isNarrowPhone
     Box(
@@ -4160,13 +4194,21 @@ private fun BottomAppleTabBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    if (!isDocked && !isMinimal && navPScale > 0f) {
+                        translationX = -navParallax.value.x * 1.8.dp.toPx() * navPScale
+                    }
+                }
                 .then(if (!isDocked && !isMinimal) Modifier.shadow(14.dp, capsuleShape, clip = false) else Modifier)
-                .clip(capsuleShape)
-                .background(navBg)
-                .border(
-                    width = if (isMinimal) 0.dp else 1.dp,
-                    color = if (isMinimal) Color.Transparent else HiFiColors.BorderSubtle,
-                    shape = capsuleShape
+                .then(
+                    if (isMinimal) Modifier
+                    else Modifier.kairoMaterialSurface(
+                        shape = capsuleShape,
+                        baseColor = navBg,
+                        accentTint = HiFiColors.AccentNowPlaying,
+                        elevated = true,
+                        borderColor = HiFiColors.BorderSubtle
+                    )
                 )
                 .padding(horizontal = if (isNarrowNav) 4.dp else 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -4249,6 +4291,7 @@ private fun BottomAppleTabBar(
                             Text(
                                 text = tab.shortLabel,
                                 color = if (selected) HiFiColors.AccentNowPlaying else HiFiColors.TextMuted,
+                                fontFamily = KairoActiveFont,
                                 fontSize = if (design.navLabelMode == "always") 10.sp else 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
@@ -4278,7 +4321,12 @@ private fun TabletSideNavRail(
         modifier = Modifier
             .fillMaxHeight()
             .width(railWidth)
-            .background(Color(0xFF0F1013))
+            .kairoMaterialSurface(
+                shape = RoundedCornerShape(0.dp),
+                baseColor = Color(0xFF0F1013),
+                accentTint = HiFiColors.AccentNowPlaying,
+                borderColor = Color.Transparent
+            )
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {

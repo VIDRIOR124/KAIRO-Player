@@ -518,7 +518,7 @@ fun NowPlayingScreen(
                 controller = controller,
                 displayTitle = displayTitle,
                 artScale = artScale,
-                coverHeight = (screenH * 0.58f * design.npArtworkScale).coerceIn(280.dp, 620.dp),
+                coverHeight = (screenH * 0.62f * design.npArtworkScale).coerceIn(300.dp, 660.dp),
                 parallaxState = parallaxState,
                 parallaxScale = npPScale,
                 modifier = Modifier.align(Alignment.TopCenter)
@@ -568,6 +568,7 @@ fun NowPlayingScreen(
             Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 8.dp))
 
             // Barra superior limpia (sin duplicar botones de Letras/Cola que ya están abajo)
+            val topBtnShape = if (design.cornerRadiusDp <= 4f) RoundedCornerShape(KairoRadii.Control) else CircleShape
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -578,16 +579,20 @@ fun NowPlayingScreen(
                 Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .clip(CircleShape)
-                        .background(if (useFullBleedEdgeCover) Color.Black.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = if (useFullBleedEdgeCover) 0.24f else 0.14f), CircleShape)
+                        .kairoMaterialSurface(
+                            shape = topBtnShape,
+                            baseColor = if (useFullBleedEdgeCover) Color(0xFF0E1015).copy(alpha = 0.55f) else Color(0xFF1A1C22),
+                            accentTint = HiFiColors.AccentNowPlaying,
+                            borderColor = Color.White.copy(alpha = if (useFullBleedEdgeCover) 0.24f else 0.14f),
+                            isControl = true
+                        )
                         .clickable { onCollapse() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "Minimizar reproductor",
-                        tint = Color.White.copy(alpha = 0.85f),
+                        tint = Color.White.copy(alpha = 0.88f),
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -624,26 +629,23 @@ fun NowPlayingScreen(
                     )
                 }
 
-                val topBtnShape = if (design.cornerRadiusDp <= 4f) RoundedCornerShape(KairoRadii.Control) else CircleShape
                 Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .clip(topBtnShape)
-                        .background(
-                            when {
-                                showAppearanceSheet -> HiFiColors.AccentNowPlaying.copy(alpha = 0.24f)
-                                useFullBleedEdgeCover -> Color.Black.copy(alpha = 0.28f)
-                                else -> Color.White.copy(alpha = 0.08f)
-                            }
-                        )
-                        .border(
-                            1.dp,
-                            when {
-                                showAppearanceSheet -> HiFiColors.AccentNowPlaying.copy(alpha = 0.78f)
+                        .kairoMaterialSurface(
+                            shape = topBtnShape,
+                            baseColor = when {
+                                showAppearanceSheet -> HiFiColors.AccentNowPlaying.copy(alpha = 0.35f)
+                                useFullBleedEdgeCover -> Color(0xFF0E1015).copy(alpha = 0.55f)
+                                else -> Color(0xFF1A1C22)
+                            },
+                            accentTint = HiFiColors.AccentNowPlaying,
+                            borderColor = when {
+                                showAppearanceSheet -> HiFiColors.AccentNowPlaying.copy(alpha = 0.80f)
                                 useFullBleedEdgeCover -> Color.White.copy(alpha = 0.24f)
                                 else -> Color.White.copy(alpha = 0.14f)
                             },
-                            topBtnShape
+                            isControl = true
                         )
                         .clickable { showAppearanceSheet = true },
                     contentAlignment = Alignment.Center
@@ -739,6 +741,7 @@ fun NowPlayingScreen(
 
                     NowPlayingCenterMode.QUEUE -> {
                         var queueSearchQuery by remember { mutableStateOf("") }
+                        var radioFilterMode by remember { mutableStateOf("all") }
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier
@@ -747,7 +750,28 @@ fun NowPlayingScreen(
                                     .padding(bottom = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (isRemote && uiState.remoteArtwork != null) {
+                                if (isLiveRadio) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(KairoRadii.Artwork))
+                                            .background(HiFiColors.SurfaceElevated),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val curRadioBmp = radioFaviconBitmap
+                                        if (curRadioBmp != null) {
+                                            Image(
+                                                bitmap = curRadioBmp.asImageBitmap(),
+                                                contentDescription = displayTitle,
+                                                contentScale = ContentScale.Crop,
+                                                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Icon(Icons.Rounded.Radio, null, tint = HiFiColors.AccentNowPlaying, modifier = Modifier.size(22.dp))
+                                        }
+                                    }
+                                } else if (isRemote && uiState.remoteArtwork != null) {
                                     Image(
                                         bitmap = uiState.remoteArtwork.asImageBitmap(),
                                         contentDescription = displayTitle,
@@ -766,15 +790,24 @@ fun NowPlayingScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (isRemote) "A continuación en $outputName" else "A continuación",
-                                        color = if (isRemote) HiFiColors.AccentBitPerfect else Color.White.copy(alpha = 0.7f),
+                                        text = when {
+                                            isLiveRadio -> "Emisoras de Radio"
+                                            isRemote -> "A continuación en $outputName"
+                                            else -> "A continuación"
+                                        },
+                                        color = when {
+                                            isLiveRadio -> HiFiColors.AccentNowPlaying
+                                            isRemote -> HiFiColors.AccentBitPerfect
+                                            else -> Color.White.copy(alpha = 0.7f)
+                                        },
                                         fontSize = 11.sp,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = displayTitle,
+                                        text = if (isLiveRadio) (uiState.activeRadioStation?.name ?: displayTitle) else displayTitle,
                                         color = Color.White,
+                                        fontFamily = KairoActiveFont,
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -783,20 +816,63 @@ fun NowPlayingScreen(
                                 }
                             }
 
-                            // Buscador rápido en la cola (PC remota o local)
+                            if (isLiveRadio) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(
+                                        "all" to "Todas",
+                                        "fav" to "Favoritas (${uiState.radioFavorites.size})",
+                                        "flac" to "FLAC / Hi-Res"
+                                    ).forEach { (key, label) ->
+                                        val active = radioFilterMode == key
+                                        val chipShape = if (design.cornerRadiusDp <= 4f) RoundedCornerShape(KairoRadii.Control) else CircleShape
+                                        Box(
+                                            modifier = Modifier
+                                                .kairoMaterialSurface(
+                                                    shape = chipShape,
+                                                    baseColor = if (active) HiFiColors.AccentNowPlaying else Color(0xFF1A1C22),
+                                                    accentTint = HiFiColors.AccentNowPlaying,
+                                                    borderColor = if (active) HiFiColors.AccentNowPlaying else Color.White.copy(alpha = 0.16f),
+                                                    isControl = true
+                                                )
+                                                .clickable { radioFilterMode = key }
+                                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                color = if (active) HiFiColors.AccentOnFill else Color.White.copy(alpha = 0.85f),
+                                                fontFamily = KairoActiveFont,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Buscador rápido en la cola o emisoras de radio
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(bottom = 10.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.White.copy(alpha = 0.11f))
-                                    .border(0.75.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+                                    .kairoMaterialSurface(
+                                        shape = RoundedCornerShape(KairoRadii.Control.coerceAtLeast(6.dp)),
+                                        baseColor = Color(0xFF1A1C22),
+                                        accentTint = HiFiColors.AccentNowPlaying,
+                                        borderColor = Color.White.copy(alpha = 0.18f),
+                                        isControl = true
+                                    )
                                     .padding(horizontal = 12.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Search,
-                                    contentDescription = "Buscar en cola",
+                                    contentDescription = "Buscar",
                                     tint = Color.White.copy(alpha = 0.65f),
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -804,7 +880,11 @@ fun NowPlayingScreen(
                                 Box(modifier = Modifier.weight(1f)) {
                                     if (queueSearchQuery.isEmpty()) {
                                         Text(
-                                            text = if (isRemote) "Buscar en la cola de $outputName..." else "Buscar en la cola...",
+                                            text = when {
+                                                isLiveRadio -> "Buscar emisora..."
+                                                isRemote -> "Buscar en la cola de $outputName..."
+                                                else -> "Buscar en la cola..."
+                                            },
                                             color = Color.White.copy(alpha = 0.48f),
                                             fontSize = 13.sp,
                                             maxLines = 1,
@@ -816,7 +896,7 @@ fun NowPlayingScreen(
                                         onValueChange = { queueSearchQuery = it },
                                         singleLine = true,
                                         textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
-                                        cursorBrush = SolidColor(HiFiColors.AccentBitPerfect),
+                                        cursorBrush = SolidColor(HiFiColors.AccentNowPlaying),
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -838,7 +918,128 @@ fun NowPlayingScreen(
                                     .height(queuePanelHeight)
                             ) {
                                 val qNorm = queueSearchQuery.trim().lowercase()
-                                if (isRemote) {
+                                if (isLiveRadio) {
+                                    val favUrls = remember(uiState.radioFavorites) { uiState.radioFavorites.map { it.url }.toSet() }
+                                    val favIds = remember(uiState.radioFavorites) { uiState.radioFavorites.map { it.uuid }.toSet() }
+                                    val baseStations = when (radioFilterMode) {
+                                        "fav" -> uiState.radioFavorites
+                                        "flac" -> uiState.radioStations.filter {
+                                            it.codec.equals("FLAC", true) || it.bitrate >= 256
+                                        }.ifEmpty { uiState.radioFavorites.filter { it.codec.equals("FLAC", true) } }
+                                        else -> uiState.radioStations.ifEmpty { uiState.radioFavorites }
+                                    }
+                                    val filteredStations = if (qNorm.isEmpty()) baseStations else baseStations.filter { st ->
+                                        st.name.lowercase().contains(qNorm) ||
+                                            st.country.lowercase().contains(qNorm) ||
+                                            st.codec.lowercase().contains(qNorm) ||
+                                            st.tags.lowercase().contains(qNorm)
+                                    }
+                                    if (filteredStations.isEmpty()) {
+                                        Text(
+                                            text = when {
+                                                qNorm.isNotEmpty() -> "Sin emisoras para \"$queueSearchQuery\""
+                                                radioFilterMode == "fav" -> "Aún no tienes favoritas"
+                                                else -> "Cargando emisoras..."
+                                            },
+                                            color = Color.White.copy(alpha = 0.55f),
+                                            modifier = Modifier.align(Alignment.Center)
+                                        )
+                                    } else {
+                                        LazyColumn(
+                                            modifier = Modifier.fillMaxSize(),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            itemsIndexed(filteredStations, key = { i, st -> "np_rad_${i}_${st.uuid}_${st.url}" }) { _, st ->
+                                                val isActiveSt = uiState.activeRadioStation?.url == st.url
+                                                val isFavSt = st.url in favUrls || st.uuid in favIds
+                                                val stBmp by produceState<Bitmap?>(
+                                                    initialValue = controller.getCachedRadioFavicon(st.favicon),
+                                                    key1 = st.favicon
+                                                ) {
+                                                    val cached = controller.getCachedRadioFavicon(st.favicon)
+                                                    value = cached
+                                                    if (cached == null && st.favicon.isNotBlank()) {
+                                                        value = controller.loadRadioFavicon(st.favicon)
+                                                    }
+                                                }
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .kairoMaterialSurface(
+                                                            shape = RoundedCornerShape(KairoRadii.Control.coerceAtLeast(6.dp)),
+                                                            baseColor = if (isActiveSt) HiFiColors.AccentNowPlaying.copy(alpha = 0.28f) else Color(0xFF1A1C22),
+                                                            accentTint = HiFiColors.AccentNowPlaying,
+                                                            borderColor = if (isActiveSt) HiFiColors.AccentNowPlaying.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.12f),
+                                                            isControl = true
+                                                        )
+                                                        .clickable { controller.playRadioStation(st) }
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(44.dp)
+                                                            .clip(RoundedCornerShape(KairoRadii.Artwork))
+                                                            .background(HiFiColors.SurfaceElevated),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        if (stBmp != null) {
+                                                            Image(
+                                                                bitmap = stBmp!!.asImageBitmap(),
+                                                                contentDescription = st.name,
+                                                                contentScale = ContentScale.Crop,
+                                                                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                                                                modifier = Modifier.fillMaxSize()
+                                                            )
+                                                        } else {
+                                                            Icon(Icons.Rounded.Radio, null, tint = HiFiColors.AccentNowPlaying, modifier = Modifier.size(20.dp))
+                                                        }
+                                                    }
+                                                    Spacer(modifier = Modifier.width(10.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = st.name,
+                                                            color = if (isActiveSt) HiFiColors.AccentNowPlaying else Color.White,
+                                                            fontFamily = KairoActiveFont,
+                                                            fontSize = 13.5.sp,
+                                                            fontWeight = if (isActiveSt) FontWeight.Bold else FontWeight.Medium,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        val metaText = buildString {
+                                                            if (isActiveSt) append("● EN VIVO · ")
+                                                            if (st.country.isNotBlank()) append(st.country)
+                                                            if (st.codec.isNotBlank()) {
+                                                                if (st.country.isNotBlank()) append(" · ")
+                                                                append(st.codec.uppercase())
+                                                                if (st.bitrate > 0) append(" ${st.bitrate}k")
+                                                            }
+                                                        }.ifBlank { "Radio en vivo" }
+                                                        Text(
+                                                            text = metaText,
+                                                            color = if (isActiveSt) HiFiColors.AccentError else Color.White.copy(alpha = 0.62f),
+                                                            fontFamily = FontFamily.Monospace,
+                                                            fontSize = 10.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = { controller.toggleRadioFavorite(st) },
+                                                        modifier = Modifier.size(34.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (isFavSt) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                            contentDescription = "Favorita",
+                                                            tint = if (isFavSt) HiFiColors.AccentNowPlaying else Color.White.copy(alpha = 0.60f),
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else if (isRemote) {
                                     val rQueue = snap?.queue.orEmpty()
                                     val curIdx = rQueue.indexOfFirst { it.isCurrent }.coerceAtLeast(0)
                                     val ordered = if (rQueue.isNotEmpty()) rQueue.drop(curIdx) + rQueue.take(curIdx) else emptyList()
@@ -1115,7 +1316,7 @@ fun NowPlayingScreen(
                             outputName = outputName,
                             volumePercent = uiState.volumePercent,
                             fullBleedHandledExternally = useFullBleedEdgeCover,
-                            fullBleedSpacerHeight = (screenH * 0.38f * design.npArtworkScale).coerceIn(180.dp, 460.dp)
+                            fullBleedSpacerHeight = (screenH * 0.36f * design.npArtworkScale).coerceIn(175.dp, 440.dp)
                         )
                     }
                 }
@@ -1211,6 +1412,7 @@ fun NowPlayingScreen(
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        val livePillShape = if (design.cornerRadiusDp <= 4f) RoundedCornerShape(KairoRadii.Control) else CircleShape
                         Row(
                             modifier = Modifier
                                 .graphicsLayer {
@@ -1220,9 +1422,16 @@ fun NowPlayingScreen(
                                         translationY = -p.y * 2.2.dp.toPx() * npPScale
                                     }
                                 }
-                                .clip(CircleShape)
-                                .background(HiFiColors.AccentError.copy(alpha = 0.16f))
-                                .border(1.dp, HiFiColors.AccentError.copy(alpha = 0.55f), CircleShape)
+                                .kairoMaterialSurface(
+                                    shape = livePillShape,
+                                    baseColor = HiFiColors.AccentError.copy(alpha = 0.24f),
+                                    accentTint = HiFiColors.AccentError,
+                                    borderColor = HiFiColors.AccentError.copy(alpha = 0.58f),
+                                    isControl = true
+                                )
+                                .clickable {
+                                    centerMode = if (centerMode == NowPlayingCenterMode.QUEUE) NowPlayingCenterMode.ARTWORK else NowPlayingCenterMode.QUEUE
+                                }
                                 .padding(horizontal = 16.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1300,6 +1509,7 @@ fun NowPlayingScreen(
                             )
 
                             if (design.npShowQualityBadge) {
+                                val badgeShape = if (design.cornerRadiusDp <= 4f) RoundedCornerShape(KairoRadii.Control) else CircleShape
                                 Row(
                                     modifier = Modifier
                                         .graphicsLayer {
@@ -1309,13 +1519,12 @@ fun NowPlayingScreen(
                                                 translationY = -p.y * 2.2.dp.toPx() * npPScale
                                             }
                                         }
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.08f))
-                                        .border(
-                                            1.dp,
-                                            if (isDsdActive) HiFiColors.AccentDsd.copy(alpha = 0.45f)
-                                            else HiFiColors.AccentBitPerfect.copy(alpha = 0.38f),
-                                            CircleShape
+                                        .kairoMaterialSurface(
+                                            shape = badgeShape,
+                                            baseColor = Color(0xFF1A1C22),
+                                            accentTint = if (isDsdActive) HiFiColors.AccentDsd else HiFiColors.AccentBitPerfect,
+                                            borderColor = if (isDsdActive) HiFiColors.AccentDsd.copy(alpha = 0.48f) else HiFiColors.AccentBitPerfect.copy(alpha = 0.42f),
+                                            isControl = true
                                         )
                                         .padding(horizontal = 10.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -1391,12 +1600,18 @@ fun NowPlayingScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val sideBtnShape = RoundedCornerShape(if (design.cornerRadiusDp <= 4f) KairoRadii.Control else 22.dp)
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .height((64f * ctrlScale).dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(Color.White.copy(alpha = 0.14f))
+                            .kairoMaterialSurface(
+                                shape = sideBtnShape,
+                                baseColor = Color(0xFF282B34),
+                                accentTint = HiFiColors.AccentNowPlaying,
+                                borderColor = Color.White.copy(alpha = 0.14f),
+                                isControl = true
+                            )
                             .clickable { controller.skipPrevious() },
                         contentAlignment = Alignment.Center
                     ) {
@@ -1412,7 +1627,7 @@ fun NowPlayingScreen(
                         modifier = Modifier
                             .weight(1.42f)
                             .height((64f * ctrlScale).dp)
-                            .clip(RoundedCornerShape(if (isPlayingNow) 22.dp else 32.dp))
+                            .clip(RoundedCornerShape(if (design.cornerRadiusDp <= 4f) KairoRadii.Control else if (isPlayingNow) 22.dp else 32.dp))
                             .background(
                                 if (isRemote || dsd.isActive || track != null) HiFiColors.AccentNowPlaying
                                 else HiFiColors.SurfaceElevated
@@ -1432,8 +1647,13 @@ fun NowPlayingScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height((64f * ctrlScale).dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(Color.White.copy(alpha = 0.14f))
+                            .kairoMaterialSurface(
+                                shape = sideBtnShape,
+                                baseColor = Color(0xFF282B34),
+                                accentTint = HiFiColors.AccentNowPlaying,
+                                borderColor = Color.White.copy(alpha = 0.14f),
+                                isControl = true
+                            )
                             .clickable { controller.skipNext() },
                         contentAlignment = Alignment.Center
                     ) {
@@ -1676,6 +1896,7 @@ fun NowPlayingScreen(
                 val isRadioFavPill = isLiveRadio && activeRadio != null && uiState.radioFavorites.any {
                     it.url == activeRadio.url || it.uuid == activeRadio.uuid
                 }
+                val utilShape = if (design.cornerRadiusDp <= 4f) RoundedCornerShape(KairoRadii.Control) else CircleShape
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1685,8 +1906,7 @@ fun NowPlayingScreen(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.12f))
+                                .kairoMaterialSurface(shape = utilShape, baseColor = Color(0xFF22252E), borderColor = Color.White.copy(alpha = 0.12f), isControl = true)
                                 .clickable(enabled = activeRadio != null) { controller.reconnectRadioStation() },
                             contentAlignment = Alignment.Center
                         ) {
@@ -1695,8 +1915,13 @@ fun NowPlayingScreen(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(CircleShape)
-                                .background(if (isRadioFavPill) HiFiColors.AccentNowPlaying.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.12f))
+                                .kairoMaterialSurface(
+                                    shape = utilShape,
+                                    baseColor = if (isRadioFavPill) HiFiColors.AccentNowPlaying.copy(alpha = 0.34f) else Color(0xFF22252E),
+                                    accentTint = HiFiColors.AccentNowPlaying,
+                                    borderColor = if (isRadioFavPill) HiFiColors.AccentNowPlaying.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.12f),
+                                    isControl = true
+                                )
                                 .clickable(enabled = activeRadio != null) {
                                     if (activeRadio != null) controller.toggleRadioFavorite(activeRadio)
                                 },
@@ -1713,8 +1938,12 @@ fun NowPlayingScreen(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = if (centerMode == NowPlayingCenterMode.LYRICS) 0.24f else 0.12f))
+                                .kairoMaterialSurface(
+                                    shape = utilShape,
+                                    baseColor = if (centerMode == NowPlayingCenterMode.LYRICS) Color(0xFF3A3E4A) else Color(0xFF22252E),
+                                    borderColor = Color.White.copy(alpha = 0.12f),
+                                    isControl = true
+                                )
                                 .clickable {
                                     centerMode = if (centerMode == NowPlayingCenterMode.LYRICS) NowPlayingCenterMode.ARTWORK else NowPlayingCenterMode.LYRICS
                                 },
@@ -1726,6 +1955,8 @@ fun NowPlayingScreen(
 
                     // Joined split-pill Shuffle | Repeat
                     if (!isLiveRadio && design.npShowShuffleRepeat) {
+                        val spOuter = if (design.cornerRadiusDp <= 4f) KairoRadii.Control else 22.dp
+                        val spInner = if (design.cornerRadiusDp <= 4f) 1.dp else 6.dp
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -1734,8 +1965,12 @@ fun NowPlayingScreen(
                                 modifier = Modifier
                                     .width(50.dp)
                                     .height(44.dp)
-                                    .clip(RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp, topEnd = 6.dp, bottomEnd = 6.dp))
-                                    .background(Color.White.copy(alpha = if (uiState.shuffleMode != ShuffleMode.OFF) 0.24f else 0.12f))
+                                    .kairoMaterialSurface(
+                                        shape = RoundedCornerShape(topStart = spOuter, bottomStart = spOuter, topEnd = spInner, bottomEnd = spInner),
+                                        baseColor = if (uiState.shuffleMode != ShuffleMode.OFF) Color(0xFF3A3E4A) else Color(0xFF22252E),
+                                        borderColor = Color.White.copy(alpha = 0.12f),
+                                        isControl = true
+                                    )
                                     .clickable { controller.cycleShuffleMode() },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1750,8 +1985,12 @@ fun NowPlayingScreen(
                                 modifier = Modifier
                                     .width(50.dp)
                                     .height(44.dp)
-                                    .clip(RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 22.dp, bottomEnd = 22.dp))
-                                    .background(Color.White.copy(alpha = if (uiState.repeatMode != RepeatMode.OFF) 0.24f else 0.12f))
+                                    .kairoMaterialSurface(
+                                        shape = RoundedCornerShape(topStart = spInner, bottomStart = spInner, topEnd = spOuter, bottomEnd = spOuter),
+                                        baseColor = if (uiState.repeatMode != RepeatMode.OFF) Color(0xFF3A3E4A) else Color(0xFF22252E),
+                                        borderColor = Color.White.copy(alpha = 0.12f),
+                                        isControl = true
+                                    )
                                     .clickable { controller.cycleRepeatMode() },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1768,8 +2007,7 @@ fun NowPlayingScreen(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f))
+                            .kairoMaterialSurface(shape = utilShape, baseColor = Color(0xFF22252E), borderColor = Color.White.copy(alpha = 0.12f), isControl = true)
                             .clickable { onOpenEq() },
                         contentAlignment = Alignment.Center
                     ) {
@@ -1785,8 +2023,13 @@ fun NowPlayingScreen(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.12f))
+                                .kairoMaterialSurface(
+                                    shape = utilShape,
+                                    baseColor = Color(0xFF22252E),
+                                    accentTint = if (isRemote || uiState.isDacConnected) HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying,
+                                    borderColor = if (isRemote || uiState.isDacConnected) HiFiColors.AccentBitPerfect.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f),
+                                    isControl = true
+                                )
                                 .clickable { onOpenConnect() },
                             contentAlignment = Alignment.Center
                         ) {
@@ -1805,14 +2048,27 @@ fun NowPlayingScreen(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.12f))
+                                .kairoMaterialSurface(
+                                    shape = utilShape,
+                                    baseColor = if (centerMode == NowPlayingCenterMode.QUEUE) HiFiColors.AccentNowPlaying.copy(alpha = 0.34f) else Color(0xFF22252E),
+                                    borderColor = if (centerMode == NowPlayingCenterMode.QUEUE) HiFiColors.AccentNowPlaying.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.12f),
+                                    isControl = true
+                                )
                                 .clickable {
                                     centerMode = if (centerMode == NowPlayingCenterMode.QUEUE) NowPlayingCenterMode.ARTWORK else NowPlayingCenterMode.QUEUE
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            NowPlayingTransportIcon(slot = NpIconSlot.QUEUE, iconPack = iconPack, tint = Color.White, size = 19.dp, contentDescription = "Queue")
+                            if (isLiveRadio) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Radio,
+                                    contentDescription = "Emisoras de radio",
+                                    tint = if (centerMode == NowPlayingCenterMode.QUEUE) HiFiColors.AccentNowPlaying else Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            } else {
+                                NowPlayingTransportIcon(slot = NpIconSlot.QUEUE, iconPack = iconPack, tint = Color.White, size = 19.dp, contentDescription = "Queue")
+                            }
                         }
                     }
                 }
@@ -1847,15 +2103,15 @@ fun NowPlayingScreen(
                 }
 
                 // Output / HiFi Connect pill
+                val outPillShape = if (design.cornerRadiusDp <= 4f) RoundedCornerShape(KairoRadii.Control) else CircleShape
                 Row(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (isRemote || uiState.isDacConnected) HiFiColors.AccentBitPerfect.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f))
-                        .border(
-                            1.dp,
-                            if (isRemote || uiState.isDacConnected) HiFiColors.AccentBitPerfect.copy(alpha = 0.45f)
-                            else Color.White.copy(alpha = 0.14f),
-                            CircleShape
+                        .kairoMaterialSurface(
+                            shape = outPillShape,
+                            baseColor = if (isRemote || uiState.isDacConnected) HiFiColors.AccentBitPerfect.copy(alpha = 0.24f) else Color(0xFF1A1C22),
+                            accentTint = if (isRemote || uiState.isDacConnected) HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying,
+                            borderColor = if (isRemote || uiState.isDacConnected) HiFiColors.AccentBitPerfect.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
+                            isControl = true
                         )
                         .clickable { onOpenConnect() }
                         .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -1907,13 +2163,22 @@ fun NowPlayingScreen(
                 IconButton(onClick = {
                     centerMode = if (centerMode == NowPlayingCenterMode.QUEUE) NowPlayingCenterMode.ARTWORK else NowPlayingCenterMode.QUEUE
                 }) {
-                    NowPlayingTransportIcon(
-                        slot = NpIconSlot.QUEUE,
-                        iconPack = iconPack,
-                        tint = if (centerMode == NowPlayingCenterMode.QUEUE) Color.White else Color.White.copy(alpha = 0.72f),
-                        size = 22.dp,
-                        contentDescription = "Up Next Queue"
-                    )
+                    if (isLiveRadio) {
+                        Icon(
+                            imageVector = Icons.Rounded.Radio,
+                            contentDescription = "Emisoras de radio",
+                            tint = if (centerMode == NowPlayingCenterMode.QUEUE) HiFiColors.AccentNowPlaying else Color.White.copy(alpha = 0.78f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    } else {
+                        NowPlayingTransportIcon(
+                            slot = NpIconSlot.QUEUE,
+                            iconPack = iconPack,
+                            tint = if (centerMode == NowPlayingCenterMode.QUEUE) Color.White else Color.White.copy(alpha = 0.72f),
+                            size = 22.dp,
+                            contentDescription = "Up Next Queue"
+                        )
+                    }
                 }
             }
             }
@@ -1923,10 +2188,13 @@ fun NowPlayingScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(bgTop.copy(alpha = 0.65f))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
-                        .clickable { centerMode = NowPlayingCenterMode.LYRICS }
+                        .kairoMaterialSurface(
+                            shape = RoundedCornerShape(KairoRadii.Card.coerceAtLeast(6.dp)),
+                            baseColor = bgTop.copy(alpha = 0.65f),
+                            accentTint = HiFiColors.AccentNowPlaying,
+                            borderColor = Color.White.copy(alpha = 0.16f)
+                        )
+                        .clickable { centerMode = if (isLiveRadio) NowPlayingCenterMode.QUEUE else NowPlayingCenterMode.LYRICS }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -2031,38 +2299,43 @@ fun NowPlayingScreen(
                         modifier = Modifier.weight(0.54f),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        val rightMode = if (centerMode == NowPlayingCenterMode.QUEUE) {
-                            NowPlayingCenterMode.QUEUE
-                        } else {
-                            NowPlayingCenterMode.LYRICS
+                        val rightMode = when {
+                            isLiveRadio -> NowPlayingCenterMode.QUEUE
+                            centerMode == NowPlayingCenterMode.QUEUE -> NowPlayingCenterMode.QUEUE
+                            else -> NowPlayingCenterMode.LYRICS
                         }
-                        Row(
-                            modifier = Modifier
-                                .padding(bottom = 12.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
-                                .padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            listOf(
-                                NowPlayingCenterMode.LYRICS to AppI18n.tr("np_lyrics"),
-                                NowPlayingCenterMode.QUEUE to AppI18n.tr("tab_queue")
-                            ).forEach { (m, label) ->
-                                val active = rightMode == m
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (active) Color.White.copy(alpha = 0.18f) else Color.Transparent)
-                                        .clickable { centerMode = m }
-                                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = if (active) Color.White else Color.White.copy(alpha = 0.62f),
-                                        fontSize = 12.sp,
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                        if (!isLiveRadio) {
+                            Row(
+                                modifier = Modifier
+                                    .padding(bottom = 12.dp)
+                                    .kairoMaterialSurface(
+                                        shape = RoundedCornerShape(KairoRadii.Control.coerceAtLeast(6.dp)),
+                                        baseColor = Color(0xFF1A1C22),
+                                        borderColor = Color.White.copy(alpha = 0.14f),
+                                        isControl = true
                                     )
+                                    .padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                listOf(
+                                    NowPlayingCenterMode.LYRICS to AppI18n.tr("np_lyrics"),
+                                    NowPlayingCenterMode.QUEUE to AppI18n.tr("tab_queue")
+                                ).forEach { (m, label) ->
+                                    val active = rightMode == m
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (active) Color.White.copy(alpha = 0.18f) else Color.Transparent)
+                                            .clickable { centerMode = m }
+                                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (active) Color.White else Color.White.copy(alpha = 0.62f),
+                                            fontSize = 12.sp,
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    }
                                 }
                             }
                         }

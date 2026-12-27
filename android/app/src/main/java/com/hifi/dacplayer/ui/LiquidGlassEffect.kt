@@ -11,14 +11,18 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
@@ -26,11 +30,32 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.hifi.dacplayer.ui.theme.HiFiColors
+import com.hifi.dacplayer.ui.theme.KairoDesignStore
+
+/**
+ * Estado compartido de inclinación del dispositivo para que todos los planos
+ * (fondo, portadas, brillos de cristal, controles y mini-player) respondan
+ * con parallax coherente sin pasar props manualmente por cada pantalla.
+ */
+val LocalKairoParallax = staticCompositionLocalOf<State<Offset>> { mutableStateOf(Offset.Zero) }
+
+/**
+ * 6 materiales de transparencia / cristal disponibles en toda la app.
+ */
+val SURFACE_MATERIAL_OPTIONS: List<Pair<String, String>> = listOf(
+    "normal" to "Normal",
+    "liquid_glass" to "Cristal Líquido",
+    "glossy_2000s" to "Cristal 2000s",
+    "frosted_acrylic" to "Acrílico",
+    "smoked_glass" to "Vidrio Ahumado",
+    "holo_prism" to "Prisma"
+)
 
 /**
  * Lee la inclinación física del teléfono con un filtro pasa-bajos suave solo cuando
  * [enabled] es true y la Activity está en primer plano (ON_RESUME), evitando drenar
- * batería y CPU cuando se navega la biblioteca o la app está en segundo plano.
+ * batería y CPU cuando la app está en segundo plano.
  */
 @Composable
 fun rememberDeviceParallax(enabled: Boolean = true): State<Offset> {
@@ -68,19 +93,19 @@ fun rememberDeviceParallax(enabled: Boolean = true): State<Offset> {
                     baseY = gy
                     initialized = true
                 } else {
-                    baseX += (gx - baseX) * 0.015f
-                    baseY += (gy - baseY) * 0.015f
+                    baseX += (gx - baseX) * 0.008f
+                    baseY += (gy - baseY) * 0.008f
                 }
 
-                val targetX = (-(gx - baseX) / 4.2f).coerceIn(-1f, 1f)
-                val targetY = ((gy - baseY) / 4.2f).coerceIn(-1f, 1f)
+                val targetX = (-(gx - baseX) / 2.7f).coerceIn(-1f, 1f)
+                val targetY = ((gy - baseY) / 2.7f).coerceIn(-1f, 1f)
 
-                smoothX += (targetX - smoothX) * 0.18f
-                smoothY += (targetY - smoothY) * 0.18f
+                smoothX += (targetX - smoothX) * 0.22f
+                smoothY += (targetY - smoothY) * 0.22f
 
                 val cur = parallaxState.value
-                if (kotlin.math.abs(smoothX - cur.x) > 0.005f ||
-                    kotlin.math.abs(smoothY - cur.y) > 0.005f
+                if (kotlin.math.abs(smoothX - cur.x) > 0.004f ||
+                    kotlin.math.abs(smoothY - cur.y) > 0.004f
                 ) {
                     parallaxState.value = Offset(smoothX, smoothY)
                 }
@@ -126,22 +151,245 @@ fun rememberDeviceParallax(enabled: Boolean = true): State<Offset> {
 }
 
 /**
- * Fondo Tactile Neo-Hardware limpio (sin captura offscreen de Haze ni shader AGSL).
+ * Superficie unificada que aplica el material de transparencia seleccionado
+ * (Normal, Cristal Líquido, Cristal 2000s, Acrílico, Vidrio Ahumado o Prisma)
+ * con brillos especulares reactivos al parallax del dispositivo.
+ */
+@Composable
+fun Modifier.kairoMaterialSurface(
+    shape: Shape,
+    baseColor: Color = HiFiColors.Surface,
+    accentTint: Color = HiFiColors.AccentNowPlaying,
+    elevated: Boolean = false,
+    borderColor: Color = HiFiColors.BorderSubtle,
+    isControl: Boolean = false
+): Modifier {
+    val design = KairoDesignStore.config
+    val material = design.surfaceMaterial
+    val pScale = if (design.npParallaxEnabled) design.npParallaxStrength else 0f
+    val borderMul = when (design.borderStrength) {
+        "none" -> 0f
+        "strong" -> 1.35f
+        else -> 1f
+    }
+    val parallaxState = LocalKairoParallax.current
+
+    return this
+        .clip(shape)
+        .drawBehind {
+            val w = size.width
+            val h = size.height
+            val px = parallaxState.value.x * pScale
+            val py = parallaxState.value.y * pScale
+
+            when (material) {
+                "liquid_glass" -> {
+                    val alpha = if (isControl) 0.24f else if (elevated) 0.34f else 0.40f
+                    drawRect(baseColor.copy(alpha = alpha))
+                    // Brillo refractivo diagonal que acompaña la inclinación del teléfono
+                    val sheenStart = Offset(w * (0.08f + px * 0.26f), h * (-0.1f + py * 0.18f))
+                    val sheenEnd = Offset(w * (0.92f + px * 0.14f), h * (1.05f + py * 0.14f))
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            0.0f to Color.White.copy(alpha = if (isControl) 0.22f else 0.16f),
+                            0.36f to Color.White.copy(alpha = 0.04f),
+                            0.68f to Color.Transparent,
+                            1.0f to accentTint.copy(alpha = 0.16f),
+                            start = sheenStart,
+                            end = sheenEnd
+                        )
+                    )
+                    // Reflejo especular sutil en el borde superior
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+                            startY = 0f,
+                            endY = (h * 0.42f).coerceAtLeast(1f)
+                        )
+                    )
+                }
+
+                "glossy_2000s" -> {
+                    // Base translúcida con rebote inferior de color tipo cristal de los 2000s
+                    val bodyAlpha = if (isControl) 0.50f else if (elevated) 0.58f else 0.54f
+                    drawRect(baseColor.copy(alpha = bodyAlpha))
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Black.copy(alpha = 0.12f),
+                            0.52f to Color.Transparent,
+                            1.0f to accentTint.copy(alpha = 0.24f)
+                        )
+                    )
+                    // Banda curva brillante clásica en la mitad superior
+                    val glossSplit = (0.47f + py * 0.05f).coerceIn(0.36f, 0.56f)
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.White.copy(alpha = if (isControl) 0.36f else 0.28f),
+                            glossSplit - 0.02f to Color.White.copy(alpha = if (isControl) 0.16f else 0.12f),
+                            glossSplit to Color.White.copy(alpha = 0.01f),
+                            1.0f to Color.Transparent
+                        )
+                    )
+                    // Destello diagonal sutil por inclinación
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
+                            center = Offset(w * (0.28f + px * 0.28f), h * 0.12f),
+                            radius = (maxOf(w, h) * 0.58f).coerceAtLeast(1f)
+                        )
+                    )
+                }
+
+                "frosted_acrylic" -> {
+                    val alpha = if (isControl) 0.44f else if (elevated) 0.62f else 0.58f
+                    drawRect(baseColor.copy(alpha = alpha))
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.White.copy(alpha = 0.10f),
+                            0.55f to Color.White.copy(alpha = 0.03f),
+                            1.0f to Color.Black.copy(alpha = 0.08f)
+                        )
+                    )
+                }
+
+                "smoked_glass" -> {
+                    val alpha = if (isControl) 0.56f else if (elevated) 0.74f else 0.70f
+                    drawRect(Color(0xFF0A0C10).copy(alpha = alpha))
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.White.copy(alpha = 0.08f),
+                            0.55f to Color.Transparent,
+                            1.0f to accentTint.copy(alpha = 0.15f)
+                        )
+                    )
+                }
+
+                "holo_prism" -> {
+                    val alpha = if (isControl) 0.28f else if (elevated) 0.44f else 0.40f
+                    drawRect(baseColor.copy(alpha = alpha))
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF60EFFF).copy(alpha = 0.12f),
+                                Color(0xFFB388FF).copy(alpha = 0.10f),
+                                Color(0xFFFF7EB6).copy(alpha = 0.10f),
+                                Color(0xFFFFD166).copy(alpha = 0.08f)
+                            ),
+                            start = Offset(w * (-0.1f + px * 0.35f), h * (0.0f + py * 0.25f)),
+                            end = Offset(w * (1.1f + px * 0.25f), h * (1.0f - py * 0.25f))
+                        )
+                    )
+                }
+
+                else -> {
+                    drawRect(baseColor)
+                }
+            }
+        }
+        .drawWithContent {
+            drawContent()
+            val w = size.width
+            val h = size.height
+            val px = parallaxState.value.x * pScale
+            val py = parallaxState.value.y * pScale
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val strokePx = when (material) {
+                "normal" -> (1.dp.toPx() * borderMul)
+                "glossy_2000s" -> 1.15.dp.toPx()
+                "liquid_glass", "holo_prism" -> 1.dp.toPx()
+                else -> (1.dp.toPx() * borderMul.coerceAtLeast(0.75f))
+            }
+            if (strokePx <= 0.05f) return@drawWithContent
+
+            when (material) {
+                "liquid_glass" -> {
+                    drawOutline(
+                        outline = outline,
+                        brush = Brush.linearGradient(
+                            0.0f to Color.White.copy(alpha = 0.50f),
+                            0.45f to Color.White.copy(alpha = 0.12f),
+                            1.0f to accentTint.copy(alpha = 0.32f),
+                            start = Offset(w * (0.0f + px * 0.25f), h * (0.0f + py * 0.2f)),
+                            end = Offset(w * (1.0f - px * 0.25f), h * (1.0f - py * 0.2f))
+                        ),
+                        style = Stroke(width = strokePx)
+                    )
+                }
+
+                "glossy_2000s" -> {
+                    // Borde cromado exterior + bisel oscuro sutil
+                    drawOutline(
+                        outline = outline,
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.White.copy(alpha = 0.56f),
+                            0.50f to Color.White.copy(alpha = 0.22f),
+                            1.0f to accentTint.copy(alpha = 0.38f)
+                        ),
+                        style = Stroke(width = strokePx)
+                    )
+                }
+
+                "frosted_acrylic" -> {
+                    drawOutline(
+                        outline = outline,
+                        color = Color.White.copy(alpha = 0.20f),
+                        style = Stroke(width = strokePx)
+                    )
+                }
+
+                "smoked_glass" -> {
+                    drawOutline(
+                        outline = outline,
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.White.copy(alpha = 0.26f),
+                            0.60f to Color.White.copy(alpha = 0.08f),
+                            1.0f to accentTint.copy(alpha = 0.18f)
+                        ),
+                        style = Stroke(width = strokePx)
+                    )
+                }
+
+                "holo_prism" -> {
+                    drawOutline(
+                        outline = outline,
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF60EFFF).copy(alpha = 0.65f),
+                                Color(0xFFB388FF).copy(alpha = 0.55f),
+                                Color(0xFFFF7EB6).copy(alpha = 0.55f),
+                                Color(0xFFFFD166).copy(alpha = 0.50f),
+                                accentTint.copy(alpha = 0.60f)
+                            ),
+                            start = Offset(w * (0.0f + px * 0.45f), h * (0.0f + py * 0.35f)),
+                            end = Offset(w * (1.0f + px * 0.30f), h * (1.0f - py * 0.35f))
+                        ),
+                        style = Stroke(width = strokePx)
+                    )
+                }
+
+                else -> {
+                    drawOutline(
+                        outline = outline,
+                        color = borderColor,
+                        style = Stroke(width = strokePx)
+                    )
+                }
+            }
+        }
+}
+
+/**
+ * Fondo Tactile Neo-Hardware limpio (compatibilidad con llamadas existentes).
  */
 fun Modifier.liquidGlassBackdrop(
     cornerRadius: Dp
 ): Modifier = composed {
     val hwShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius.coerceAtMost(6.dp)) }
-    this
-        .clip(hwShape)
-        .drawWithContent {
-            drawRect(Color(0xFF16181D))
-            drawContent()
-        }
+    this.kairoMaterialSurface(shape = hwShape, baseColor = Color(0xFF16181D))
 }
 
 /**
- * Borde mecanizado Tactile Neo-Hardware (hairline 1dp + bisel superior sutil).
+ * Borde mecanizado Tactile Neo-Hardware (compatibilidad con llamadas existentes).
  */
 fun Modifier.liquidGlassSpecularRim(
     cornerRadius: Dp

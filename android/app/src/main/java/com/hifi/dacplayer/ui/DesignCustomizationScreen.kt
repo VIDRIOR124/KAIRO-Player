@@ -92,7 +92,7 @@ private data class DesignPresetSpec(
 )
 
 private val PRESET_CATEGORIES = listOf(
-    "all" to "Todos (30)",
+    "all" to "Todos (33)",
     "innovative" to "Inspiración",
     "modern" to "Moderno",
     "studio" to "Estudio Pro",
@@ -102,8 +102,11 @@ private val PRESET_CATEGORIES = listOf(
 )
 
 private val DESIGN_PRESETS = listOf(
-    // Inspiración & Innovadores (6)
-    DesignPresetSpec("sunset_poster", "innovative", "Atardecer Póster", "Full-bleed · Cápsulas tonales", Color(0xFF130D14), Color(0xFF291D2C), Color(0xFFFFAEBC), 22f, fontFamilyId = "geometric"),
+    // Inspiración & Innovadores (9)
+    DesignPresetSpec("sunset_poster", "innovative", "Atardecer Póster", "Full-bleed · Cristal Líquido", Color(0xFF130D14), Color(0xFF291D2C), Color(0xFFFFAEBC), 22f, fontFamilyId = "geometric"),
+    DesignPresetSpec("liquid_crystal", "innovative", "Cristal Líquido", "Refractivo · Parallax vivo", Color(0xFF0E141B), Color(0xFF1F2B38), Color(0xFF7CE8FF), 22f, fontFamilyId = "geometric"),
+    DesignPresetSpec("glossy_2000s", "innovative", "Cristal 2000s", "Brillo espejo · Translúcido", Color(0xFF0A1424), Color(0xFF182A46), Color(0xFF38C6FF), 16f, fontFamilyId = "sans"),
+    DesignPresetSpec("prism_iridescent", "innovative", "Prisma Iridescente", "Borde espectral · Blur vivo", Color(0xFF0E0A1D), Color(0xFF211A3B), Color(0xFFB388FF), 20f, fontFamilyId = "geometric"),
     DesignPresetSpec("amber_drawer", "innovative", "Tarjeta & Letras", "Cálido · Panel inferior", Color(0xFF141210), Color(0xFF282420), Color(0xFFF4D06F), 14f),
     DesignPresetSpec("analog_tape", "innovative", "Casete 1989", "Carretes vivos · Analógico", Color(0xFF121214), Color(0xFF23252A), Color(0xFFFF8C42), 8f, fontFamilyId = "mono"),
     DesignPresetSpec("modular_bento", "innovative", "Bento Estudio", "Bloques de telemetría", Color(0xFF181A1F), Color(0xFF2A2E38), Color(0xFF7CE8FF), 16f, fontFamilyId = "geometric"),
@@ -212,10 +215,10 @@ fun DesignCustomizationScreen(
         // 1. Live Interactive Preview Card
         LiveDesignPreviewCard(cfg = cfg, uiState = uiState)
 
-        // 2. Filosofías de Diseño (30 Presets en 6 categorías)
+        // 2. Filosofías de Diseño (33 Presets en 6 categorías)
         StudioSectionCard(
-            title = "FILOSOFÍAS DE DISEÑO (30)",
-            subtitle = "Estéticas inspiradas en pósters, casetes, bento, estudio, cyber y retro 8/16-bit"
+            title = "FILOSOFÍAS DE DISEÑO (33)",
+            subtitle = "Estéticas inspiradas en pósters, cristal líquido, 2000s, prisma, casetes, bento, cyber y retro 8/16-bit"
         ) {
             Row(
                 modifier = Modifier
@@ -366,7 +369,13 @@ fun DesignCustomizationScreen(
         }
 
         // 3. Color de Acento & Superficie
-        StudioSectionCard(title = "COLOR Y SUPERFICIE", subtitle = "Tinta de contraste WCAG ajustada automáticamente") {
+        StudioSectionCard(title = "COLOR, TRANSPARENCIA Y SUPERFICIE", subtitle = "Tinta de contraste WCAG y materiales de cristal en vivo") {
+            StudioOptionRow(
+                label = "Transparencia / Cristal (6)",
+                options = SURFACE_MATERIAL_OPTIONS,
+                selected = cfg.surfaceMaterial,
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", surfaceMaterial = v) } }
+            )
             StudioToggleRow(
                 title = "Acento dinámico por carátula",
                 subtitle = "Extrae un color seguro de la portada actual",
@@ -835,10 +844,16 @@ private fun LiveDesignPreviewCard(
         label = "pEq2"
     )
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = HiFiColors.Background),
-        border = BorderStroke(1.dp, HiFiColors.BorderStrong),
-        shape = RoundedCornerShape(cardR)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .kairoMaterialSurface(
+                shape = RoundedCornerShape(cardR),
+                baseColor = HiFiColors.Background,
+                accentTint = accent,
+                elevated = true,
+                borderColor = HiFiColors.BorderStrong
+            )
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -1017,10 +1032,15 @@ private fun StudioSectionCard(
     subtitle: String,
     content: @Composable () -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
-        border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-        shape = RoundedCornerShape(KairoRadii.Card)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .kairoMaterialSurface(
+                shape = RoundedCornerShape(KairoRadii.Card),
+                baseColor = HiFiColors.Surface,
+                accentTint = HiFiColors.AccentNowPlaying,
+                borderColor = HiFiColors.BorderSubtle
+            )
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(14.dp),

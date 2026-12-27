@@ -1073,7 +1073,7 @@ class SystemAudioPlayer(private val context: Context) {
         val posted = handler.post {
             try {
                 val httpFactory = DefaultHttpDataSource.Factory()
-                    .setUserAgent("KAIROPlayer/0.6.10")
+                    .setUserAgent("KAIROPlayer/0.6.11")
                     .setAllowCrossProtocolRedirects(true)
                     .setConnectTimeoutMs(10_000)
                     .setReadTimeoutMs(15_000)
@@ -1197,7 +1197,7 @@ class SystemAudioPlayer(private val context: Context) {
                 )
                 if (isRemote) {
                     if (useHeaders) {
-                        mp.setDataSource(context, uri, mapOf("User-Agent" to "KAIROPlayer/0.6.10"))
+                        mp.setDataSource(context, uri, mapOf("User-Agent" to "KAIROPlayer/0.6.11"))
                     } else {
                         mp.setDataSource(uri.toString())
                     }

@@ -2,6 +2,7 @@ package com.hifi.dacplayer.ui
 
 import android.graphics.Bitmap
 import android.os.Build
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.LocalContext
 import com.hifi.dacplayer.ui.theme.blurBitmapCompat
@@ -406,18 +407,18 @@ fun NowPlayingBackgroundLayer(
                             if (isVivid) {
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color(0x200A0B0E),
-                                        bgTop.copy(alpha = 0.18f),
-                                        Color(0x5A0D0E11),
-                                        Color(0xA80D0E11)
+                                        Color(0x140A0B0E),
+                                        bgTop.copy(alpha = 0.14f),
+                                        Color(0x380D0E11),
+                                        Color(0x780D0E11)
                                     )
                                 )
                             } else {
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color(0x4C0D0E11),
-                                        Color(0x820D0E11),
-                                        Color(0xCC0D0E11)
+                                        Color(0x2E0D0E11),
+                                        Color(0x580D0E11),
+                                        Color(0x9C0D0E11)
                                     )
                                 )
                             }
@@ -1333,118 +1334,117 @@ fun FullBleedImmersiveCoverLayer(
             value = controller.loadArtwork(track, targetDecodePx)
         }
     }
-    if (isLiveRadio) {
-        // Crisp centered radio station medallion over the reactive blurred background (never upscales small favicon edge-to-edge)
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .height(coverHeight),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+    val smoothMeltMask = remember {
+        Brush.verticalGradient(
+            0.00f to Color.Black,
+            0.38f to Color.Black,
+            0.52f to Color(0xE0000000),
+            0.65f to Color(0x94000000),
+            0.78f to Color(0x42000000),
+            0.90f to Color(0x12000000),
+            1.00f to Color.Transparent
+        )
+    }
+
+    // Contenedor estacionario con máscara alfa de 7 paradas (curva S suave sin corte horizontal)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(coverHeight)
+            .clipToBounds()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(brush = smoothMeltMask, blendMode = BlendMode.DstIn)
+            }
+    ) {
+        if (isLiveRadio) {
+            if (radioFaviconBitmap != null) {
+                val rImg = remember(radioFaviconBitmap) { radioFaviconBitmap.asImageBitmap() }
+                // Fondo tonal detrás del logo para PNGs con transparencia + logo edge-to-edge con el mismo fade suave
                 Box(
                     modifier = Modifier
-                        .size(184.dp)
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    HiFiColors.AccentNowPlaying.copy(alpha = 0.42f),
+                                    HiFiColors.SurfaceElevated.copy(alpha = 0.90f),
+                                    HiFiColors.Background
+                                )
+                            )
+                        )
+                )
+                Image(
+                    bitmap = rImg,
+                    contentDescription = displayTitle,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
+                    modifier = Modifier
+                        .fillMaxSize()
                         .graphicsLayer {
                             val p = parallaxState?.value ?: Offset.Zero
-                            scaleX = 0.96f + 0.04f * artScale
-                            scaleY = 0.96f + 0.04f * artScale
-                            translationX = -p.x * 6.dp.toPx() * parallaxScale
-                            translationY = -p.y * 4.dp.toPx() * parallaxScale
+                            val s = 1.09f + 0.03f * artScale + 0.04f * parallaxScale
+                            val maxX = 16.dp.toPx()
+                            val maxY = 12.dp.toPx()
+                            scaleX = s
+                            scaleY = s
+                            translationX = (-p.x * 10.dp.toPx() * parallaxScale).coerceIn(-maxX, maxX)
+                            translationY = (-p.y * 7.dp.toPx() * parallaxScale).coerceIn(-maxY, maxY)
                         }
-                        .shadow(24.dp, RoundedCornerShape(30.dp), ambientColor = HiFiColors.AccentNowPlaying, spotColor = HiFiColors.AccentNowPlaying, clip = false)
-                        .clip(RoundedCornerShape(30.dp))
-                        .background(HiFiColors.SurfaceElevated.copy(alpha = 0.92f))
-                        .border(2.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(30.dp)),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    HiFiColors.AccentNowPlaying.copy(alpha = 0.62f),
+                                    HiFiColors.SurfaceElevated.copy(alpha = 0.85f),
+                                    Color(0xFF0A0B0E)
+                                )
+                            )
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (radioFaviconBitmap != null) {
-                        val rImg = remember(radioFaviconBitmap) { radioFaviconBitmap.asImageBitmap() }
-                        Image(
-                            bitmap = rImg,
-                            contentDescription = displayTitle,
-                            contentScale = ContentScale.Fit,
-                            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(18.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Radio,
-                            contentDescription = displayTitle,
-                            tint = HiFiColors.AccentNowPlaying,
-                            modifier = Modifier.size(72.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Radio,
+                        contentDescription = displayTitle,
+                        tint = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .size(120.dp)
+                            .graphicsLayer {
+                                val p = parallaxState?.value ?: Offset.Zero
+                                translationX = -p.x * 8.dp.toPx() * parallaxScale
+                                translationY = -p.y * 6.dp.toPx() * parallaxScale
+                            }
+                    )
                 }
             }
-        }
-        return
-    }
-    val bmp = if (isRemote) remoteArtwork else localHigh
-    if (bmp != null) {
-        val imgBmp = remember(bmp) { bmp.asImageBitmap() }
-        Image(
-            bitmap = imgBmp,
-            contentDescription = displayTitle,
-            contentScale = ContentScale.Crop,
-            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
-            modifier = modifier
-                .fillMaxWidth()
-                .height(coverHeight)
-                .graphicsLayer {
-                    val p = parallaxState?.value ?: Offset.Zero
-                    val s = 0.99f + 0.025f * artScale + 0.035f * parallaxScale
-                    scaleX = s
-                    scaleY = s
-                    translationX = -p.x * 7.dp.toPx() * parallaxScale
-                    translationY = -p.y * 5.dp.toPx() * parallaxScale
-                    compositingStrategy = CompositingStrategy.Offscreen
-                }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Black,
-                            0.56f to Color.Black,
-                            0.78f to Color(0x88000000),
-                            1.0f to Color.Transparent
-                        ),
-                        blendMode = BlendMode.DstIn
-                    )
-                }
-        )
-    } else if (isLiveRadio) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .height(coverHeight)
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Black,
-                            0.58f to Color.Black,
-                            1.0f to Color.Transparent
-                        ),
-                        blendMode = BlendMode.DstIn
-                    )
-                }
-                .background(HiFiColors.SurfaceElevated),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Radio,
-                contentDescription = displayTitle,
-                tint = HiFiColors.AccentNowPlaying.copy(alpha = 0.85f),
-                modifier = Modifier.size(96.dp)
-            )
+        } else {
+            val bmp = if (isRemote) remoteArtwork else localHigh
+            if (bmp != null) {
+                val imgBmp = remember(bmp) { bmp.asImageBitmap() }
+                Image(
+                    bitmap = imgBmp,
+                    contentDescription = displayTitle,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = parallaxState?.value ?: Offset.Zero
+                            val s = 1.09f + 0.03f * artScale + 0.04f * parallaxScale
+                            val maxX = 16.dp.toPx()
+                            val maxY = 12.dp.toPx()
+                            scaleX = s
+                            scaleY = s
+                            translationX = (-p.x * 10.dp.toPx() * parallaxScale).coerceIn(-maxX, maxX)
+                            translationY = (-p.y * 7.dp.toPx() * parallaxScale).coerceIn(-maxY, maxY)
+                        }
+                )
+            }
         }
     }
 }
@@ -1633,14 +1633,23 @@ fun NowPlayingArtworkStage(
                 modifier = modifier
                     .width(deckW)
                     .height(deckH)
+                    .graphicsLayer {
+                        val p = parallaxState.value
+                        scaleX = artScale
+                        scaleY = artScale
+                        translationX = -p.x * 4.dp.toPx() * stagePScale
+                        translationY = -p.y * 3.dp.toPx() * stagePScale
+                        rotationY = p.x * 2.2f * stagePScale
+                        rotationX = -p.y * 1.8f * stagePScale
+                        cameraDistance = 18f * density
+                    }
                     .shadow(20.dp, RoundedCornerShape(shellCorner), clip = false)
-                    .clip(RoundedCornerShape(shellCorner))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0xFF2B2D33), Color(0xFF1A1C21), Color(0xFF121418))
-                        )
+                    .kairoMaterialSurface(
+                        shape = RoundedCornerShape(shellCorner),
+                        baseColor = Color(0xFF1A1C21),
+                        accentTint = accent,
+                        borderColor = Color.White.copy(alpha = 0.16f)
                     )
-                    .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(shellCorner))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
@@ -1762,7 +1771,13 @@ fun NowPlayingArtworkStage(
         "bento_studio" -> {
             val corner = KairoRadii.Card.coerceIn(8.dp, 20.dp)
             Row(
-                modifier = modifier.fillMaxWidth(),
+                modifier = modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val p = parallaxState.value
+                        translationX = -p.x * 3.5.dp.toPx() * stagePScale
+                        translationY = -p.y * 2.5.dp.toPx() * stagePScale
+                    },
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1837,16 +1852,22 @@ fun NowPlayingArtworkStage(
 
         "vinyl_stage" -> {
             val discSize = artBoxSize * 0.96f
-            Box(
-                modifier = modifier
-                    .size(discSize)
-                    .graphicsLayer {
-                        scaleX = artScale
-                        scaleY = artScale
-                    }
-                    .shadow(28.dp, CircleShape, ambientColor = bgTop, spotColor = bgTop, clip = false),
-                contentAlignment = Alignment.Center
-            ) {
+                Box(
+                    modifier = modifier
+                        .size(discSize)
+                        .graphicsLayer {
+                            val p = parallaxState.value
+                            scaleX = artScale
+                            scaleY = artScale
+                            translationX = -p.x * 5.dp.toPx() * stagePScale
+                            translationY = -p.y * 4.dp.toPx() * stagePScale
+                            rotationY = p.x * 2.8f * stagePScale
+                            rotationX = -p.y * 2.4f * stagePScale
+                            cameraDistance = 18f * density
+                        }
+                        .shadow(28.dp, CircleShape, ambientColor = bgTop, spotColor = bgTop, clip = false),
+                    contentAlignment = Alignment.Center
+                ) {
                 // Dark outer vinyl ring
                 Box(
                     modifier = Modifier
@@ -1899,9 +1920,22 @@ fun NowPlayingArtworkStage(
             Column(
                 modifier = modifier
                     .width(deckSize + 20.dp)
-                    .clip(RoundedCornerShape(corner))
-                    .background(HiFiColors.Surface.copy(alpha = 0.86f))
-                    .border(1.dp, HiFiColors.BorderStrong, RoundedCornerShape(corner))
+                    .graphicsLayer {
+                        val p = parallaxState.value
+                        scaleX = artScale
+                        scaleY = artScale
+                        translationX = -p.x * 4.dp.toPx() * stagePScale
+                        translationY = -p.y * 3.dp.toPx() * stagePScale
+                        rotationY = p.x * 2.0f * stagePScale
+                        rotationX = -p.y * 1.6f * stagePScale
+                        cameraDistance = 18f * density
+                    }
+                    .kairoMaterialSurface(
+                        shape = RoundedCornerShape(corner),
+                        baseColor = HiFiColors.Surface,
+                        accentTint = accent,
+                        borderColor = HiFiColors.BorderStrong
+                    )
                     .padding(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -2002,15 +2036,18 @@ fun NowPlayingArtworkStage(
             Box(
                 modifier = modifier
                     .size(pxSize + 14.dp)
+                    .graphicsLayer {
+                        val p = parallaxState.value
+                        scaleX = artScale
+                        scaleY = artScale
+                        translationX = -p.x * 4.dp.toPx() * stagePScale
+                        translationY = -p.y * 3.dp.toPx() * stagePScale
+                    }
                     .background(Color.Black)
                     .border(3.dp, accent, RoundedCornerShape(0.dp))
                     .padding(4.dp)
                     .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(0.dp))
-                    .padding(3.dp)
-                    .graphicsLayer {
-                        scaleX = artScale
-                        scaleY = artScale
-                    },
+                    .padding(3.dp),
                 contentAlignment = Alignment.Center
             ) {
                 RenderArtImage(RoundedCornerShape(0.dp), 0.dp)
@@ -2228,6 +2265,13 @@ fun NowPlayingAppearanceSheet(
             )
 
             SheetChipSection(
+                label = "Transparencia / Cristal (6)",
+                options = SURFACE_MATERIAL_OPTIONS,
+                selected = design.surfaceMaterial,
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", surfaceMaterial = v) } }
+            )
+
+            SheetChipSection(
                 label = "Fondo del reproductor (6)",
                 options = NP_BACKGROUND_OPTIONS,
                 selected = design.npBackgroundStyle,
@@ -2410,12 +2454,17 @@ private fun BentoTile(
     accent: Color,
     corner: Dp
 ) {
+    val tileShape = RoundedCornerShape(corner.coerceAtMost(14.dp))
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(corner.coerceAtMost(14.dp)))
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(corner.coerceAtMost(14.dp)))
+            .kairoMaterialSurface(
+                shape = tileShape,
+                baseColor = Color(0xFF1A1C22),
+                accentTint = accent,
+                borderColor = Color.White.copy(alpha = 0.14f),
+                isControl = true
+            )
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
