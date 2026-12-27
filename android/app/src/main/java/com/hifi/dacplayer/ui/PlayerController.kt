@@ -527,6 +527,38 @@ class PlayerController(
         startTelemetryPolling()
         connectService.start()
         refreshConnectAuthUi()
+        com.hifi.dacplayer.telegram.TelegramBotManager.attach(
+            context = context,
+            togglePlayPause = { togglePlayPause() },
+            skipNext = { skipNext() },
+            skipPrevious = { skipPrevious() },
+            setVolume = { pct -> setVolumePercent(pct, showHud = false) },
+            toggleMute = { toggleMute(showHud = false) },
+            getNowPlaying = {
+                val st = _uiState.value
+                val t = st.currentTrack?.title ?: st.activeRadioStation?.name ?: "Sin reproducción"
+                val a = st.currentTrack?.artist ?: if (st.isLiveRadio) "Radio en vivo" else ""
+                val stateWord = if (st.dsdStatus.isPlaying) "Reproduciendo" else "Pausado"
+                val q = if (st.isLiveRadio) "LIVE" else if (st.dsdStatus.isActive) "${st.dsdStatus.container} · ${Uac2Capabilities.formatSampleRate(st.dsdStatus.pcmSampleRate)}" else ""
+                buildString {
+                    append("$stateWord: $t")
+                    if (a.isNotBlank()) append(" — $a")
+                    if (q.isNotBlank()) append("\n[$q]")
+                    append("\nVol: ${st.volumePercent}%")
+                }
+            }
+        )
+        scope.launch {
+            _uiState.collect { st ->
+                val tr = st.currentTrack
+                if (tr != null && st.dsdStatus.isPlaying) {
+                    val badge = if (st.dsdStatus.isActive) "${st.dsdStatus.container} · ${Uac2Capabilities.formatSampleRate(st.dsdStatus.pcmSampleRate)}" else ""
+                    com.hifi.dacplayer.telegram.TelegramBotManager.notifyTrackChanged(tr.title, tr.artist, badge)
+                } else if (st.isLiveRadio && st.activeRadioStation != null && st.dsdStatus.isPlaying) {
+                    com.hifi.dacplayer.telegram.TelegramBotManager.notifyTrackChanged(st.activeRadioStation.name, "Radio en vivo", "LIVE")
+                }
+            }
+        }
         val hybridPref = volumePrefs.getBoolean("hybrid_usb_api34", false)
         val dynAccentPref = volumePrefs.getBoolean("dynamic_accent_enabled", false)
         val safeCapOn = volumePrefs.getBoolean("safe_vol_cap_enabled", true)
@@ -2418,6 +2450,7 @@ class PlayerController(
     }
 
     fun release() {
+        com.hifi.dacplayer.telegram.TelegramBotManager.detach()
         connectService.stop()
         stopTelemetryPolling()
         systemPlayer.stop()

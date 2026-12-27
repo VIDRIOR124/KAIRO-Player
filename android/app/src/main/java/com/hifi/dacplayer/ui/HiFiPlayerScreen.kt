@@ -3030,6 +3030,11 @@ private fun DacHardwareTabContent(
         // Actualizaciones primero en DAC & EQ (GitHub Releases, SHA-256)
         AppUpdateCard(uiState = uiState, controller = controller)
 
+        // Integración Bot de Telegram (avisos + control remoto por comandos)
+        com.hifi.dacplayer.telegram.TelegramBotCard(
+            onToast = { msg -> controller.showToast(msg) }
+        )
+
         // Estado de salida actual
         Card(
             colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),

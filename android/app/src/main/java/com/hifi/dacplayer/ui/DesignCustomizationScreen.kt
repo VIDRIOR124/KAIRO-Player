@@ -90,7 +90,8 @@ private data class DesignPresetSpec(
 )
 
 private val PRESET_CATEGORIES = listOf(
-    "all" to "Todos (24)",
+    "all" to "Todos (30)",
+    "innovative" to "Inspiración",
     "modern" to "Moderno",
     "studio" to "Estudio Pro",
     "atmosphere" to "Atmósfera",
@@ -99,6 +100,13 @@ private val PRESET_CATEGORIES = listOf(
 )
 
 private val DESIGN_PRESETS = listOf(
+    // Inspiración & Innovadores (6)
+    DesignPresetSpec("sunset_poster", "innovative", "Atardecer Póster", "Full-bleed · Cápsulas tonales", Color(0xFF130D14), Color(0xFF291D2C), Color(0xFFFFAEBC), 22f, fontFamilyId = "geometric"),
+    DesignPresetSpec("amber_drawer", "innovative", "Tarjeta & Letras", "Cálido · Panel inferior", Color(0xFF141210), Color(0xFF282420), Color(0xFFF4D06F), 14f),
+    DesignPresetSpec("analog_tape", "innovative", "Casete 1989", "Carretes vivos · Analógico", Color(0xFF121214), Color(0xFF23252A), Color(0xFFFF8C42), 8f, fontFamilyId = "mono"),
+    DesignPresetSpec("modular_bento", "innovative", "Bento Estudio", "Bloques de telemetría", Color(0xFF181A1F), Color(0xFF2A2E38), Color(0xFF7CE8FF), 16f, fontFamilyId = "geometric"),
+    DesignPresetSpec("hairline_nordic", "innovative", "Trazo Nórdico", "Línea fina · Puntos", Color(0xFF000000), Color(0xFF15161A), Color(0xFFE8ECF2), 12f),
+    DesignPresetSpec("glass_vinyl", "innovative", "Vinilo Cristal", "Disco giratorio · Menta", Color(0xFF101015), Color(0xFF252732), Color(0xFF7FFFD4), 20f, fontFamilyId = "editorial"),
     // Moderno (5)
     DesignPresetSpec("expressive", "modern", "Material Orgánico", "Suave · Cápsula viva", Color(0xFF0D0E11), Color(0xFF1C1F26), Color(0xFFF26B3A), 18f, fontFamilyId = "geometric"),
     DesignPresetSpec("frosted_glass", "modern", "Cristal Translúcido", "Blur total · Carmesí", Color(0xFF101015), Color(0xFF252732), Color(0xFFFF4D6D), 16f),
@@ -198,10 +206,10 @@ fun DesignCustomizationScreen(
         // 1. Live Interactive Preview Card
         LiveDesignPreviewCard(cfg = cfg, uiState = uiState)
 
-        // 2. Filosofías de Diseño (24 Presets en 5 categorías)
+        // 2. Filosofías de Diseño (30 Presets en 6 categorías)
         StudioSectionCard(
-            title = "FILOSOFÍAS DE DISEÑO (24)",
-            subtitle = "Estéticas modernas, de estudio, atmosféricas, agresivas y retro 8/16-bit en un toque"
+            title = "FILOSOFÍAS DE DISEÑO (30)",
+            subtitle = "Estéticas inspiradas en pósters, casetes, bento, estudio, cyber y retro 8/16-bit"
         ) {
             Row(
                 modifier = Modifier

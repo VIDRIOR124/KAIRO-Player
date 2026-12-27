@@ -138,6 +138,10 @@ enum class NpIconSlot {
 }
 
 val NP_LAYOUT_OPTIONS: List<Pair<String, String>> = listOf(
+    "tonal_poster" to "Póster Expresivo",
+    "sheet_drawer" to "Tarjeta & Letras",
+    "cassette_deck" to "Casete Analógico",
+    "bento_studio" to "Panel Modular",
     "immersive_bleed" to "Editorial Fluido",
     "classic_card" to "Clásico Moderno",
     "vinyl_stage" to "Disco Giratorio",
@@ -147,6 +151,8 @@ val NP_LAYOUT_OPTIONS: List<Pair<String, String>> = listOf(
 )
 
 val NP_SEEKBAR_OPTIONS: List<Pair<String, String>> = listOf(
+    "pill_stem" to "Tallo Vertical",
+    "dotted_rail" to "Puntos Táctiles",
     "smooth_pill" to "Cápsula Suave",
     "squiggly_wave" to "Onda Viva",
     "needle_bar" to "Aguja Estudio",
@@ -156,6 +162,9 @@ val NP_SEEKBAR_OPTIONS: List<Pair<String, String>> = listOf(
 )
 
 val NP_ICON_PACK_OPTIONS: List<Pair<String, String>> = listOf(
+    "split_capsule" to "Cápsulas Tonales",
+    "bold_glyph" to "Sólidos Gruesos",
+    "wire_minimal" to "Línea Fina",
     "rounded" to "Redondeados",
     "outlined" to "Contorno",
     "sharp" to "Geométricos",
@@ -186,14 +195,17 @@ val NP_PLAY_STYLE_OPTIONS: List<Pair<String, String>> = listOf(
 )
 
 private val QUICK_STYLE_SHORTCUTS: List<Pair<String, String>> = listOf(
-    "expressive" to "Editorial",
+    "sunset_poster" to "Póster Expresivo",
+    "amber_drawer" to "Tarjeta & Letras",
+    "analog_tape" to "Casete 1989",
+    "modular_bento" to "Bento",
+    "hairline_nordic" to "Nórdico",
+    "glass_vinyl" to "Vinilo Cristal",
     "cyber_2099" to "Distrito Neón",
     "pixel_8bit" to "8-Bit",
     "arcade_16bit" to "16-Bit",
     "acid_brutal" to "Brutalista",
-    "crt_phosphor" to "CRT",
-    "warm_collector" to "Disco Cálido",
-    "vapor_drive" to "Turbo 1984"
+    "crt_phosphor" to "CRT"
 )
 
 private val WAVEFORM_BAR_HEIGHTS = FloatArray(36) { i ->
@@ -592,6 +604,57 @@ fun NowPlayingCustomSeekbar(
                     }
                 }
 
+                "pill_stem" -> {
+                    val railH = 3.dp.toPx()
+                    val cr = CornerRadius(railH / 2f, railH / 2f)
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.16f),
+                        topLeft = Offset(0f, cy - railH / 2f),
+                        size = Size(w, railH),
+                        cornerRadius = cr
+                    )
+                    if (fillW > 1f) {
+                        drawRoundRect(
+                            color = accentColor,
+                            topLeft = Offset(0f, cy - railH / 2f),
+                            size = Size(fillW, railH),
+                            cornerRadius = cr
+                        )
+                    }
+                    drawCircle(
+                        color = accentColor.copy(alpha = 0.72f),
+                        radius = 2.dp.toPx(),
+                        center = Offset(w - 2.dp.toPx(), cy)
+                    )
+                    val stemW = if (isDragging) 5.5.dp.toPx() else 4.dp.toPx()
+                    val stemH = if (isDragging) 20.dp.toPx() else 16.dp.toPx()
+                    val sx = fillW.coerceIn(stemW / 2f, (w - stemW / 2f).coerceAtLeast(stemW / 2f))
+                    drawRoundRect(
+                        color = accentColor,
+                        topLeft = Offset(sx - stemW / 2f, cy - stemH / 2f),
+                        size = Size(stemW, stemH),
+                        cornerRadius = CornerRadius(stemW / 2f, stemW / 2f)
+                    )
+                }
+
+                "dotted_rail" -> {
+                    val count = 24
+                    val step = w / (count - 1).toFloat()
+                    for (i in 0 until count) {
+                        val x = i * step
+                        val lit = (i.toFloat() / (count - 1).toFloat()) <= clampedFrac
+                        drawCircle(
+                            color = if (lit) accentColor else Color.White.copy(alpha = 0.22f),
+                            radius = if (lit) 2.4.dp.toPx() else 1.7.dp.toPx(),
+                            center = Offset(x, cy)
+                        )
+                    }
+                    val beadR = if (isDragging) 7.dp.toPx() else 5.2.dp.toPx()
+                    val bx = fillW.coerceIn(beadR, (w - beadR).coerceAtLeast(beadR))
+                    drawCircle(color = accentColor.copy(alpha = 0.28f), radius = beadR + 3.dp.toPx(), center = Offset(bx, cy))
+                    drawCircle(color = Color.White, radius = beadR, center = Offset(bx, cy))
+                }
+
                 "neon_glow" -> {
                     val railH = 3.dp.toPx()
                     drawRect(
@@ -679,6 +742,96 @@ fun NowPlayingTransportIcon(
     size: Dp,
     contentDescription: String? = null
 ) {
+    if (iconPack == "bold_glyph" && slot in setOf(NpIconSlot.PLAY, NpIconSlot.PAUSE, NpIconSlot.PREV, NpIconSlot.NEXT)) {
+        Canvas(modifier = Modifier.size(size)) {
+            val w = this.size.width
+            val h = this.size.height
+            when (slot) {
+                NpIconSlot.PLAY -> {
+                    val p = Path().apply {
+                        moveTo(w * 0.22f, h * 0.14f)
+                        lineTo(w * 0.88f, h * 0.50f)
+                        lineTo(w * 0.22f, h * 0.86f)
+                        close()
+                    }
+                    drawPath(p, color = tint)
+                }
+                NpIconSlot.PAUSE -> {
+                    val bw = w * 0.26f
+                    val bh = h * 0.72f
+                    val top = h * 0.14f
+                    drawRoundRect(tint, Offset(w * 0.18f, top), Size(bw, bh), CornerRadius(bw * 0.25f, bw * 0.25f))
+                    drawRoundRect(tint, Offset(w * 0.56f, top), Size(bw, bh), CornerRadius(bw * 0.25f, bw * 0.25f))
+                }
+                NpIconSlot.PREV -> {
+                    drawRect(tint, Offset(w * 0.16f, h * 0.18f), Size(w * 0.14f, h * 0.64f))
+                    val p = Path().apply {
+                        moveTo(w * 0.82f, h * 0.18f)
+                        lineTo(w * 0.34f, h * 0.50f)
+                        lineTo(w * 0.82f, h * 0.82f)
+                        close()
+                    }
+                    drawPath(p, color = tint)
+                }
+                NpIconSlot.NEXT -> {
+                    val p = Path().apply {
+                        moveTo(w * 0.18f, h * 0.18f)
+                        lineTo(w * 0.66f, h * 0.50f)
+                        lineTo(w * 0.18f, h * 0.82f)
+                        close()
+                    }
+                    drawPath(p, color = tint)
+                    drawRect(tint, Offset(w * 0.70f, h * 0.18f), Size(w * 0.14f, h * 0.64f))
+                }
+                else -> {}
+            }
+        }
+        return
+    }
+
+    if (iconPack == "wire_minimal" && slot in setOf(NpIconSlot.PLAY, NpIconSlot.PAUSE, NpIconSlot.PREV, NpIconSlot.NEXT)) {
+        Canvas(modifier = Modifier.size(size)) {
+            val w = this.size.width
+            val h = this.size.height
+            val sw = (w * 0.068f).coerceAtLeast(1.5.dp.toPx())
+            when (slot) {
+                NpIconSlot.PLAY -> {
+                    val p = Path().apply {
+                        moveTo(w * 0.26f, h * 0.18f)
+                        lineTo(w * 0.84f, h * 0.50f)
+                        lineTo(w * 0.26f, h * 0.82f)
+                        close()
+                    }
+                    drawPath(p, color = tint, style = Stroke(width = sw, join = StrokeJoin.Round, cap = StrokeCap.Round))
+                }
+                NpIconSlot.PAUSE -> {
+                    drawLine(tint, Offset(w * 0.34f, h * 0.20f), Offset(w * 0.34f, h * 0.80f), sw, StrokeCap.Round)
+                    drawLine(tint, Offset(w * 0.66f, h * 0.20f), Offset(w * 0.66f, h * 0.80f), sw, StrokeCap.Round)
+                }
+                NpIconSlot.PREV -> {
+                    drawLine(tint, Offset(w * 0.24f, h * 0.24f), Offset(w * 0.24f, h * 0.76f), sw, StrokeCap.Round)
+                    val p = Path().apply {
+                        moveTo(w * 0.78f, h * 0.24f)
+                        lineTo(w * 0.38f, h * 0.50f)
+                        lineTo(w * 0.78f, h * 0.76f)
+                    }
+                    drawPath(p, color = tint, style = Stroke(width = sw, join = StrokeJoin.Round, cap = StrokeCap.Round))
+                }
+                NpIconSlot.NEXT -> {
+                    val p = Path().apply {
+                        moveTo(w * 0.22f, h * 0.24f)
+                        lineTo(w * 0.62f, h * 0.50f)
+                        lineTo(w * 0.22f, h * 0.76f)
+                    }
+                    drawPath(p, color = tint, style = Stroke(width = sw, join = StrokeJoin.Round, cap = StrokeCap.Round))
+                    drawLine(tint, Offset(w * 0.76f, h * 0.24f), Offset(w * 0.76f, h * 0.76f), sw, StrokeCap.Round)
+                }
+                else -> {}
+            }
+        }
+        return
+    }
+
     if (iconPack == "pixel_retro" && slot in setOf(
             NpIconSlot.PLAY, NpIconSlot.PAUSE, NpIconSlot.PREV, NpIconSlot.NEXT,
             NpIconSlot.SHUFFLE, NpIconSlot.SHUFFLE_SMART, NpIconSlot.REPEAT, NpIconSlot.REPEAT_ONE
@@ -848,6 +1001,9 @@ fun NowPlayingArtworkStage(
     artScale: Float,
     artBoxSize: Dp,
     parallaxState: State<Offset>,
+    displayArtistLabel: String = "",
+    outputName: String = "",
+    volumePercent: Int = 100,
     modifier: Modifier = Modifier
 ) {
     val accent = HiFiColors.AccentNowPlaying
@@ -941,6 +1097,232 @@ fun NowPlayingArtworkStage(
     }
 
     when (layout) {
+        "tonal_poster" -> {
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.96f)
+                    .graphicsLayer {
+                        val s = 0.98f + 0.02f * artScale
+                        scaleX = s
+                        scaleY = s
+                    }
+            ) {
+                RenderArtImage(RoundedCornerShape(0.dp), 0.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Black.copy(alpha = 0.24f),
+                                0.18f to Color.Transparent,
+                                0.64f to Color.Transparent,
+                                0.90f to bgTop.copy(alpha = 0.74f),
+                                1.0f to bgTop.copy(alpha = 0.96f)
+                            )
+                        )
+                )
+            }
+        }
+
+        "sheet_drawer" -> {
+            val cardCorner = KairoRadii.Card.coerceAtLeast(10.dp)
+            Box(
+                modifier = modifier
+                    .size(artBoxSize * 1.02f)
+                    .graphicsLayer {
+                        val p = parallaxState.value
+                        scaleX = artScale
+                        scaleY = artScale
+                        translationX = -p.x * 3.dp.toPx()
+                        translationY = -p.y * 2.dp.toPx()
+                    }
+                    .shadow(22.dp, RoundedCornerShape(cardCorner), clip = false),
+                contentAlignment = Alignment.Center
+            ) {
+                RenderArtImage(RoundedCornerShape(cardCorner), cardCorner)
+            }
+        }
+
+        "cassette_deck" -> {
+            val deckW = (artBoxSize * 1.08f).coerceAtLeast(260.dp)
+            val deckH = (deckW * 0.66f).coerceAtLeast(172.dp)
+            val shellCorner = 12.dp
+            Column(
+                modifier = modifier
+                    .width(deckW)
+                    .height(deckH)
+                    .shadow(20.dp, RoundedCornerShape(shellCorner), clip = false)
+                    .clip(RoundedCornerShape(shellCorner))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFF2B2D33), Color(0xFF1A1C21), Color(0xFF121418))
+                        )
+                    )
+                    .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(shellCorner))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFFF1ECE1))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(accent)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = displayTitle,
+                            color = Color(0xFF141518),
+                            fontFamily = KairoActiveFont,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (displayArtistLabel.isNotBlank()) displayArtistLabel else "SIDE A · HI-RES TAPE",
+                            color = Color(0xFF555961),
+                            fontFamily = KairoMonoFont,
+                            fontSize = 9.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "A",
+                        color = accent,
+                        fontFamily = KairoMonoFont,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(vertical = 8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF0A0B0E))
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        repeat(2) {
+                            Box(
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF1E2026))
+                                    .border(2.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                                    .graphicsLayer { rotationZ = activeAngle },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val r = size.minDimension / 2f
+                                    drawCircle(accent.copy(alpha = 0.28f), radius = r * 0.72f, style = Stroke(width = 4.dp.toPx()))
+                                    for (sp in 0 until 6) {
+                                        val ang = Math.toRadians(sp * 60.0)
+                                        val sx = center.x + (kotlin.math.cos(ang) * r * 0.30f).toFloat()
+                                        val sy = center.y + (kotlin.math.sin(ang) * r * 0.30f).toFloat()
+                                        val ex = center.x + (kotlin.math.cos(ang) * r * 0.62f).toFloat()
+                                        val ey = center.y + (kotlin.math.sin(ang) * r * 0.62f).toFloat()
+                                        drawLine(Color.White.copy(alpha = 0.75f), Offset(sx, sy), Offset(ex, ey), strokeWidth = 2.dp.toPx())
+                                    }
+                                    drawCircle(Color(0xFF0A0B0E), radius = r * 0.26f)
+                                }
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.56f)
+                            .height(6.dp)
+                            .background(Color(0xFF231917))
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.28f)))
+                    Text(
+                        text = signalLabel.take(26),
+                        color = accent,
+                        fontFamily = KairoMonoFont,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.28f)))
+                }
+            }
+        }
+
+        "bento_studio" -> {
+            val corner = KairoRadii.Card.coerceIn(8.dp, 20.dp)
+            Row(
+                modifier = modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1.45f)
+                        .aspectRatio(1f)
+                        .graphicsLayer {
+                            scaleX = artScale
+                            scaleY = artScale
+                        }
+                        .shadow(16.dp, RoundedCornerShape(corner), clip = false)
+                ) {
+                    RenderArtImage(RoundedCornerShape(corner), corner)
+                }
+                Column(
+                    modifier = Modifier.weight(0.95f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BentoTile(
+                        label = "SEÑAL",
+                        value = signalLabel.substringBefore(" ·").take(12).ifBlank { "HI-RES" },
+                        accent = accent,
+                        corner = corner
+                    )
+                    BentoTile(
+                        label = "SALIDA",
+                        value = outputName.take(12).ifBlank { "SISTEMA" },
+                        accent = HiFiColors.AccentBitPerfect,
+                        corner = corner
+                    )
+                    BentoTile(
+                        label = "VOLUMEN",
+                        value = "$volumePercent%",
+                        accent = HiFiColors.TextPrimary,
+                        corner = corner
+                    )
+                }
+            }
+        }
+
         "immersive_bleed" -> {
             Box(
                 modifier = modifier
@@ -1259,23 +1641,23 @@ fun NowPlayingAppearanceSheet(
 
             // 1. 6 Now Playing Layouts
             SheetChipSection(
-                label = "Estilo de reproductor (6)",
+                label = "Estilo de reproductor (10)",
                 options = NP_LAYOUT_OPTIONS,
                 selected = design.npLayoutStyle,
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npLayoutStyle = v) } }
             )
 
-            // 2. 6 Seekbar Styles
+            // 2. 8 Seekbar Styles
             SheetChipSection(
-                label = "Barra de progreso (6)",
+                label = "Barra de progreso (8)",
                 options = NP_SEEKBAR_OPTIONS,
                 selected = design.npSeekbarStyle,
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npSeekbarStyle = v) } }
             )
 
-            // 3. 5 Icon Packs
+            // 3. 8 Icon Packs
             SheetChipSection(
-                label = "Paquete de íconos (5)",
+                label = "Paquete de íconos (8)",
                 options = NP_ICON_PACK_OPTIONS,
                 selected = design.npIconPack,
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npIconPack = v) } }
@@ -1463,6 +1845,41 @@ private fun SheetToggleRow(
                 uncheckedThumbColor = HiFiColors.TextMuted,
                 uncheckedTrackColor = HiFiColors.SurfaceElevated
             )
+        )
+    }
+}
+
+@Composable
+private fun BentoTile(
+    label: String,
+    value: String,
+    accent: Color,
+    corner: Dp
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(corner.coerceAtMost(14.dp)))
+            .background(Color.White.copy(alpha = 0.08f))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(corner.coerceAtMost(14.dp)))
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            color = HiFiColors.TextMuted,
+            fontFamily = KairoMonoFont,
+            fontSize = 8.5.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = value,
+            color = accent,
+            fontFamily = KairoActiveFont,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

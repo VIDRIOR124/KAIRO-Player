@@ -497,8 +497,10 @@ fun NowPlayingScreen(
         val screenH = cfg.screenHeightDp.dp
         val isWideTablet = screenW >= 720.dp && screenW > screenH * 0.9f
         val isCompact = !isWideTablet && (screenH < 700.dp || screenW < 365.dp)
-        val isImmersiveBleed = design.npLayoutStyle == "immersive_bleed" && centerMode == NowPlayingCenterMode.ARTWORK && !isWideTablet
-        val hPad = if (isImmersiveBleed) 16.dp else if (isCompact) 18.dp else 28.dp
+        val isImmersiveBleed = (design.npLayoutStyle == "immersive_bleed" || design.npLayoutStyle == "tonal_poster") && centerMode == NowPlayingCenterMode.ARTWORK && !isWideTablet
+        val isTonalPoster = design.npLayoutStyle == "tonal_poster" && centerMode == NowPlayingCenterMode.ARTWORK && !isWideTablet
+        val isSheetDrawer = design.npLayoutStyle == "sheet_drawer" && centerMode == NowPlayingCenterMode.ARTWORK && !isWideTablet
+        val hPad = if (isTonalPoster) 18.dp else if (isImmersiveBleed) 16.dp else if (isCompact) 18.dp else 28.dp
         val artBoxSize = if (isWideTablet) {
             minOf(screenW * 0.34f, screenH * 0.44f, 360.dp).coerceAtLeast(200.dp)
         } else {
@@ -543,15 +545,37 @@ fun NowPlayingScreen(
                     )
                 }
 
-                // Indicador táctil minimalista (toca para volver a carátula si estás en Letras/Cola)
-                Box(
-                    modifier = Modifier
-                        .width(38.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.24f))
-                        .clickable { centerMode = NowPlayingCenterMode.ARTWORK }
-                )
+                // Indicador táctil minimalista o contexto en Tarjeta & Letras
+                if (isSheetDrawer) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable { centerMode = NowPlayingCenterMode.ARTWORK }
+                    ) {
+                        Text(
+                            text = "Reproduciendo",
+                            color = Color.White.copy(alpha = 0.56f),
+                            fontSize = 10.sp
+                        )
+                        Text(
+                            text = if (isLiveRadio) "Radio en vivo" else track?.album?.ifBlank { "Biblioteca Hi-Res" } ?: "KAIRO Player",
+                            color = Color.White,
+                            fontFamily = KairoActiveFont,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .width(38.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.24f))
+                            .clickable { centerMode = NowPlayingCenterMode.ARTWORK }
+                    )
+                }
 
                 val topBtnShape = if (design.cornerRadiusDp <= 4f) RoundedCornerShape(KairoRadii.Control) else CircleShape
                 Box(
@@ -1033,7 +1057,10 @@ fun NowPlayingScreen(
                             bgTop = bgTop,
                             artScale = artScale,
                             artBoxSize = artBoxSize,
-                            parallaxState = parallaxState
+                            parallaxState = parallaxState,
+                            displayArtistLabel = displayArtist,
+                            outputName = outputName,
+                            volumePercent = uiState.volumePercent
                         )
                     }
                 }
@@ -1239,6 +1266,7 @@ fun NowPlayingScreen(
                 label = "npPlayPillCorner"
             )
             val iconPack = design.npIconPack
+            val isSplitCapsule = iconPack == "split_capsule" || isTonalPoster
             val isTonalBoxes = iconPack == "tonal_boxes"
             val tonalBoxShape = RoundedCornerShape(KairoRadii.Control.coerceAtMost(8.dp))
             val btnBoxModifier: (Dp) -> Modifier = { sz ->
@@ -1252,6 +1280,102 @@ fun NowPlayingScreen(
                     Modifier.size(sz)
                 }
             }
+            if (isSplitCapsule) {
+                // Chunky 3-pill tonal transport row (signature expressive style)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(64.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .clickable { controller.skipPrevious() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        NowPlayingTransportIcon(
+                            slot = NpIconSlot.PREV,
+                            iconPack = iconPack,
+                            tint = Color.White,
+                            size = 28.dp,
+                            contentDescription = "Previous"
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1.42f)
+                            .height(64.dp)
+                            .clip(RoundedCornerShape(if (isPlayingNow) 22.dp else 32.dp))
+                            .background(
+                                if (isRemote || dsd.isActive || track != null) HiFiColors.AccentNowPlaying
+                                else HiFiColors.SurfaceElevated
+                            )
+                            .clickable(enabled = isRemote || dsd.isActive || track != null) { controller.togglePlayPause() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        NowPlayingTransportIcon(
+                            slot = if (isPlayingNow) NpIconSlot.PAUSE else NpIconSlot.PLAY,
+                            iconPack = iconPack,
+                            tint = HiFiColors.AccentOnFill,
+                            size = 32.dp,
+                            contentDescription = if (isPlayingNow) "Pause" else "Play"
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(64.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .clickable { controller.skipNext() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        NowPlayingTransportIcon(
+                            slot = NpIconSlot.NEXT,
+                            iconPack = iconPack,
+                            tint = Color.White,
+                            size = 28.dp,
+                            contentDescription = "Next"
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                // Inline volume slider directly beneath transport pills
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.VolumeOff,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clickable { controller.toggleMute(showHud = false) }
+                    )
+                    Slider(
+                        value = uiState.volumePercent.toFloat().coerceIn(0f, 100f),
+                        onValueChange = { v -> controller.setVolumePercent(v.toInt(), showHud = false) },
+                        valueRange = 0f..100f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = HiFiColors.AccentNowPlaying,
+                            activeTrackColor = HiFiColors.AccentNowPlaying,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                        ),
+                        modifier = Modifier.weight(1f).height(26.dp)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1303,7 +1427,7 @@ fun NowPlayingScreen(
                 }
 
                 val isMinimalPlay = design.npPlayStyle == "minimal_icon"
-                val isCirclePlay = design.npPlayStyle == "circle"
+                val isCirclePlay = design.npPlayStyle == "circle" || isSheetDrawer
                 val isBlockPlay = design.npPlayStyle == "block"
                 val resolvedCorner = when {
                     isBlockPlay -> KairoRadii.Control.coerceAtMost(4.dp)
@@ -1318,6 +1442,7 @@ fun NowPlayingScreen(
                         .background(
                             when {
                                 isMinimalPlay -> Color.Transparent
+                                isSheetDrawer -> Color.White
                                 isRemote || dsd.isActive || track != null -> HiFiColors.AccentNowPlaying
                                 else -> HiFiColors.SurfaceElevated
                             }
@@ -1346,7 +1471,11 @@ fun NowPlayingScreen(
                         NowPlayingTransportIcon(
                             slot = if (playing) NpIconSlot.PAUSE else NpIconSlot.PLAY,
                             iconPack = iconPack,
-                            tint = if (isMinimalPlay) Color.White else HiFiColors.AccentOnFill,
+                            tint = when {
+                                isSheetDrawer -> Color(0xFF0D0E11)
+                                isMinimalPlay -> Color.White
+                                else -> HiFiColors.AccentOnFill
+                            },
                             size = when {
                                 iconPack == "pixel_retro" -> if (isMinimalPlay) 36.dp else 28.dp
                                 isMinimalPlay -> 50.dp
@@ -1391,10 +1520,107 @@ fun NowPlayingScreen(
                     }
                 }
             }
+            }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(if (isSplitCapsule) 16.dp else 24.dp))
 
-            // Barra inferior de utilidades: Lyrics | Output/Connect Pill | Volume | EQ | Queue
+            // Barra inferior de utilidades
+            if (isSplitCapsule) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = if (centerMode == NowPlayingCenterMode.LYRICS) 0.24f else 0.12f))
+                            .clickable {
+                                centerMode = if (centerMode == NowPlayingCenterMode.LYRICS) NowPlayingCenterMode.ARTWORK else NowPlayingCenterMode.LYRICS
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        NowPlayingTransportIcon(slot = NpIconSlot.LYRICS, iconPack = iconPack, tint = Color.White, size = 20.dp, contentDescription = "Lyrics")
+                    }
+
+                    // Joined split-pill Shuffle | Repeat
+                    if (!isLiveRadio && design.npShowShuffleRepeat) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(50.dp)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp, topEnd = 6.dp, bottomEnd = 6.dp))
+                                    .background(Color.White.copy(alpha = if (uiState.shuffleMode != ShuffleMode.OFF) 0.24f else 0.12f))
+                                    .clickable { controller.cycleShuffleMode() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                NowPlayingTransportIcon(
+                                    slot = if (uiState.shuffleMode == ShuffleMode.SMART) NpIconSlot.SHUFFLE_SMART else NpIconSlot.SHUFFLE,
+                                    iconPack = iconPack,
+                                    tint = if (uiState.shuffleMode == ShuffleMode.OFF) Color.White.copy(alpha = 0.72f) else HiFiColors.AccentNowPlaying,
+                                    size = 19.dp
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(50.dp)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 22.dp, bottomEnd = 22.dp))
+                                    .background(Color.White.copy(alpha = if (uiState.repeatMode != RepeatMode.OFF) 0.24f else 0.12f))
+                                    .clickable { controller.cycleRepeatMode() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                NowPlayingTransportIcon(
+                                    slot = if (uiState.repeatMode == RepeatMode.ONE) NpIconSlot.REPEAT_ONE else NpIconSlot.REPEAT,
+                                    iconPack = iconPack,
+                                    tint = if (uiState.repeatMode == RepeatMode.OFF) Color.White.copy(alpha = 0.72f) else HiFiColors.AccentNowPlaying,
+                                    size = 19.dp
+                                )
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .clickable { onOpenConnect() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    isRemote -> Icons.Rounded.Devices
+                                    uiState.isDacConnected -> Icons.Rounded.Usb
+                                    uiState.systemOutput.isBluetooth -> Icons.Rounded.BluetoothAudio
+                                    else -> Icons.Rounded.Headphones
+                                },
+                                contentDescription = outputName,
+                                tint = if (isRemote || uiState.isDacConnected) HiFiColors.AccentBitPerfect else Color.White,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .clickable {
+                                    centerMode = if (centerMode == NowPlayingCenterMode.QUEUE) NowPlayingCenterMode.ARTWORK else NowPlayingCenterMode.QUEUE
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            NowPlayingTransportIcon(slot = NpIconSlot.QUEUE, iconPack = iconPack, tint = Color.White, size = 19.dp, contentDescription = "Queue")
+                        }
+                    }
+                }
+            } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1483,6 +1709,43 @@ fun NowPlayingScreen(
                         tint = if (centerMode == NowPlayingCenterMode.QUEUE) Color.White else Color.White.copy(alpha = 0.72f),
                         size = 22.dp,
                         contentDescription = "Up Next Queue"
+                    )
+                }
+            }
+            }
+
+            if (isSheetDrawer) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(bgTop.copy(alpha = 0.65f))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                        .clickable { centerMode = NowPlayingCenterMode.LYRICS }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Letras",
+                            color = Color.White,
+                            fontFamily = KairoActiveFont,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (uiState.currentLyrics != null) "Toca para ver letras sincronizadas" else "Toca para abrir o buscar letras",
+                            color = Color.White.copy(alpha = 0.70f),
+                            fontSize = 11.sp
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Lyrics,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
