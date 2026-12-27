@@ -365,16 +365,39 @@ fun SignalPathInspectorDialog(
     onOpenDac: () -> Unit,
     onOpenAbx: () -> Unit
 ) {
-    val isUsb = uiState.isDacConnected
-    val isDsd = uiState.dsdStatus.isActive
+    val isUsb = uiState.isDacConnected && !uiState.usingSystemOutput
+    val dsd = uiState.dsdStatus
+    val isDsd = !uiState.usingSystemOutput && dsd.isActive && !dsd.isPcmContainer &&
+        (dsd.dsdSampleRate >= 2_822_400 || dsd.dsdLabel.startsWith("DSD", ignoreCase = true))
     val isBp = isUsb && (!uiState.eqState.enabled || isDsd)
-    val sr = if (isDsd) uiState.dsdStatus.dsdSampleRate else uiState.engineStats.targetSampleRate
-    val srTxt = if (sr >= 1_000_000) String.format("%.2f MHz", sr / 1_000_000.0) else if (sr > 0) "${sr / 1000} kHz" else "Auto"
+    val sr = when {
+        isDsd && dsd.dsdSampleRate > 0 -> dsd.dsdSampleRate
+        dsd.pcmSampleRate > 0 -> dsd.pcmSampleRate
+        uiState.engineStats.targetSampleRate > 0 -> uiState.engineStats.targetSampleRate
+        else -> uiState.currentTrack?.sampleRate ?: 0
+    }
+    val srTxt = when {
+        sr >= 1_000_000 -> String.format(java.util.Locale.US, "%.2f MHz", sr / 1_000_000.0)
+        sr > 0 -> if (sr % 1000 == 0) "${sr / 1000} kHz" else String.format(java.util.Locale.US, "%.1f kHz", sr / 1000.0)
+        else -> "Auto"
+    }
+    val srcLabel = uiState.currentTrack?.title ?: "Sin reproducción"
+    val outLabel = when {
+        isUsb -> "USB UAC2 Exclusive (usbdevfs)"
+        uiState.isLiveRadio -> "Media3 ExoPlayer Live"
+        uiState.systemOutput.isBluetooth -> "Bluetooth / AudioFlinger (${uiState.systemOutput.deviceName})"
+        else -> "Sistema / AudioFlinger (puede remuestrear)"
+    }
+    val dacLabel = when {
+        isUsb && isDsd -> "${dsd.dsdLabel.ifBlank { "DSD" }} · $srTxt · Bit-Perfect"
+        isUsb -> "$srTxt · Bit-Perfect"
+        else -> "${uiState.systemOutput.deviceName} · $srTxt"
+    }
     val stages = listOf(
-        Triple("SRC", uiState.currentTrack?.title ?: "Sin reproducción", if (isDsd) HiFiColors.AccentDsd else HiFiColors.AccentBitPerfect),
+        Triple("SRC", srcLabel, if (isDsd) HiFiColors.AccentDsd else HiFiColors.AccentBitPerfect),
         Triple("DSP", if (isDsd) "Bypass automático DSD puro" else if (uiState.eqState.enabled) "ZDF SVF 64-bit (${uiState.eqState.presetName})" else "Bypass Bit-Perfect", if (uiState.eqState.enabled && !isDsd) HiFiColors.AccentPcm else HiFiColors.AccentBitPerfect),
-        Triple("OUT", if (isUsb) "USB UAC2 Exclusive (usbdevfs)" else if (uiState.isLiveRadio) "Media3 ExoPlayer Live" else "Sistema / AudioFlinger (puede remuestrear)", if (isUsb) HiFiColors.AccentBitPerfect else if (uiState.isLiveRadio) HiFiColors.AccentError else HiFiColors.AccentDsd),
-        Triple("DAC", if (isUsb) "$srTxt · Bit-Perfect" else uiState.systemOutput.deviceName, if (isBp) HiFiColors.AccentBitPerfect else HiFiColors.AccentPcm)
+        Triple("OUT", outLabel, if (isUsb) HiFiColors.AccentBitPerfect else if (uiState.isLiveRadio) HiFiColors.AccentError else HiFiColors.AccentDsd),
+        Triple("DAC", dacLabel, if (isBp) HiFiColors.AccentBitPerfect else HiFiColors.AccentPcm)
     )
     AlertDialog(
         onDismissRequest = onDismiss,

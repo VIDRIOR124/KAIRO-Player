@@ -280,7 +280,7 @@ bool open_mf_reader(const std::string& utf8_path, void*& out_reader,
         av_dict_set(&opts, "reconnect", "1", 0);
         av_dict_set(&opts, "reconnect_streamed", "1", 0);
         av_dict_set(&opts, "reconnect_delay_max", "5", 0);
-        av_dict_set(&opts, "user_agent", "KAIROPlayer/0.5.0", 0);
+        av_dict_set(&opts, "user_agent", "KAIROPlayer/0.5.1", 0);
         av_dict_set(&opts, "rw_timeout", "10000000", 0);
     }
     int open_rc = avformat_open_input(&r->fmt, utf8_path.c_str(), nullptr, &opts);

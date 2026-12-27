@@ -483,19 +483,10 @@ function bindChromeAndControls() {
     document.body.classList.toggle('studio-lock', state.studioLock);
     toast(state.studioLock ? 'Studio / Bit-Perfect Lock activado' : 'Studio Lock desactivado');
   });
-  $('np-btn-vu')?.addEventListener('click', () => {
-    if (window.KairoStudio) {
-      const on = window.KairoStudio.VuController.toggle();
-      $('np-btn-vu').classList.toggle('active', on);
-    }
-  });
   $('np-btn-booklet')?.addEventListener('click', () => {
     const tr = state.tracksById.get(state.status?.trackId);
     if (tr && window.KairoStudio) window.KairoStudio.openGatefoldModal(tr);
     else toast('Reproduce una pista local para ver su libreto y DR');
-  });
-  $('np-btn-collector')?.addEventListener('click', () => {
-    if (window.KairoStudio) window.KairoStudio.toggleCollectorDeck(getEffectivePlayback());
   });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && window.KairoStudio && window.KairoStudio.isCollectorOpen()) {
@@ -2789,7 +2780,7 @@ function renderDacEq(root) {
       <div class="row-between" style="gap:10px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
           <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:700;color:var(--text);">KAIRO</span>
-          <span id="upd-cur-ver" style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);">v0.5.0-alpha</span>
+          <span id="upd-cur-ver" style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);">v0.5.1-alpha</span>
           <span id="upd-status-txt" style="font-size:11.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Comprueba actualizaciones oficiales (SHA-256)</span>
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0;">
@@ -3170,7 +3161,7 @@ function renderDacEq(root) {
     const pWrap = $('upd-prog-wrap');
     const pBar = $('upd-prog-bar');
     if (!verEl || !u) return;
-    verEl.textContent = `v${u.currentVersion || '0.5.0-alpha'}`;
+    verEl.textContent = `v${u.currentVersion || '0.5.1-alpha'}`;
     txtEl.textContent = u.error || u.statusMessage || 'Sin comprobar';
     txtEl.style.color = u.error ? '#ff6b6b' : 'var(--text-2)';
     if (u.expectedSha256) {
