@@ -173,6 +173,7 @@ val NP_ICON_PACK_OPTIONS: List<Pair<String, String>> = listOf(
 )
 
 val NP_BACKGROUND_OPTIONS: List<Pair<String, String>> = listOf(
+    "blur_vivid" to "Blur Intenso",
     "blur" to "Blur Portada",
     "gradient" to "Degradado",
     "amoled_pure" to "OLED Puro",
@@ -238,7 +239,9 @@ fun NowPlayingBackgroundLayer(
             )
     ) {
         when (design.npBackgroundStyle) {
-            "blur" -> {
+            "blur", "blur_vivid" -> {
+                val isVivid = design.npBackgroundStyle == "blur_vivid"
+                val blurDp = ((if (isVivid) 0.72f else 0.90f) * design.npBlurIntensity.coerceAtLeast(0.28f) * 95f).coerceIn(18f, 95f).dp
                 Crossfade(
                     targetState = artBitmap,
                     animationSpec = tween(650),
@@ -254,14 +257,19 @@ fun NowPlayingBackgroundLayer(
                                 .fillMaxSize()
                                 .graphicsLayer {
                                     val p = parallaxState.value
-                                    scaleX = 1.42f
-                                    scaleY = 1.42f
+                                    scaleX = if (isVivid) 1.35f else 1.42f
+                                    scaleY = if (isVivid) 1.35f else 1.42f
                                     translationX = p.x * 22.dp.toPx()
                                     translationY = p.y * 16.dp.toPx()
                                 }
-                                .blur(
-                                    (design.npBlurIntensity * 95f).coerceIn(0f, 95f).dp,
-                                    edgeTreatment = BlurredEdgeTreatment.Unbounded
+                                .blur(blurDp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(listOf(bgTop.copy(alpha = 0.72f), bgMid.copy(alpha = 0.50f), Color(0xFF0A0B0E)))
                                 )
                         )
                     }
@@ -270,13 +278,24 @@ fun NowPlayingBackgroundLayer(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0xD40D0E11),
-                                    Color(0xE00D0E11),
-                                    Color(0xF50D0E11)
+                            if (isVivid) {
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0x2E0A0B0E),
+                                        bgTop.copy(alpha = 0.24f),
+                                        Color(0x6E0D0E11),
+                                        Color(0xB80D0E11)
+                                    )
                                 )
-                            )
+                            } else {
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0x520D0E11),
+                                        Color(0x880D0E11),
+                                        Color(0xD00D0E11)
+                                    )
+                                )
+                            }
                         )
                 )
             }
@@ -832,11 +851,7 @@ fun NowPlayingTransportIcon(
         return
     }
 
-    if (iconPack == "pixel_retro" && slot in setOf(
-            NpIconSlot.PLAY, NpIconSlot.PAUSE, NpIconSlot.PREV, NpIconSlot.NEXT,
-            NpIconSlot.SHUFFLE, NpIconSlot.SHUFFLE_SMART, NpIconSlot.REPEAT, NpIconSlot.REPEAT_ONE
-        )
-    ) {
+    if (iconPack == "pixel_retro") {
         val grid: List<String> = when (slot) {
             NpIconSlot.PLAY -> listOf(
                 ".##.....",
@@ -908,7 +923,56 @@ fun NowPlayingTransportIcon(
                 "#######.",
                 ".#......"
             )
-            else -> emptyList()
+            NpIconSlot.LYRICS -> listOf(
+                "########",
+                "#......#",
+                "#.####.#",
+                "#......#",
+                "#.###..#",
+                "#......#",
+                "###..###",
+                "..#....."
+            )
+            NpIconSlot.QUEUE -> listOf(
+                "######..",
+                "........",
+                "######..",
+                "........",
+                "####..#.",
+                "......##",
+                "####..#.",
+                ".....##."
+            )
+            NpIconSlot.EQ -> listOf(
+                ".#..#...",
+                "###.#.##",
+                ".#..####",
+                ".#..#.#.",
+                "###.#.#.",
+                ".#..#.##",
+                ".#.###..",
+                ".#..#..."
+            )
+            NpIconSlot.VOLUME_ON -> listOf(
+                "...#..#.",
+                "..##...#",
+                "####.#.#",
+                "####.#.#",
+                "####.#.#",
+                "####...#",
+                "..##..#.",
+                "...#...."
+            )
+            NpIconSlot.VOLUME_OFF -> listOf(
+                "...#....",
+                "..##.#.#",
+                "####..#.",
+                "####.#.#",
+                "####..#.",
+                "####.#.#",
+                "..##....",
+                "...#...."
+            )
         }
         Canvas(modifier = Modifier.size(size)) {
             val rows = grid.size
@@ -1098,6 +1162,7 @@ fun NowPlayingArtworkStage(
 
     when (layout) {
         "tonal_poster" -> {
+            val useSoftMask = design.npBackgroundStyle == "blur" || design.npBackgroundStyle == "blur_vivid"
             Box(
                 modifier = modifier
                     .fillMaxWidth()
@@ -1107,18 +1172,19 @@ fun NowPlayingArtworkStage(
                         scaleX = s
                         scaleY = s
                     }
+                    .clip(RoundedCornerShape(if (useSoftMask) 16.dp else 0.dp))
             ) {
-                RenderArtImage(RoundedCornerShape(0.dp), 0.dp)
+                RenderArtImage(RoundedCornerShape(if (useSoftMask) 16.dp else 0.dp), if (useSoftMask) 16.dp else 0.dp)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.0f to Color.Black.copy(alpha = 0.24f),
-                                0.18f to Color.Transparent,
-                                0.64f to Color.Transparent,
-                                0.90f to bgTop.copy(alpha = 0.74f),
-                                1.0f to bgTop.copy(alpha = 0.96f)
+                                0.0f to Color.Black.copy(alpha = 0.16f),
+                                0.22f to Color.Transparent,
+                                0.60f to Color.Transparent,
+                                0.88f to bgTop.copy(alpha = if (useSoftMask) 0.45f else 0.72f),
+                                1.0f to bgTop.copy(alpha = if (useSoftMask) 0.72f else 0.94f)
                             )
                         )
                 )
@@ -1674,13 +1740,13 @@ fun NowPlayingAppearanceSheet(
             )
 
             SheetChipSection(
-                label = "Fondo del reproductor (5)",
+                label = "Fondo del reproductor (6)",
                 options = NP_BACKGROUND_OPTIONS,
                 selected = design.npBackgroundStyle,
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npBackgroundStyle = v) } }
             )
 
-            if (design.npBackgroundStyle == "blur") {
+            if (design.npBackgroundStyle == "blur" || design.npBackgroundStyle == "blur_vivid") {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Intensidad de desenfoque", color = HiFiColors.TextSecondary, fontSize = 11.5.sp)

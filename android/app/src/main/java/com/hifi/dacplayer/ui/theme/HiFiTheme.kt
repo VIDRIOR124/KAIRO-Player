@@ -174,7 +174,7 @@ data class KairoDesignConfig(
     val npLayoutStyle: String = "classic_card",     // immersive_bleed | tonal_poster | sheet_drawer | classic_card | vinyl_stage | cassette_deck | bento_studio | compact_deck | cyber_hud | pixel_retro
     val npSeekbarStyle: String = "smooth_pill",     // smooth_pill | pill_stem | dotted_rail | squiggly_wave | needle_bar | segmented_bars | pixel_blocks | neon_glow
     val npIconPack: String = "rounded",             // rounded | outlined | sharp | bold_glyph | wire_minimal | split_capsule | pixel_retro | tonal_boxes
-    val npBackgroundStyle: String = "blur",         // blur | gradient | amoled_pure | cyber_grid | crt_scanlines
+    val npBackgroundStyle: String = "blur_vivid",   // blur_vivid | blur | gradient | amoled_pure | cyber_grid | crt_scanlines
     val npWaveformEnabled: Boolean = true,
     val npShowQualityBadge: Boolean = true,
     val npShowShuffleRepeat: Boolean = true,
@@ -224,7 +224,7 @@ object KairoDesignStore {
             npLayoutStyle = sp.getString("np_layout_style", "classic_card") ?: "classic_card",
             npSeekbarStyle = sp.getString("np_seekbar_style", "smooth_pill") ?: "smooth_pill",
             npIconPack = sp.getString("np_icon_pack", "rounded") ?: "rounded",
-            npBackgroundStyle = sp.getString("np_background_style", "blur") ?: "blur",
+            npBackgroundStyle = sp.getString("np_background_style", "blur_vivid") ?: "blur_vivid",
             npWaveformEnabled = resolvedWave,
             npShowQualityBadge = sp.getBoolean("np_show_quality_badge", true),
             npShowShuffleRepeat = sp.getBoolean("np_show_shuffle_repeat", true),
@@ -455,48 +455,48 @@ object KairoDesignStore {
                 presetId = "sunset_poster", surfaceTheme = "plum", accentArgb = 0xFFFFAEBCL,
                 cornerRadiusDp = 22f, borderStrength = "none", fontFamilyId = "geometric",
                 navBarStyle = "capsule", navLabelMode = "active_only",
-                npLayoutStyle = "tonal_poster", npSeekbarStyle = "pill_stem", npIconPack = "split_capsule", npBackgroundStyle = "gradient",
-                npArtworkStyle = "rounded", npPlayStyle = "morphing_pill", npBlurIntensity = 0.85f,
+                npLayoutStyle = "tonal_poster", npSeekbarStyle = "pill_stem", npIconPack = "split_capsule", npBackgroundStyle = "blur_vivid",
+                npArtworkStyle = "rounded", npPlayStyle = "morphing_pill", npBlurIntensity = 0.78f,
                 listDensity = "spacious", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "expressive"
             )
             "amber_drawer" -> cur.copy(
                 presetId = "amber_drawer", surfaceTheme = "espresso", accentArgb = 0xFFF4D06FL,
                 cornerRadiusDp = 14f, borderStrength = "subtle", fontFamilyId = "sans",
                 navBarStyle = "docked", navLabelMode = "always",
-                npLayoutStyle = "sheet_drawer", npSeekbarStyle = "smooth_pill", npIconPack = "rounded", npBackgroundStyle = "gradient",
-                npArtworkStyle = "rounded", npPlayStyle = "circle", npBlurIntensity = 0.75f,
+                npLayoutStyle = "sheet_drawer", npSeekbarStyle = "smooth_pill", npIconPack = "rounded", npBackgroundStyle = "blur_vivid",
+                npArtworkStyle = "rounded", npPlayStyle = "circle", npBlurIntensity = 0.80f,
                 listDensity = "comfortable", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "expressive"
             )
             "analog_tape" -> cur.copy(
                 presetId = "analog_tape", surfaceTheme = "graphite", accentArgb = 0xFFFF8C42L,
                 cornerRadiusDp = 8f, borderStrength = "strong", fontFamilyId = "mono",
                 navBarStyle = "docked", navLabelMode = "always",
-                npLayoutStyle = "cassette_deck", npSeekbarStyle = "segmented_bars", npIconPack = "tonal_boxes", npBackgroundStyle = "gradient",
-                npArtworkStyle = "square", npPlayStyle = "block", npBlurIntensity = 0.45f,
+                npLayoutStyle = "cassette_deck", npSeekbarStyle = "segmented_bars", npIconPack = "tonal_boxes", npBackgroundStyle = "blur_vivid",
+                npArtworkStyle = "square", npPlayStyle = "block", npBlurIntensity = 0.72f,
                 listDensity = "compact", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "subtle"
             )
             "modular_bento" -> cur.copy(
                 presetId = "modular_bento", surfaceTheme = "slate", accentArgb = 0xFF7CE8FFL,
                 cornerRadiusDp = 16f, borderStrength = "strong", fontFamilyId = "geometric",
                 navBarStyle = "capsule", navLabelMode = "active_only",
-                npLayoutStyle = "bento_studio", npSeekbarStyle = "needle_bar", npIconPack = "bold_glyph", npBackgroundStyle = "amoled_pure",
-                npArtworkStyle = "rounded", npPlayStyle = "circle", npBlurIntensity = 0.30f,
+                npLayoutStyle = "bento_studio", npSeekbarStyle = "needle_bar", npIconPack = "bold_glyph", npBackgroundStyle = "blur_vivid",
+                npArtworkStyle = "rounded", npPlayStyle = "circle", npBlurIntensity = 0.76f,
                 listDensity = "comfortable", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "expressive"
             )
             "hairline_nordic" -> cur.copy(
                 presetId = "hairline_nordic", surfaceTheme = "amoled", accentArgb = 0xFFE8ECF2L,
                 cornerRadiusDp = 12f, borderStrength = "subtle", fontFamilyId = "sans",
                 navBarStyle = "minimal", navLabelMode = "icons_only",
-                npLayoutStyle = "classic_card", npSeekbarStyle = "dotted_rail", npIconPack = "wire_minimal", npBackgroundStyle = "amoled_pure",
-                npArtworkStyle = "square", npPlayStyle = "minimal_icon", npBlurIntensity = 0f,
+                npLayoutStyle = "classic_card", npSeekbarStyle = "dotted_rail", npIconPack = "wire_minimal", npBackgroundStyle = "blur",
+                npArtworkStyle = "square", npPlayStyle = "minimal_icon", npBlurIntensity = 0.65f,
                 listDensity = "spacious", showQualityBadges = true, showPlayingEqBars = false, animationsMode = "subtle"
             )
             "glass_vinyl" -> cur.copy(
                 presetId = "glass_vinyl", surfaceTheme = "frosted", accentArgb = 0xFF7FFFD4L,
                 cornerRadiusDp = 20f, borderStrength = "subtle", fontFamilyId = "editorial",
                 navBarStyle = "capsule", navLabelMode = "active_only",
-                npLayoutStyle = "vinyl_stage", npSeekbarStyle = "squiggly_wave", npIconPack = "outlined", npBackgroundStyle = "blur",
-                npArtworkStyle = "circle", npPlayStyle = "circle", npBlurIntensity = 1.0f,
+                npLayoutStyle = "vinyl_stage", npSeekbarStyle = "squiggly_wave", npIconPack = "outlined", npBackgroundStyle = "blur_vivid",
+                npArtworkStyle = "circle", npPlayStyle = "circle", npBlurIntensity = 0.90f,
                 listDensity = "comfortable", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "expressive"
             )
             else -> KairoDesignConfig()

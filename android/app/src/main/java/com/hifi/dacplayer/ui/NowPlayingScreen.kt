@@ -1349,14 +1349,19 @@ fun NowPlayingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.VolumeOff,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.72f),
+                    Box(
                         modifier = Modifier
-                            .size(16.dp)
-                            .clickable { controller.toggleMute(showHud = false) }
-                    )
+                            .size(22.dp)
+                            .clickable { controller.toggleMute(showHud = false) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        NowPlayingTransportIcon(
+                            slot = NpIconSlot.VOLUME_OFF,
+                            iconPack = iconPack,
+                            tint = Color.White.copy(alpha = 0.72f),
+                            size = 16.dp
+                        )
+                    }
                     Slider(
                         value = uiState.volumePercent.toFloat().coerceIn(0f, 100f),
                         onValueChange = { v -> controller.setVolumePercent(v.toInt(), showHud = false) },
@@ -1368,11 +1373,11 @@ fun NowPlayingScreen(
                         ),
                         modifier = Modifier.weight(1f).height(26.dp)
                     )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = null,
+                    NowPlayingTransportIcon(
+                        slot = NpIconSlot.VOLUME_ON,
+                        iconPack = iconPack,
                         tint = Color.White.copy(alpha = 0.72f),
-                        modifier = Modifier.size(16.dp)
+                        size = 16.dp
                     )
                 }
             } else {
@@ -1585,6 +1590,22 @@ fun NowPlayingScreen(
                         }
                     }
 
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable { onOpenEq() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        NowPlayingTransportIcon(
+                            slot = NpIconSlot.EQ,
+                            iconPack = iconPack,
+                            tint = if (uiState.eqState.enabled) HiFiColors.AccentNowPlaying else Color.White,
+                            size = 19.dp,
+                            contentDescription = "64-bit EQ"
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier

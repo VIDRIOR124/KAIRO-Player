@@ -34,7 +34,7 @@ class RadioRepository(context: Context) {
     companion object {
         private const val PREFS_NAME = "kairo_radio_prefs"
         private const val KEY_FAVORITES = "radio_favorites"
-        private const val USER_AGENT = "KAIROPlayer/0.6.4"
+        private const val USER_AGENT = "KAIROPlayer/0.6.5"
         private val MIRRORS = listOf(
             "https://de1.api.radio-browser.info",
             "https://fi1.api.radio-browser.info",
