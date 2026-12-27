@@ -2449,7 +2449,121 @@ class PlayerController(
         _uiState.update { it.copy(lastError = null) }
     }
 
+    /**
+     * Guarda un archivo de audio local temporal (p. ej. descargado vía MTProto/TDLib)
+     * en la carpeta KAIRO_Downloads del almacenamiento (MediaStore o fallback interno)
+     * y lo indexa inmediatamente en la biblioteca.
+     */
+    fun saveLocalAudioToLibrary(
+        sourceFile: java.io.File,
+        displayName: String,
+        titleHint: String = "",
+        artistHint: String = "",
+        onDone: (Boolean, String) -> Unit
+    ) {
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                if (!sourceFile.exists() || sourceFile.length() < 128L) {
+                    return@withContext null to "Archivo temporal no disponible"
+                }
+                val safeName = displayName.replace(Regex("""[\\/:*?"<>|]"""), "_").trim().ifBlank { sourceFile.name }
+                val ext = safeName.substringAfterLast('.', "").lowercase()
+                val mime = when (ext) {
+                    "flac" -> "audio/flac"
+                    "wav" -> "audio/wav"
+                    "mp3" -> "audio/mpeg"
+                    "m4a", "alac", "aac" -> "audio/mp4"
+                    "ogg" -> "audio/ogg"
+                    "opus" -> "audio/opus"
+                    "dsf", "dff", "iso" -> "application/octet-stream"
+                    else -> "audio/*"
+                }
+                var outUri: Uri? = null
+                var folderLabel = "KAIRO_Downloads"
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    runCatching {
+                        val (col, relPath, effMime) = if (ext in setOf("dsf", "dff", "iso", "wv", "ape")) {
+                            Triple(
+                                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                                "${Environment.DIRECTORY_DOWNLOADS}/KAIRO_Downloads",
+                                "application/octet-stream"
+                            )
+                        } else {
+                            Triple(
+                                MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                                "${Environment.DIRECTORY_MUSIC}/KAIRO_Downloads",
+                                mime
+                            )
+                        }
+                        val cv = ContentValues().apply {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                            put(MediaStore.MediaColumns.MIME_TYPE, effMime)
+                            put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                            put(MediaStore.MediaColumns.IS_PENDING, 1)
+                        }
+                        val inserted = context.contentResolver.insert(col, cv)
+                        if (inserted != null) {
+                            var copied = 0L
+                            val copyOk = runCatching {
+                                context.contentResolver.openOutputStream(inserted, "w")?.use { out ->
+                                    sourceFile.inputStream().use { inp -> copied = inp.copyTo(out, 65536) }
+                                }
+                                copied > 128L
+                            }.getOrDefault(false)
+                            if (copyOk) {
+                                context.contentResolver.update(inserted, ContentValues().apply {
+                                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                                }, null, null)
+                                outUri = inserted
+                            } else {
+                                runCatching { context.contentResolver.delete(inserted, null, null) }
+                            }
+                        }
+                    }
+                }
+                if (outUri == null) {
+                    runCatching {
+                        val dir = java.io.File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "KAIRO_Downloads").apply { mkdirs() }
+                        val dst = java.io.File(dir, safeName)
+                        sourceFile.inputStream().use { inp -> dst.outputStream().use { out -> inp.copyTo(out, 65536) } }
+                        if (dst.length() > 128L) {
+                            outUri = Uri.fromFile(dst)
+                            folderLabel = "KAIRO_Downloads"
+                        }
+                    }
+                }
+                val finalUri = outUri ?: return@withContext null to "No se pudo guardar en almacenamiento"
+                LibraryTrack(
+                    id = "tg_${finalUri.toString().hashCode().toUInt().toString(16)}",
+                    uri = finalUri,
+                    folderName = folderLabel,
+                    displayName = safeName,
+                    title = titleHint.ifBlank { safeName.substringBeforeLast('.') },
+                    artist = artistHint.ifBlank { "Telegram" },
+                    album = "KAIRO_Downloads",
+                    extension = ext,
+                    badge = when (ext) {
+                        "dsf", "dff", "iso" -> AudioQualityBadge.DSD
+                        "flac", "wav", "alac", "wv", "ape", "aiff" -> AudioQualityBadge.SQ
+                        else -> AudioQualityBadge.STD
+                    }
+                ) to "Guardado en biblioteca: $safeName"
+            }
+            val (track, msg) = result
+            if (track != null) {
+                _uiState.update { st ->
+                    val merged = if (st.libraryTracks.any { it.id == track.id }) st.libraryTracks else listOf(track) + st.libraryTracks
+                    st.copy(libraryTracks = merged)
+                }
+                onDone(true, msg)
+            } else {
+                onDone(false, msg)
+            }
+        }
+    }
+
     fun release() {
+        com.hifi.dacplayer.telegram.mtproto.TelegramTdClient.shutdown()
         com.hifi.dacplayer.telegram.TelegramBotManager.detach()
         connectService.stop()
         stopTelemetryPolling()

@@ -165,6 +165,10 @@ val NP_SEEKBAR_OPTIONS: List<Pair<String, String>> = listOf(
     "dotted_rail" to "Puntos Táctiles",
     "smooth_pill" to "Cápsula Suave",
     "squiggly_wave" to "Onda Viva",
+    "dual_wave" to "Onda Doble",
+    "vu_leds" to "Bloques LED",
+    "gradient_ribbon" to "Cinta Gradiente",
+    "retro_track" to "Carril Retro",
     "needle_bar" to "Aguja Estudio",
     "segmented_bars" to "Barras Audio",
     "pixel_blocks" to "Bloques 8-Bit",
@@ -538,8 +542,12 @@ fun NowPlayingCustomSeekbar(
     onDragUpdate: (Double) -> Unit,
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
+    thicknessDp: Float = 4f,
     modifier: Modifier = Modifier
 ) {
+    val thickScale = (thicknessDp / 4f).coerceIn(0.5f, 2.5f)
+    val boxHeight = (28f + (thicknessDp - 4f).coerceAtLeast(0f) * 2.2f).dp
+    val canvasHeight = (22f + (thicknessDp - 4f).coerceAtLeast(0f) * 2.2f).dp
     val waveAmpTarget = if (isPlaying && style == "squiggly_wave") 1f else 0f
     val waveAmp by animateFloatAsState(
         targetValue = waveAmpTarget,
@@ -563,7 +571,7 @@ fun NowPlayingCustomSeekbar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(28.dp)
+            .height(boxHeight)
             .pointerInput(canSeek, durationSec) {
                 if (!canSeek) return@pointerInput
                 detectTapGestures { offset ->
@@ -592,7 +600,7 @@ fun NowPlayingCustomSeekbar(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(22.dp)
+                .height(canvasHeight)
         ) {
             val w = size.width
             val h = size.height
@@ -600,8 +608,116 @@ fun NowPlayingCustomSeekbar(
             val fillW = w * clampedFrac
 
             when (style) {
+                "dual_wave" -> {
+                    val count = 42
+                    val gap = 2.dp.toPx()
+                    val barW = ((w - gap * (count - 1)) / count).coerceAtLeast(2f)
+                    val maxAmp = (h * 0.44f * thickScale.coerceIn(0.65f, 1.15f))
+                    for (i in 0 until count) {
+                        val p = i.toFloat() / (count - 1).toFloat()
+                        val env = 0.25f + 0.75f * sin(p * PI).toFloat()
+                        val mod = 0.38f + 0.62f * abs(sin(i * 1.43f + 0.7f))
+                        val halfH = (maxAmp * env * mod).coerceAtLeast(2.dp.toPx())
+                        val lit = p <= clampedFrac
+                        val x = i * (barW + gap)
+                        drawRoundRect(
+                            color = if (lit) accentColor else Color.White.copy(alpha = 0.18f),
+                            topLeft = Offset(x, cy - halfH),
+                            size = Size(barW, halfH * 2f),
+                            cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                        )
+                    }
+                }
+
+                "vu_leds" -> {
+                    val count = 24
+                    val gap = 2.5.dp.toPx()
+                    val segW = ((w - gap * (count - 1)) / count).coerceAtLeast(2f)
+                    val segH = (thicknessDp * 1.8f).coerceIn(5f, 18f).dp.toPx()
+                    for (i in 0 until count) {
+                        val p = i.toFloat() / (count - 1).toFloat()
+                        val lit = p <= clampedFrac
+                        val ledColor = when {
+                            p < 0.58f -> HiFiColors.AccentBitPerfect
+                            p < 0.82f -> HiFiColors.AccentDsd
+                            else -> accentColor
+                        }
+                        drawRoundRect(
+                            color = if (lit) ledColor else Color.White.copy(alpha = 0.12f),
+                            topLeft = Offset(i * (segW + gap), cy - segH / 2f),
+                            size = Size(segW, segH),
+                            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                        )
+                    }
+                }
+
+                "gradient_ribbon" -> {
+                    val ribbonH = (thicknessDp * 1.25f).coerceIn(2.5f, 12f).dp.toPx()
+                    val cr = CornerRadius(ribbonH / 2f, ribbonH / 2f)
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.14f),
+                        topLeft = Offset(0f, cy - ribbonH / 2f),
+                        size = Size(w, ribbonH),
+                        cornerRadius = cr
+                    )
+                    if (fillW > 2f) {
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(accentColor.copy(alpha = 0.45f), accentColor, Color.White),
+                                startX = 0f,
+                                endX = fillW
+                            ),
+                            topLeft = Offset(0f, cy - ribbonH / 2f),
+                            size = Size(fillW, ribbonH),
+                            cornerRadius = cr
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.35f),
+                            radius = (ribbonH * 0.9f).coerceAtLeast(6.dp.toPx()),
+                            center = Offset(fillW.coerceIn(ribbonH, w - ribbonH), cy)
+                        )
+                    }
+                }
+
+                "retro_track" -> {
+                    val trackH = (thicknessDp * 1.6f).coerceIn(5f, 16f).dp.toPx()
+                    drawRect(
+                        color = Color.Black.copy(alpha = 0.55f),
+                        topLeft = Offset(0f, cy - trackH / 2f),
+                        size = Size(w, trackH)
+                    )
+                    drawRect(
+                        color = accentColor,
+                        topLeft = Offset(1.dp.toPx(), cy - trackH / 2f + 1.dp.toPx()),
+                        size = Size((fillW - 2.dp.toPx()).coerceAtLeast(0f), (trackH - 2.dp.toPx()).coerceAtLeast(1f))
+                    )
+                    drawRect(
+                        color = Color.White.copy(alpha = 0.52f),
+                        topLeft = Offset(0f, cy - trackH / 2f),
+                        size = Size(w, trackH),
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                    val ticks = 10
+                    for (t in 1 until ticks) {
+                        val tx = w * (t.toFloat() / ticks.toFloat())
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.28f),
+                            start = Offset(tx, cy - trackH / 2f),
+                            end = Offset(tx, cy + trackH / 2f),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                    val notchW = (3.5f + thicknessDp * 0.25f).dp.toPx()
+                    val nx = fillW.coerceIn(notchW / 2f, (w - notchW / 2f).coerceAtLeast(notchW / 2f))
+                    drawRect(
+                        color = Color.White,
+                        topLeft = Offset(nx - notchW / 2f, cy - trackH * 0.72f),
+                        size = Size(notchW, trackH * 1.44f)
+                    )
+                }
+
                 "squiggly_wave" -> {
-                    val strokeW = 3.2.dp.toPx()
+                    val strokeW = (thicknessDp * 0.8f).coerceIn(2f, 8f).dp.toPx()
                     // Inactive straight track
                     drawLine(
                         color = Color.White.copy(alpha = 0.20f),
@@ -645,7 +761,7 @@ fun NowPlayingCustomSeekbar(
                 }
 
                 "needle_bar" -> {
-                    val railH = 2.dp.toPx()
+                    val railH = (thicknessDp * 0.5f).coerceIn(1.5f, 6f).dp.toPx()
                     drawRect(
                         color = Color.White.copy(alpha = 0.20f),
                         topLeft = Offset(0f, cy - railH / 2f),
@@ -721,7 +837,7 @@ fun NowPlayingCustomSeekbar(
                 }
 
                 "pill_stem" -> {
-                    val railH = 3.dp.toPx()
+                    val railH = (thicknessDp * 0.75f).coerceIn(2f, 9f).dp.toPx()
                     val cr = CornerRadius(railH / 2f, railH / 2f)
                     drawRoundRect(
                         color = Color.White.copy(alpha = 0.16f),
@@ -761,7 +877,7 @@ fun NowPlayingCustomSeekbar(
                         val lit = (i.toFloat() / (count - 1).toFloat()) <= clampedFrac
                         drawCircle(
                             color = if (lit) accentColor else Color.White.copy(alpha = 0.22f),
-                            radius = if (lit) 2.4.dp.toPx() else 1.7.dp.toPx(),
+                            radius = (if (lit) 2.4f else 1.7f).dp.toPx() * thickScale.coerceIn(0.75f, 1.5f),
                             center = Offset(x, cy)
                         )
                     }
@@ -819,7 +935,7 @@ fun NowPlayingCustomSeekbar(
 
                 else -> {
                     // smooth_pill (default)
-                    val trackH = 4.dp.toPx()
+                    val trackH = thicknessDp.coerceIn(2f, 10f).dp.toPx()
                     val cr = CornerRadius(trackH / 2f, trackH / 2f)
                     drawRoundRect(
                         color = Color.White.copy(alpha = 0.16f),
@@ -833,11 +949,12 @@ fun NowPlayingCustomSeekbar(
                         size = Size(fillW, trackH),
                         cornerRadius = cr
                     )
+                    val thumbR = (if (isDragging) 7f else 5.5f).coerceAtLeast(trackH * 0.65f / density).dp.toPx()
                     drawCircle(
                         color = Color.White,
-                        radius = if (isDragging) 7.dp.toPx() else 5.5.dp.toPx(),
+                        radius = thumbR,
                         center = Offset(
-                            fillW.coerceIn(5.5.dp.toPx(), (w - 5.5.dp.toPx()).coerceAtLeast(5.5.dp.toPx())),
+                            fillW.coerceIn(thumbR, (w - thumbR).coerceAtLeast(thumbR)),
                             cy
                         )
                     )
@@ -1907,13 +2024,42 @@ fun NowPlayingAppearanceSheet(
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npLayoutStyle = v) } }
             )
 
-            // 2. 8 Seekbar Styles
+            // 2. 12 Seekbar Styles + Grosor configurable
             SheetChipSection(
-                label = "Barra de progreso (8)",
+                label = "Barra de progreso (12)",
                 options = NP_SEEKBAR_OPTIONS,
                 selected = design.npSeekbarStyle,
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npSeekbarStyle = v) } }
             )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Grosor de barra", color = HiFiColors.TextSecondary, fontSize = 11.5.sp)
+                    Text("${design.npSeekbarThicknessDp.roundToInt()} dp", color = accent, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = design.npSeekbarThicknessDp,
+                    onValueChange = { th -> KairoDesignStore.update(context) { it.copy(npSeekbarThicknessDp = th) } },
+                    valueRange = 2f..10f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = accent,
+                        activeTrackColor = accent,
+                        inactiveTrackColor = HiFiColors.SurfaceElevated
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            // Tamaños y escala de elementos
+            Text("Tamaños y escala", color = HiFiColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+            SheetScaleSlider("Tamaño de portada", design.npArtworkScale, accent) { v ->
+                KairoDesignStore.update(context) { it.copy(npArtworkScale = v) }
+            }
+            SheetScaleSlider("Tamaño de botones", design.npControlsScale, accent) { v ->
+                KairoDesignStore.update(context) { it.copy(npControlsScale = v) }
+            }
+            SheetScaleSlider("Tamaño de textos", design.npTextScale, accent) { v ->
+                KairoDesignStore.update(context) { it.copy(npTextScale = v) }
+            }
 
             // 3. 8 Icon Packs
             SheetChipSection(
@@ -2147,6 +2293,32 @@ private fun BentoTile(
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun SheetScaleSlider(
+    label: String,
+    value: Float,
+    accent: Color,
+    onChange: (Float) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, color = HiFiColors.TextSecondary, fontSize = 11.sp)
+            Text("${(value * 100f).roundToInt()}%", color = accent, fontFamily = KairoMonoFont, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+        }
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = 0.80f..1.25f,
+            colors = SliderDefaults.colors(
+                thumbColor = accent,
+                activeTrackColor = accent,
+                inactiveTrackColor = HiFiColors.SurfaceElevated
+            ),
+            modifier = Modifier.fillMaxWidth().height(26.dp)
         )
     }
 }

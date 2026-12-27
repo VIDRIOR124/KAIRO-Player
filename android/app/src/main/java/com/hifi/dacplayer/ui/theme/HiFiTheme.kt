@@ -172,7 +172,11 @@ data class KairoDesignConfig(
     val miniShowSeekbar: Boolean = true,
     val miniShowQueue: Boolean = true,
     val npLayoutStyle: String = "classic_card",     // immersive_bleed | tonal_poster | sheet_drawer | classic_card | vinyl_stage | cassette_deck | bento_studio | compact_deck | cyber_hud | pixel_retro
-    val npSeekbarStyle: String = "smooth_pill",     // smooth_pill | pill_stem | dotted_rail | squiggly_wave | needle_bar | segmented_bars | pixel_blocks | neon_glow
+    val npSeekbarStyle: String = "smooth_pill",     // smooth_pill | pill_stem | dotted_rail | squiggly_wave | needle_bar | segmented_bars | pixel_blocks | neon_glow | dual_wave | vu_leds | gradient_ribbon | retro_track
+    val npSeekbarThicknessDp: Float = 4f,           // 2f..10f
+    val npArtworkScale: Float = 1.0f,               // 0.80f..1.25f
+    val npControlsScale: Float = 1.0f,              // 0.80f..1.25f
+    val npTextScale: Float = 1.0f,                  // 0.80f..1.25f
     val npIconPack: String = "rounded",             // rounded | outlined | sharp | bold_glyph | wire_minimal | split_capsule | pixel_retro | tonal_boxes
     val npBackgroundStyle: String = "blur_vivid",   // blur_vivid | blur | gradient | amoled_pure | cyber_grid | crt_scanlines
     val npBlurReactive: Boolean = true,
@@ -224,6 +228,10 @@ object KairoDesignStore {
             miniShowQueue = sp.getBoolean("mini_show_queue", true),
             npLayoutStyle = sp.getString("np_layout_style", "classic_card") ?: "classic_card",
             npSeekbarStyle = sp.getString("np_seekbar_style", "smooth_pill") ?: "smooth_pill",
+            npSeekbarThicknessDp = sp.getFloat("np_seekbar_thickness_dp", 4f).coerceIn(2f, 10f),
+            npArtworkScale = sp.getFloat("np_artwork_scale", 1.0f).coerceIn(0.80f, 1.25f),
+            npControlsScale = sp.getFloat("np_controls_scale", 1.0f).coerceIn(0.80f, 1.25f),
+            npTextScale = sp.getFloat("np_text_scale", 1.0f).coerceIn(0.80f, 1.25f),
             npIconPack = sp.getString("np_icon_pack", "rounded") ?: "rounded",
             npBackgroundStyle = sp.getString("np_background_style", "blur_vivid") ?: "blur_vivid",
             npBlurReactive = sp.getBoolean("np_blur_reactive", true),
@@ -245,6 +253,10 @@ object KairoDesignStore {
             it.copy(
                 cornerRadiusDp = it.cornerRadiusDp.coerceIn(0f, 24f),
                 npBlurIntensity = it.npBlurIntensity.coerceIn(0f, 1f),
+                npSeekbarThicknessDp = it.npSeekbarThicknessDp.coerceIn(2f, 10f),
+                npArtworkScale = it.npArtworkScale.coerceIn(0.80f, 1.25f),
+                npControlsScale = it.npControlsScale.coerceIn(0.80f, 1.25f),
+                npTextScale = it.npTextScale.coerceIn(0.80f, 1.25f),
                 hideBottomBarOnScroll = false
             )
         }
@@ -531,6 +543,10 @@ object KairoDesignStore {
             .putBoolean("mini_show_queue", c.miniShowQueue)
             .putString("np_layout_style", c.npLayoutStyle)
             .putString("np_seekbar_style", c.npSeekbarStyle)
+            .putFloat("np_seekbar_thickness_dp", c.npSeekbarThicknessDp)
+            .putFloat("np_artwork_scale", c.npArtworkScale)
+            .putFloat("np_controls_scale", c.npControlsScale)
+            .putFloat("np_text_scale", c.npTextScale)
             .putString("np_icon_pack", c.npIconPack)
             .putString("np_background_style", c.npBackgroundStyle)
             .putBoolean("np_blur_reactive", c.npBlurReactive)

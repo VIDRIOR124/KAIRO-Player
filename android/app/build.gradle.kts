@@ -1,8 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val tgApiId = localProps.getProperty("TELEGRAM_API_ID")?.trim()?.toIntOrNull() ?: 0
+val tgApiHash = localProps.getProperty("TELEGRAM_API_HASH")?.trim()?.replace("\"", "") ?: ""
 
 android {
     namespace = "com.hifi.dacplayer"
@@ -12,9 +21,11 @@ android {
         applicationId = "com.hifi.dacplayer"
         minSdk = 26     // Android 8.0 — USB Host APIs stable
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.6.6-alpha"
+        versionCode = 21
+        versionName = "0.6.7-alpha"
         base.archivesName.set("KAIROPlayer")
+        buildConfigField("int", "TELEGRAM_API_ID", tgApiId.toString())
+        buildConfigField("String", "TELEGRAM_API_HASH", "\"$tgApiHash\"")
 
         externalNativeBuild {
             cmake {
@@ -120,6 +131,10 @@ dependencies {
     // Media3 ExoPlayer — motor robusto para Radio en vivo (Icecast/Shoutcast, AAC+, MP3, FLAC, OGG, HLS)
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
+
+    // TDLib (MTProto) prebuilt multi-ABI AAR + Kotlin Coroutines wrapper
+    implementation("io.github.tdlib-android:core:0.1.7")
+    implementation("io.github.tdlib-android:ktx:0.1.7")
 
     // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")

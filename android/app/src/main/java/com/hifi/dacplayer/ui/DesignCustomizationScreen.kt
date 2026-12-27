@@ -590,11 +590,79 @@ fun DesignCustomizationScreen(
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npLayoutStyle = v) } }
             )
             StudioOptionRow(
-                label = "Barra de progreso (Now Playing)",
+                label = "Barra de progreso (12)",
                 options = NP_SEEKBAR_OPTIONS,
                 selected = cfg.npSeekbarStyle,
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npSeekbarStyle = v) } }
             )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Grosor de barra de progreso", color = HiFiColors.TextSecondary, fontSize = 11.5.sp)
+                    Text("${cfg.npSeekbarThicknessDp.roundToInt()} dp", color = HiFiColors.AccentNowPlaying, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = cfg.npSeekbarThicknessDp,
+                    onValueChange = { th -> KairoDesignStore.update(context) { it.copy(npSeekbarThicknessDp = th) } },
+                    valueRange = 2f..10f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = HiFiColors.AccentNowPlaying,
+                        activeTrackColor = HiFiColors.AccentNowPlaying,
+                        inactiveTrackColor = HiFiColors.SurfaceElevated
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Tamaño de portada (Now Playing)", color = HiFiColors.TextSecondary, fontSize = 11.5.sp)
+                    Text("${(cfg.npArtworkScale * 100f).roundToInt()}%", color = HiFiColors.AccentNowPlaying, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = cfg.npArtworkScale,
+                    onValueChange = { v -> KairoDesignStore.update(context) { it.copy(npArtworkScale = v) } },
+                    valueRange = 0.80f..1.25f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = HiFiColors.AccentNowPlaying,
+                        activeTrackColor = HiFiColors.AccentNowPlaying,
+                        inactiveTrackColor = HiFiColors.SurfaceElevated
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Tamaño de botones (Now Playing)", color = HiFiColors.TextSecondary, fontSize = 11.5.sp)
+                    Text("${(cfg.npControlsScale * 100f).roundToInt()}%", color = HiFiColors.AccentNowPlaying, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = cfg.npControlsScale,
+                    onValueChange = { v -> KairoDesignStore.update(context) { it.copy(npControlsScale = v) } },
+                    valueRange = 0.80f..1.25f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = HiFiColors.AccentNowPlaying,
+                        activeTrackColor = HiFiColors.AccentNowPlaying,
+                        inactiveTrackColor = HiFiColors.SurfaceElevated
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Tamaño de textos (Now Playing)", color = HiFiColors.TextSecondary, fontSize = 11.5.sp)
+                    Text("${(cfg.npTextScale * 100f).roundToInt()}%", color = HiFiColors.AccentNowPlaying, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = cfg.npTextScale,
+                    onValueChange = { v -> KairoDesignStore.update(context) { it.copy(npTextScale = v) } },
+                    valueRange = 0.80f..1.25f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = HiFiColors.AccentNowPlaying,
+                        activeTrackColor = HiFiColors.AccentNowPlaying,
+                        inactiveTrackColor = HiFiColors.SurfaceElevated
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             StudioOptionRow(
                 label = "Paquete de íconos (Now Playing)",
                 options = NP_ICON_PACK_OPTIONS,

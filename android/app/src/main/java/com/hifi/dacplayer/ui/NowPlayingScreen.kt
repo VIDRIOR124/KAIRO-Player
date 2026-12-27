@@ -511,7 +511,7 @@ fun NowPlayingScreen(
                 controller = controller,
                 displayTitle = displayTitle,
                 artScale = artScale,
-                coverHeight = (screenH * 0.58f).coerceIn(320.dp, 540.dp),
+                coverHeight = (screenH * 0.58f * design.npArtworkScale).coerceIn(280.dp, 620.dp),
                 modifier = Modifier.align(Alignment.TopCenter)
             )
         }
@@ -520,11 +520,12 @@ fun NowPlayingScreen(
         val isTonalPoster = design.npLayoutStyle == "tonal_poster" && centerMode == NowPlayingCenterMode.ARTWORK && !isWideTablet
         val isSheetDrawer = design.npLayoutStyle == "sheet_drawer" && centerMode == NowPlayingCenterMode.ARTWORK && !isWideTablet
         val hPad = if (isTonalPoster) 18.dp else if (isImmersiveBleed) 16.dp else if (isCompact) 18.dp else 28.dp
-        val artBoxSize = if (isWideTablet) {
+        val baseArtBoxSize = if (isWideTablet) {
             minOf(screenW * 0.34f, screenH * 0.44f, 360.dp).coerceAtLeast(200.dp)
         } else {
             minOf(screenW - hPad * 2, screenH * (if (isCompact) 0.36f else 0.42f), 360.dp).coerceAtLeast(180.dp)
         }
+        val artBoxSize = (baseArtBoxSize * design.npArtworkScale).coerceIn(150.dp, screenW - hPad)
 
         Column(
             modifier = Modifier
@@ -1087,7 +1088,7 @@ fun NowPlayingScreen(
                             outputName = outputName,
                             volumePercent = uiState.volumePercent,
                             fullBleedHandledExternally = useFullBleedEdgeCover,
-                            fullBleedSpacerHeight = (screenH * 0.38f).coerceIn(220.dp, 370.dp)
+                            fullBleedSpacerHeight = (screenH * 0.38f * design.npArtworkScale).coerceIn(180.dp, 460.dp)
                         )
                     }
                 }
@@ -1101,7 +1102,7 @@ fun NowPlayingScreen(
                 exit = fadeOut(tween(180)) + shrinkVertically(tween(200))
             ) {
                 val centerHeader = design.npLayoutStyle == "immersive_bleed" || design.npLayoutStyle == "vinyl_stage"
-                val titleScale = KairoFontScale.coerceIn(0.70f, 1.12f)
+                val titleScale = (KairoFontScale * design.npTextScale).coerceIn(0.62f, 1.38f)
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Spacer(modifier = Modifier.height(if (design.npLayoutStyle == "immersive_bleed") 18.dp else 26.dp))
                     Row(
@@ -1222,7 +1223,8 @@ fun NowPlayingScreen(
                                 isDragging = false
                                 controller.seekTo(dragPos.toDouble())
                             },
-                            onDragCancel = { isDragging = false }
+                            onDragCancel = { isDragging = false },
+                            thicknessDp = design.npSeekbarThicknessDp
                         )
 
                         // Tiempos + Cápsula técnica Lossless / DSD
@@ -1307,6 +1309,7 @@ fun NowPlayingScreen(
                     Modifier.size(sz)
                 }
             }
+            val ctrlScale = design.npControlsScale.coerceIn(0.80f, 1.25f)
             if (isSplitCapsule) {
                 // Chunky 3-pill tonal transport row (signature expressive style)
                 Row(
@@ -1317,7 +1320,7 @@ fun NowPlayingScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(64.dp)
+                            .height((64f * ctrlScale).dp)
                             .clip(RoundedCornerShape(22.dp))
                             .background(Color.White.copy(alpha = 0.14f))
                             .clickable { controller.skipPrevious() },
@@ -1327,14 +1330,14 @@ fun NowPlayingScreen(
                             slot = NpIconSlot.PREV,
                             iconPack = iconPack,
                             tint = Color.White,
-                            size = 28.dp,
+                            size = (28f * ctrlScale).dp,
                             contentDescription = "Previous"
                         )
                     }
                     Box(
                         modifier = Modifier
                             .weight(1.42f)
-                            .height(64.dp)
+                            .height((64f * ctrlScale).dp)
                             .clip(RoundedCornerShape(if (isPlayingNow) 22.dp else 32.dp))
                             .background(
                                 if (isRemote || dsd.isActive || track != null) HiFiColors.AccentNowPlaying
@@ -1347,14 +1350,14 @@ fun NowPlayingScreen(
                             slot = if (isPlayingNow) NpIconSlot.PAUSE else NpIconSlot.PLAY,
                             iconPack = iconPack,
                             tint = HiFiColors.AccentOnFill,
-                            size = 32.dp,
+                            size = (32f * ctrlScale).dp,
                             contentDescription = if (isPlayingNow) "Pause" else "Play"
                         )
                     }
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(64.dp)
+                            .height((64f * ctrlScale).dp)
                             .clip(RoundedCornerShape(22.dp))
                             .background(Color.White.copy(alpha = 0.14f))
                             .clickable { controller.skipNext() },
@@ -1364,7 +1367,7 @@ fun NowPlayingScreen(
                             slot = NpIconSlot.NEXT,
                             iconPack = iconPack,
                             tint = Color.White,
-                            size = 28.dp,
+                            size = (28f * ctrlScale).dp,
                             contentDescription = "Next"
                         )
                     }
@@ -1446,14 +1449,14 @@ fun NowPlayingScreen(
                 }
 
                 Box(
-                    modifier = btnBoxModifier(54.dp).clickable { controller.skipPrevious() },
+                    modifier = btnBoxModifier((54f * ctrlScale).dp).clickable { controller.skipPrevious() },
                     contentAlignment = Alignment.Center
                 ) {
                     NowPlayingTransportIcon(
                         slot = NpIconSlot.PREV,
                         iconPack = iconPack,
                         tint = Color.White,
-                        size = if (iconPack == "pixel_retro") 28.dp else 34.dp,
+                        size = ((if (iconPack == "pixel_retro") 28f else 34f) * ctrlScale).dp,
                         contentDescription = "Previous"
                     )
                 }
@@ -1463,13 +1466,13 @@ fun NowPlayingScreen(
                 val isBlockPlay = design.npPlayStyle == "block"
                 val resolvedCorner = when {
                     isBlockPlay -> KairoRadii.Control.coerceAtMost(4.dp)
-                    isCirclePlay -> 34.dp
+                    isCirclePlay -> (34f * ctrlScale).dp
                     else -> playPillCorner
                 }
                 Box(
                     modifier = Modifier
-                        .width(if (isBlockPlay) 76.dp else if (isCirclePlay) 68.dp else if (isMinimalPlay) 68.dp else 82.dp)
-                        .height(if (isCirclePlay) 68.dp else 58.dp)
+                        .width(((if (isBlockPlay) 76f else if (isCirclePlay) 68f else if (isMinimalPlay) 68f else 82f) * ctrlScale).dp)
+                        .height(((if (isCirclePlay) 68f else 58f) * ctrlScale).dp)
                         .clip(RoundedCornerShape(resolvedCorner))
                         .background(
                             when {
@@ -1508,25 +1511,25 @@ fun NowPlayingScreen(
                                 isMinimalPlay -> Color.White
                                 else -> HiFiColors.AccentOnFill
                             },
-                            size = when {
-                                iconPack == "pixel_retro" -> if (isMinimalPlay) 36.dp else 28.dp
-                                isMinimalPlay -> 50.dp
-                                else -> 36.dp
-                            },
+                            size = (when {
+                                iconPack == "pixel_retro" -> if (isMinimalPlay) 36f else 28f
+                                isMinimalPlay -> 50f
+                                else -> 36f
+                            } * ctrlScale).dp,
                             contentDescription = if (playing) "Pause" else "Play"
                         )
                     }
                 }
 
                 Box(
-                    modifier = btnBoxModifier(54.dp).clickable { controller.skipNext() },
+                    modifier = btnBoxModifier((54f * ctrlScale).dp).clickable { controller.skipNext() },
                     contentAlignment = Alignment.Center
                 ) {
                     NowPlayingTransportIcon(
                         slot = NpIconSlot.NEXT,
                         iconPack = iconPack,
                         tint = Color.White,
-                        size = if (iconPack == "pixel_retro") 28.dp else 34.dp,
+                        size = ((if (iconPack == "pixel_retro") 28f else 34f) * ctrlScale).dp,
                         contentDescription = "Next"
                     )
                 }

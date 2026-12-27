@@ -591,28 +591,30 @@ fun HiFiPlayerScreen(
                                         exit = fadeOut(tween(120)) + shrinkVertically(tween(150))
                                     ) {
                                         KairoSubTabBar(
-                                            tabs = listOf(AppI18n.tr("subtab_repos"), AppI18n.tr("subtab_connect")),
-                                            selectedIndex = networkSubTab,
+                                            tabs = listOf(AppI18n.tr("subtab_repos"), AppI18n.tr("subtab_connect"), "Telegram"),
+                                            selectedIndex = networkSubTab.coerceIn(0, 2),
                                             onSelect = { networkSubTab = it }
                                         )
                                     }
                                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                         AnimatedContent(
-                                            targetState = networkSubTab,
+                                            targetState = networkSubTab.coerceIn(0, 2),
                                             transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
                                             label = "networkSubTransition"
                                         ) { sub ->
-                                            if (sub == 0) {
-                                                RepositoriesScreen(
+                                            when (sub) {
+                                                0 -> RepositoriesScreen(
                                                     uiState = uiState,
                                                     controller = controller,
                                                     onPickMusicFolder = onPickMusicFolder
                                                 )
-                                            } else {
-                                                NetworkConnectTabContent(
+                                                1 -> NetworkConnectTabContent(
                                                     uiState = uiState,
                                                     controller = controller,
                                                     onOpenConnectDialog = { showConnectDialog = true }
+                                                )
+                                                else -> com.hifi.dacplayer.telegram.mtproto.TelegramClientScreen(
+                                                    controller = controller
                                                 )
                                             }
                                         }
