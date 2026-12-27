@@ -1,0 +1,1468 @@
+package com.hifi.dacplayer.ui
+
+import android.graphics.Bitmap
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.sharp.QueueMusic
+import androidx.compose.material.icons.automirrored.sharp.VolumeOff
+import androidx.compose.material.icons.automirrored.sharp.VolumeUp
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Lyrics
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.RepeatOne
+import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.sharp.AutoAwesome
+import androidx.compose.material.icons.sharp.Lyrics
+import androidx.compose.material.icons.sharp.Pause
+import androidx.compose.material.icons.sharp.PlayArrow
+import androidx.compose.material.icons.sharp.Repeat
+import androidx.compose.material.icons.sharp.RepeatOne
+import androidx.compose.material.icons.sharp.Shuffle
+import androidx.compose.material.icons.sharp.SkipNext
+import androidx.compose.material.icons.sharp.SkipPrevious
+import androidx.compose.material.icons.sharp.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hifi.dacplayer.library.LibraryTrack
+import com.hifi.dacplayer.ui.theme.HiFiColors
+import com.hifi.dacplayer.ui.theme.KairoActiveFont
+import com.hifi.dacplayer.ui.theme.KairoDesignConfig
+import com.hifi.dacplayer.ui.theme.KairoDesignStore
+import com.hifi.dacplayer.ui.theme.KairoFontOptions
+import com.hifi.dacplayer.ui.theme.KairoMonoFont
+import com.hifi.dacplayer.ui.theme.KairoRadii
+import com.hifi.dacplayer.ui.theme.kairoFontFamilyFor
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+enum class NpIconSlot {
+    PLAY, PAUSE, PREV, NEXT, SHUFFLE, SHUFFLE_SMART, REPEAT, REPEAT_ONE, LYRICS, QUEUE, EQ, VOLUME_ON, VOLUME_OFF
+}
+
+val NP_LAYOUT_OPTIONS: List<Pair<String, String>> = listOf(
+    "immersive_bleed" to "Editorial Fluido",
+    "classic_card" to "Clásico Moderno",
+    "vinyl_stage" to "Disco Giratorio",
+    "compact_deck" to "Consola Hi-Fi",
+    "cyber_hud" to "HUD Neón",
+    "pixel_retro" to "Cartucho 8/16-Bit"
+)
+
+val NP_SEEKBAR_OPTIONS: List<Pair<String, String>> = listOf(
+    "smooth_pill" to "Cápsula Suave",
+    "squiggly_wave" to "Onda Viva",
+    "needle_bar" to "Aguja Estudio",
+    "segmented_bars" to "Barras Audio",
+    "pixel_blocks" to "Bloques 8-Bit",
+    "neon_glow" to "Láser Neón"
+)
+
+val NP_ICON_PACK_OPTIONS: List<Pair<String, String>> = listOf(
+    "rounded" to "Redondeados",
+    "outlined" to "Contorno",
+    "sharp" to "Geométricos",
+    "pixel_retro" to "Pixel 8-Bit",
+    "tonal_boxes" to "Cajas Táctiles"
+)
+
+val NP_BACKGROUND_OPTIONS: List<Pair<String, String>> = listOf(
+    "blur" to "Blur Portada",
+    "gradient" to "Degradado",
+    "amoled_pure" to "OLED Puro",
+    "cyber_grid" to "Grid Cyber",
+    "crt_scanlines" to "Scanlines CRT"
+)
+
+val NP_ARTWORK_OPTIONS: List<Pair<String, String>> = listOf(
+    "rounded" to "Redondeada",
+    "square" to "Cuadrada",
+    "glow" to "Glow",
+    "circle" to "Circular"
+)
+
+val NP_PLAY_STYLE_OPTIONS: List<Pair<String, String>> = listOf(
+    "morphing_pill" to "Cápsula",
+    "circle" to "Círculo",
+    "block" to "Bloque",
+    "minimal_icon" to "Minimal"
+)
+
+private val QUICK_STYLE_SHORTCUTS: List<Pair<String, String>> = listOf(
+    "expressive" to "Editorial",
+    "cyber_2099" to "Distrito Neón",
+    "pixel_8bit" to "8-Bit",
+    "arcade_16bit" to "16-Bit",
+    "acid_brutal" to "Brutalista",
+    "crt_phosphor" to "CRT",
+    "warm_collector" to "Disco Cálido",
+    "vapor_drive" to "Turbo 1984"
+)
+
+private val WAVEFORM_BAR_HEIGHTS = FloatArray(36) { i ->
+    val p = i.toFloat() / 35f
+    val env = 0.35f + 0.65f * sin(p * PI).toFloat()
+    val mod = 0.48f + 0.52f * abs(sin(i * 1.71f + 0.4f))
+    (env * mod).coerceIn(0.18f, 1.0f)
+}
+
+/**
+ * Fondo visual modular de Now Playing (5 modos + waveform opcional).
+ */
+@Composable
+fun NowPlayingBackgroundLayer(
+    design: KairoDesignConfig,
+    artBitmap: Bitmap?,
+    parallaxState: State<Offset>,
+    bgTop: Color,
+    bgMid: Color,
+    waveformContent: @Composable () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = HiFiColors.AccentNowPlaying
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                if (design.npBackgroundStyle == "amoled_pure") Color.Black
+                else HiFiColors.Background
+            )
+    ) {
+        when (design.npBackgroundStyle) {
+            "blur" -> {
+                Crossfade(
+                    targetState = artBitmap,
+                    animationSpec = tween(650),
+                    label = "ambientArt"
+                ) { bmp ->
+                    if (bmp != null) {
+                        val imgBmp = remember(bmp) { bmp.asImageBitmap() }
+                        Image(
+                            bitmap = imgBmp,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val p = parallaxState.value
+                                    scaleX = 1.42f
+                                    scaleY = 1.42f
+                                    translationX = p.x * 22.dp.toPx()
+                                    translationY = p.y * 16.dp.toPx()
+                                }
+                                .blur(
+                                    (design.npBlurIntensity * 95f).coerceIn(0f, 95f).dp,
+                                    edgeTreatment = BlurredEdgeTreatment.Unbounded
+                                )
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xD40D0E11),
+                                    Color(0xE00D0E11),
+                                    Color(0xF50D0E11)
+                                )
+                            )
+                        )
+                )
+            }
+
+            "gradient" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    bgTop.copy(alpha = 0.52f),
+                                    bgMid.copy(alpha = 0.34f),
+                                    Color(0xFF090A0D)
+                                )
+                            )
+                        )
+                )
+            }
+
+            "amoled_pure" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                )
+            }
+
+            "cyber_grid" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    HiFiColors.Background,
+                                    accent.copy(alpha = 0.14f),
+                                    HiFiColors.Background
+                                )
+                            )
+                        )
+                )
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val horizonY = h * 0.58f
+                    // Upper ambient neon glow
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(accent.copy(alpha = 0.18f), Color.Transparent),
+                            center = Offset(w * 0.5f, h * 0.24f),
+                            radius = w * 0.65f
+                        ),
+                        radius = w * 0.65f,
+                        center = Offset(w * 0.5f, h * 0.24f)
+                    )
+                    // Horizon line
+                    drawLine(
+                        color = accent.copy(alpha = 0.42f),
+                        start = Offset(0f, horizonY),
+                        end = Offset(w, horizonY),
+                        strokeWidth = 1.5.dp.toPx()
+                    )
+                    // Horizontal perspective grid lines
+                    val hRows = 9
+                    for (i in 1..hRows) {
+                        val t = (i.toFloat() / hRows.toFloat())
+                        val y = horizonY + (h - horizonY) * (t * t)
+                        drawLine(
+                            color = accent.copy(alpha = 0.10f + 0.18f * t),
+                            start = Offset(0f, y),
+                            end = Offset(w, y),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                    // Perspective radiating lines
+                    val vCols = 8
+                    val vpX = w * 0.5f
+                    for (i in -vCols..vCols) {
+                        val bottomX = vpX + i * (w / 7f)
+                        val topX = vpX + i * (w / 32f)
+                        drawLine(
+                            color = accent.copy(alpha = 0.16f),
+                            start = Offset(topX, horizonY),
+                            end = Offset(bottomX, h),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                }
+            }
+
+            "crt_scanlines" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    accent.copy(alpha = 0.13f),
+                                    HiFiColors.Background
+                                ),
+                                radius = 1200f
+                            )
+                        )
+                )
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val step = 3.dp.toPx().coerceAtLeast(3f)
+                    var y = 0f
+                    val scanColor = Color.Black.copy(alpha = 0.34f)
+                    while (y < size.height) {
+                        drawLine(
+                            color = scanColor,
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                        y += step
+                    }
+                }
+            }
+        }
+
+        if (design.npWaveformEnabled) {
+            waveformContent()
+        }
+    }
+}
+
+/**
+ * Barra de progreso interactiva con 6 estilos visuales reales (tap + drag).
+ */
+@Composable
+fun NowPlayingCustomSeekbar(
+    style: String,
+    progressFrac: Float,
+    isPlaying: Boolean,
+    isDragging: Boolean,
+    canSeek: Boolean,
+    durationSec: Double,
+    accentColor: Color,
+    onSeekTo: (Double) -> Unit,
+    onDragStart: (Double) -> Unit,
+    onDragUpdate: (Double) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val waveAmpTarget = if (isPlaying && style == "squiggly_wave") 1f else 0f
+    val waveAmp by animateFloatAsState(
+        targetValue = waveAmpTarget,
+        animationSpec = tween(320),
+        label = "sqWaveAmp"
+    )
+    val inf = rememberInfiniteTransition(label = "sqWavePhase")
+    val wavePhase by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI.toFloat()),
+        animationSpec = infiniteRepeatable(
+            animation = tween(1150, easing = LinearEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+        ),
+        label = "sqPhase"
+    )
+
+    val wavePath = remember { Path() }
+    val clampedFrac = progressFrac.coerceIn(0f, 1f)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .pointerInput(canSeek, durationSec) {
+                if (!canSeek) return@pointerInput
+                detectTapGestures { offset ->
+                    val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    onSeekTo(frac * durationSec)
+                }
+            }
+            .pointerInput(canSeek, durationSec) {
+                if (!canSeek) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        onDragStart(frac * durationSec)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        onDragUpdate(frac * durationSec)
+                    },
+                    onDragEnd = { onDragEnd() },
+                    onDragCancel = { onDragCancel() }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp)
+        ) {
+            val w = size.width
+            val h = size.height
+            val cy = h / 2f
+            val fillW = w * clampedFrac
+
+            when (style) {
+                "squiggly_wave" -> {
+                    val strokeW = 3.2.dp.toPx()
+                    // Inactive straight track
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.20f),
+                        start = Offset(fillW.coerceAtLeast(0f), cy),
+                        end = Offset(w, cy),
+                        strokeWidth = strokeW,
+                        cap = StrokeCap.Round
+                    )
+                    // Active sine wave track
+                    if (fillW > 2f) {
+                        wavePath.reset()
+                        val ampPx = 3.6.dp.toPx() * waveAmp
+                        val wavelengthPx = 28.dp.toPx()
+                        val stepPx = 3.dp.toPx()
+                        var x = 0f
+                        while (x <= fillW) {
+                            val y = cy + sin((x / wavelengthPx) * (2f * PI.toFloat()) - wavePhase) * ampPx
+                            if (x == 0f) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+                            x += stepPx
+                        }
+                        if (x - stepPx < fillW) {
+                            val yEnd = cy + sin((fillW / wavelengthPx) * (2f * PI.toFloat()) - wavePhase) * ampPx
+                            wavePath.lineTo(fillW, yEnd)
+                        }
+                        drawPath(
+                            path = wavePath,
+                            color = accentColor,
+                            style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                    }
+                    // Vertical capsule handle
+                    val thumbW = if (isDragging) 5.dp.toPx() else 3.8.dp.toPx()
+                    val thumbH = if (isDragging) 18.dp.toPx() else 14.dp.toPx()
+                    val tx = fillW.coerceIn(thumbW / 2f, (w - thumbW / 2f).coerceAtLeast(thumbW / 2f))
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(tx - thumbW / 2f, cy - thumbH / 2f),
+                        size = Size(thumbW, thumbH),
+                        cornerRadius = CornerRadius(thumbW / 2f, thumbW / 2f)
+                    )
+                }
+
+                "needle_bar" -> {
+                    val railH = 2.dp.toPx()
+                    drawRect(
+                        color = Color.White.copy(alpha = 0.20f),
+                        topLeft = Offset(0f, cy - railH / 2f),
+                        size = Size(w, railH)
+                    )
+                    drawRect(
+                        color = accentColor,
+                        topLeft = Offset(0f, cy - railH / 2f),
+                        size = Size(fillW, railH)
+                    )
+                    val needleW = if (isDragging) 3.5.dp.toPx() else 2.5.dp.toPx()
+                    val needleH = if (isDragging) 20.dp.toPx() else 16.dp.toPx()
+                    val nx = fillW.coerceIn(needleW / 2f, (w - needleW / 2f).coerceAtLeast(needleW / 2f))
+                    drawRect(
+                        color = Color.White,
+                        topLeft = Offset(nx - needleW / 2f, cy - needleH / 2f),
+                        size = Size(needleW, needleH)
+                    )
+                    drawRect(
+                        color = accentColor,
+                        topLeft = Offset(nx - needleW / 2f, cy - needleH / 2f),
+                        size = Size(needleW, 4.dp.toPx())
+                    )
+                }
+
+                "segmented_bars" -> {
+                    val count = WAVEFORM_BAR_HEIGHTS.size
+                    val gap = 2.5.dp.toPx()
+                    val barW = ((w - gap * (count - 1)) / count).coerceAtLeast(2f)
+                    for (i in 0 until count) {
+                        val barX = i * (barW + gap)
+                        val barH = (h * 0.88f * WAVEFORM_BAR_HEIGHTS[i]).coerceAtLeast(3.dp.toPx())
+                        val lit = (i.toFloat() / count.toFloat()) <= clampedFrac
+                        val activeHead = abs((barX + barW * 0.5f) - fillW) <= barW
+                        drawRoundRect(
+                            color = when {
+                                activeHead && isDragging -> Color.White
+                                lit -> accentColor
+                                else -> Color.White.copy(alpha = 0.18f)
+                            },
+                            topLeft = Offset(barX, cy - barH / 2f),
+                            size = Size(barW, barH),
+                            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                        )
+                    }
+                }
+
+                "pixel_blocks" -> {
+                    val count = 18
+                    val gap = 3.dp.toPx()
+                    val blockW = ((w - gap * (count - 1)) / count).coerceAtLeast(3f)
+                    val blockH = if (isDragging) 12.dp.toPx() else 10.dp.toPx()
+                    for (i in 0 until count) {
+                        val bx = i * (blockW + gap)
+                        val lit = (i.toFloat() / count.toFloat()) < clampedFrac || (clampedFrac >= 0.99f)
+                        val isCursor = i == (clampedFrac * (count - 1)).roundToInt() && clampedFrac > 0f
+                        drawRect(
+                            color = when {
+                                isCursor -> Color.White
+                                lit -> accentColor
+                                else -> Color.White.copy(alpha = 0.12f)
+                            },
+                            topLeft = Offset(bx, cy - blockH / 2f),
+                            size = Size(blockW, blockH)
+                        )
+                        drawRect(
+                            color = if (lit || isCursor) Color.Black.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.22f),
+                            topLeft = Offset(bx, cy - blockH / 2f),
+                            size = Size(blockW, blockH),
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                    }
+                }
+
+                "neon_glow" -> {
+                    val railH = 3.dp.toPx()
+                    drawRect(
+                        color = Color.White.copy(alpha = 0.14f),
+                        topLeft = Offset(0f, cy - railH / 2f),
+                        size = Size(w, railH)
+                    )
+                    // Outer neon halo
+                    drawRect(
+                        color = accentColor.copy(alpha = 0.30f),
+                        topLeft = Offset(0f, cy - 5.dp.toPx()),
+                        size = Size(fillW, 10.dp.toPx())
+                    )
+                    drawRect(
+                        color = accentColor.copy(alpha = 0.65f),
+                        topLeft = Offset(0f, cy - 2.5.dp.toPx()),
+                        size = Size(fillW, 5.dp.toPx())
+                    )
+                    // Bright inner laser core
+                    drawRect(
+                        color = Color.White,
+                        topLeft = Offset(0f, cy - 0.9.dp.toPx()),
+                        size = Size(fillW, 1.8.dp.toPx())
+                    )
+                    // Diamond spark marker
+                    val d = if (isDragging) 7.5.dp.toPx() else 5.5.dp.toPx()
+                    val mx = fillW.coerceIn(d, (w - d).coerceAtLeast(d))
+                    val diamond = Path().apply {
+                        moveTo(mx, cy - d)
+                        lineTo(mx + d, cy)
+                        lineTo(mx, cy + d)
+                        lineTo(mx - d, cy)
+                        close()
+                    }
+                    drawPath(diamond, color = accentColor)
+                    val inner = d * 0.48f
+                    val core = Path().apply {
+                        moveTo(mx, cy - inner)
+                        lineTo(mx + inner, cy)
+                        lineTo(mx, cy + inner)
+                        lineTo(mx - inner, cy)
+                        close()
+                    }
+                    drawPath(core, color = Color.White)
+                }
+
+                else -> {
+                    // smooth_pill (default)
+                    val trackH = 4.dp.toPx()
+                    val cr = CornerRadius(trackH / 2f, trackH / 2f)
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.16f),
+                        topLeft = Offset(0f, cy - trackH / 2f),
+                        size = Size(w, trackH),
+                        cornerRadius = cr
+                    )
+                    drawRoundRect(
+                        color = accentColor,
+                        topLeft = Offset(0f, cy - trackH / 2f),
+                        size = Size(fillW, trackH),
+                        cornerRadius = cr
+                    )
+                    drawCircle(
+                        color = Color.White,
+                        radius = if (isDragging) 7.dp.toPx() else 5.5.dp.toPx(),
+                        center = Offset(
+                            fillW.coerceIn(5.5.dp.toPx(), (w - 5.5.dp.toPx()).coerceAtLeast(5.5.dp.toPx())),
+                            cy
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Iconos de transporte y utilidades para los 5 paquetes de iconos (incluido Pixel 8-Bit en Canvas).
+ */
+@Composable
+fun NowPlayingTransportIcon(
+    slot: NpIconSlot,
+    iconPack: String,
+    tint: Color,
+    size: Dp,
+    contentDescription: String? = null
+) {
+    if (iconPack == "pixel_retro" && slot in setOf(
+            NpIconSlot.PLAY, NpIconSlot.PAUSE, NpIconSlot.PREV, NpIconSlot.NEXT,
+            NpIconSlot.SHUFFLE, NpIconSlot.SHUFFLE_SMART, NpIconSlot.REPEAT, NpIconSlot.REPEAT_ONE
+        )
+    ) {
+        val grid: List<String> = when (slot) {
+            NpIconSlot.PLAY -> listOf(
+                ".##.....",
+                ".####...",
+                ".######.",
+                ".#######",
+                ".#######",
+                ".######.",
+                ".####...",
+                ".##....."
+            )
+            NpIconSlot.PAUSE -> listOf(
+                ".##..##.",
+                ".##..##.",
+                ".##..##.",
+                ".##..##.",
+                ".##..##.",
+                ".##..##.",
+                ".##..##.",
+                ".##..##."
+            )
+            NpIconSlot.PREV -> listOf(
+                "##...##.",
+                "##..###.",
+                "##.####.",
+                "#######.",
+                "#######.",
+                "##.####.",
+                "##..###.",
+                "##...##."
+            )
+            NpIconSlot.NEXT -> listOf(
+                ".##...##",
+                ".###..##",
+                ".####.##",
+                ".#######",
+                ".#######",
+                ".####.##",
+                ".###..##",
+                ".##...##"
+            )
+            NpIconSlot.SHUFFLE, NpIconSlot.SHUFFLE_SMART -> listOf(
+                ".....#..",
+                "##..####",
+                "..#.#...",
+                "...#....",
+                "...#....",
+                "..#.#...",
+                "##..####",
+                ".....#.."
+            )
+            NpIconSlot.REPEAT -> listOf(
+                "......#.",
+                ".#######",
+                ".#....#.",
+                ".#......",
+                "......#.",
+                ".#....#.",
+                "#######.",
+                ".#......"
+            )
+            NpIconSlot.REPEAT_ONE -> listOf(
+                "......#.",
+                ".#######",
+                ".#.###..",
+                ".#..#...",
+                "....#.#.",
+                ".#.###..",
+                "#######.",
+                ".#......"
+            )
+            else -> emptyList()
+        }
+        Canvas(modifier = Modifier.size(size)) {
+            val rows = grid.size
+            val cols = grid.firstOrNull()?.length ?: 8
+            val cellW = this.size.width / cols
+            val cellH = this.size.height / rows
+            for (r in 0 until rows) {
+                val row = grid[r]
+                for (c in 0 until minOf(cols, row.length)) {
+                    if (row[c] == '#') {
+                        drawRect(
+                            color = tint,
+                            topLeft = Offset(c * cellW, r * cellH),
+                            size = Size(cellW + 0.4f, cellH + 0.4f)
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val vec = when (iconPack) {
+        "outlined" -> when (slot) {
+            NpIconSlot.PLAY -> Icons.Outlined.PlayArrow
+            NpIconSlot.PAUSE -> Icons.Outlined.Pause
+            NpIconSlot.PREV -> Icons.Outlined.SkipPrevious
+            NpIconSlot.NEXT -> Icons.Outlined.SkipNext
+            NpIconSlot.SHUFFLE -> Icons.Outlined.Shuffle
+            NpIconSlot.SHUFFLE_SMART -> Icons.Outlined.AutoAwesome
+            NpIconSlot.REPEAT -> Icons.Outlined.Repeat
+            NpIconSlot.REPEAT_ONE -> Icons.Outlined.RepeatOne
+            NpIconSlot.LYRICS -> Icons.Outlined.Lyrics
+            NpIconSlot.QUEUE -> Icons.AutoMirrored.Outlined.QueueMusic
+            NpIconSlot.EQ -> Icons.Outlined.Tune
+            NpIconSlot.VOLUME_ON -> Icons.AutoMirrored.Outlined.VolumeUp
+            NpIconSlot.VOLUME_OFF -> Icons.AutoMirrored.Outlined.VolumeOff
+        }
+        "sharp", "tonal_boxes", "pixel_retro" -> when (slot) {
+            NpIconSlot.PLAY -> Icons.Sharp.PlayArrow
+            NpIconSlot.PAUSE -> Icons.Sharp.Pause
+            NpIconSlot.PREV -> Icons.Sharp.SkipPrevious
+            NpIconSlot.NEXT -> Icons.Sharp.SkipNext
+            NpIconSlot.SHUFFLE -> Icons.Sharp.Shuffle
+            NpIconSlot.SHUFFLE_SMART -> Icons.Sharp.AutoAwesome
+            NpIconSlot.REPEAT -> Icons.Sharp.Repeat
+            NpIconSlot.REPEAT_ONE -> Icons.Sharp.RepeatOne
+            NpIconSlot.LYRICS -> Icons.Sharp.Lyrics
+            NpIconSlot.QUEUE -> Icons.AutoMirrored.Sharp.QueueMusic
+            NpIconSlot.EQ -> Icons.Sharp.Tune
+            NpIconSlot.VOLUME_ON -> Icons.AutoMirrored.Sharp.VolumeUp
+            NpIconSlot.VOLUME_OFF -> Icons.AutoMirrored.Sharp.VolumeOff
+        }
+        else -> when (slot) {
+            NpIconSlot.PLAY -> Icons.Rounded.PlayArrow
+            NpIconSlot.PAUSE -> Icons.Rounded.Pause
+            NpIconSlot.PREV -> Icons.Rounded.SkipPrevious
+            NpIconSlot.NEXT -> Icons.Rounded.SkipNext
+            NpIconSlot.SHUFFLE -> Icons.Rounded.Shuffle
+            NpIconSlot.SHUFFLE_SMART -> Icons.Rounded.AutoAwesome
+            NpIconSlot.REPEAT -> Icons.Rounded.Repeat
+            NpIconSlot.REPEAT_ONE -> Icons.Rounded.RepeatOne
+            NpIconSlot.LYRICS -> Icons.Rounded.Lyrics
+            NpIconSlot.QUEUE -> Icons.AutoMirrored.Rounded.QueueMusic
+            NpIconSlot.EQ -> Icons.Rounded.Tune
+            NpIconSlot.VOLUME_ON -> Icons.AutoMirrored.Rounded.VolumeUp
+            NpIconSlot.VOLUME_OFF -> Icons.AutoMirrored.Rounded.VolumeOff
+        }
+    }
+    Icon(imageVector = vec, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(size))
+}
+
+/**
+ * Escenario de portada con los 6 estilos de reproductor grande.
+ */
+@Composable
+fun NowPlayingArtworkStage(
+    design: KairoDesignConfig,
+    isLiveRadio: Boolean,
+    isRemote: Boolean,
+    isPlayingNow: Boolean,
+    radioFaviconBitmap: Bitmap?,
+    remoteArtwork: Bitmap?,
+    track: LibraryTrack?,
+    controller: PlayerController,
+    displayTitle: String,
+    radioStationName: String?,
+    signalLabel: String,
+    bgTop: Color,
+    artScale: Float,
+    artBoxSize: Dp,
+    parallaxState: State<Offset>,
+    modifier: Modifier = Modifier
+) {
+    val accent = HiFiColors.AccentNowPlaying
+    val layout = design.npLayoutStyle
+
+    val spinInf = rememberInfiniteTransition(label = "vinylSpin")
+    val spinAngle by spinInf.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 18000, easing = LinearEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+        ),
+        label = "vinylAngle"
+    )
+    var frozenAngle by remember { mutableFloatStateOf(0f) }
+    val activeAngle = if (isPlayingNow) {
+        frozenAngle = spinAngle
+        spinAngle
+    } else {
+        frozenAngle
+    }
+
+    @Composable
+    fun RenderArtImage(shape: androidx.compose.ui.graphics.Shape, cornerDp: Dp, fillParent: Boolean = true) {
+        val m = if (fillParent) Modifier.fillMaxSize() else Modifier.size(artBoxSize)
+        if (isLiveRadio) {
+            Box(
+                modifier = m
+                    .clip(shape)
+                    .background(HiFiColors.SurfaceElevated)
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), shape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (radioFaviconBitmap != null) {
+                    val rImg = remember(radioFaviconBitmap) { radioFaviconBitmap.asImageBitmap() }
+                    Image(
+                        bitmap = rImg,
+                        contentDescription = displayTitle,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(22.dp)
+                            .clip(RoundedCornerShape(KairoRadii.Artwork))
+                    )
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Radio,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(72.dp)
+                        )
+                        Text(
+                            text = radioStationName ?: displayTitle,
+                            color = Color.White,
+                            fontFamily = KairoActiveFont,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        } else if (isRemote && remoteArtwork != null) {
+            val remoteImg = remember(remoteArtwork) { remoteArtwork.asImageBitmap() }
+            Image(
+                bitmap = remoteImg,
+                contentDescription = displayTitle,
+                contentScale = ContentScale.Crop,
+                modifier = m
+                    .clip(shape)
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+            )
+        } else {
+            TrackArtwork(
+                track = track,
+                controller = controller,
+                size = 330.dp,
+                cornerRadius = cornerDp,
+                decodePx = 900,
+                showObi = false,
+                modifier = m.clip(shape)
+            )
+        }
+    }
+
+    when (layout) {
+        "immersive_bleed" -> {
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1.02f)
+                    .graphicsLayer {
+                        val s = 0.96f + 0.04f * artScale
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .clip(RoundedCornerShape(KairoRadii.Card.coerceAtLeast(8.dp)))
+            ) {
+                RenderArtImage(RoundedCornerShape(KairoRadii.Card.coerceAtLeast(8.dp)), KairoRadii.Card.coerceAtLeast(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.62f to Color.Transparent,
+                                1.0f to HiFiColors.Background.copy(alpha = 0.92f)
+                            )
+                        )
+                )
+            }
+        }
+
+        "vinyl_stage" -> {
+            val discSize = artBoxSize * 0.96f
+            Box(
+                modifier = modifier
+                    .size(discSize)
+                    .graphicsLayer {
+                        scaleX = artScale
+                        scaleY = artScale
+                    }
+                    .shadow(28.dp, CircleShape, ambientColor = bgTop, spotColor = bgTop, clip = false),
+                contentAlignment = Alignment.Center
+            ) {
+                // Dark outer vinyl ring
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(Color(0xFF1F2127), Color(0xFF0A0B0E), Color(0xFF191B20), Color(0xFF08090C))
+                            )
+                        )
+                        .border(1.5.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .graphicsLayer { rotationZ = activeAngle },
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Subtle groove lines
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val maxR = size.minDimension / 2f
+                        listOf(0.92f, 0.86f, 0.80f, 0.74f).forEach { frac ->
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.055f),
+                                radius = maxR * frac,
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                        }
+                    }
+                    // Center spinning artwork label
+                    Box(
+                        modifier = Modifier
+                            .size(discSize * 0.68f)
+                            .clip(CircleShape)
+                            .border(2.dp, Color.Black.copy(alpha = 0.55f), CircleShape)
+                    ) {
+                        RenderArtImage(CircleShape, 200.dp)
+                    }
+                    // Center spindle hole
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(HiFiColors.Background)
+                            .border(2.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                    )
+                }
+            }
+        }
+
+        "compact_deck" -> {
+            val deckSize = (artBoxSize * 0.84f).coerceAtLeast(180.dp)
+            val corner = KairoRadii.Control.coerceAtMost(6.dp)
+            Column(
+                modifier = modifier
+                    .width(deckSize + 20.dp)
+                    .clip(RoundedCornerShape(corner))
+                    .background(HiFiColors.Surface.copy(alpha = 0.86f))
+                    .border(1.dp, HiFiColors.BorderStrong, RoundedCornerShape(corner))
+                    .padding(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "DECK // 01",
+                        color = HiFiColors.TextMuted,
+                        fontFamily = KairoMonoFont,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = signalLabel.take(22),
+                        color = accent,
+                        fontFamily = KairoMonoFont,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(deckSize)
+                        .graphicsLayer {
+                            scaleX = artScale
+                            scaleY = artScale
+                        }
+                ) {
+                    RenderArtImage(RoundedCornerShape(corner), corner)
+                }
+            }
+        }
+
+        "cyber_hud" -> {
+            val hudSize = artBoxSize * 0.94f
+            Box(
+                modifier = modifier
+                    .size(hudSize + 18.dp)
+                    .graphicsLayer {
+                        val p = parallaxState.value
+                        scaleX = artScale
+                        scaleY = artScale
+                        translationX = -p.x * 4.dp.toPx()
+                        translationY = -p.y * 3.dp.toPx()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(hudSize)
+                        .shadow(24.dp, RoundedCornerShape(2.dp), ambientColor = accent, spotColor = accent, clip = false)
+                        .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+                ) {
+                    RenderArtImage(RoundedCornerShape(2.dp), 2.dp)
+                }
+                // Neon corner HUD brackets
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val bLen = 20.dp.toPx()
+                    val stroke = 2.6.dp.toPx()
+                    val w = size.width
+                    val h = size.height
+                    // Top-left
+                    drawLine(accent, Offset(0f, 0f), Offset(bLen, 0f), stroke)
+                    drawLine(accent, Offset(0f, 0f), Offset(0f, bLen), stroke)
+                    // Top-right
+                    drawLine(accent, Offset(w, 0f), Offset(w - bLen, 0f), stroke)
+                    drawLine(accent, Offset(w, 0f), Offset(w, bLen), stroke)
+                    // Bottom-left
+                    drawLine(accent, Offset(0f, h), Offset(bLen, h), stroke)
+                    drawLine(accent, Offset(0f, h), Offset(0f, h - bLen), stroke)
+                    // Bottom-right
+                    drawLine(accent, Offset(w, h), Offset(w - bLen, h), stroke)
+                    drawLine(accent, Offset(w, h), Offset(w, h - bLen), stroke)
+                }
+                Text(
+                    text = "SYS // SIGNAL",
+                    color = accent,
+                    fontFamily = KairoMonoFont,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(0.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        "pixel_retro" -> {
+            val pxSize = artBoxSize * 0.90f
+            Box(
+                modifier = modifier
+                    .size(pxSize + 14.dp)
+                    .background(Color.Black)
+                    .border(3.dp, accent, RoundedCornerShape(0.dp))
+                    .padding(4.dp)
+                    .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(0.dp))
+                    .padding(3.dp)
+                    .graphicsLayer {
+                        scaleX = artScale
+                        scaleY = artScale
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                RenderArtImage(RoundedCornerShape(0.dp), 0.dp)
+            }
+        }
+
+        else -> {
+            // classic_card (respects npArtworkStyle: rounded | square | glow | circle)
+            val isCircleArt = design.npArtworkStyle == "circle"
+            val artCorner = when (design.npArtworkStyle) {
+                "square" -> 4.dp
+                "circle" -> 200.dp
+                else -> KairoRadii.Card.coerceAtLeast(12.dp)
+            }
+            val shape = if (isCircleArt) CircleShape else RoundedCornerShape(artCorner)
+            Box(
+                modifier = modifier
+                    .size(artBoxSize)
+                    .graphicsLayer {
+                        val p = parallaxState.value
+                        scaleX = artScale
+                        scaleY = artScale
+                        translationX = -p.x * 5.dp.toPx()
+                        translationY = -p.y * 4.dp.toPx()
+                        rotationY = p.x * 2.4f
+                        rotationX = -p.y * 2.0f
+                        cameraDistance = 18f * density
+                    }
+                    .then(
+                        if (design.npArtworkStyle == "glow") {
+                            Modifier.shadow(34.dp, shape, ambientColor = bgTop, spotColor = bgTop, clip = false)
+                        } else {
+                            Modifier.shadow(24.dp, shape, clip = false)
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                RenderArtImage(shape, artCorner)
+            }
+        }
+    }
+}
+
+/**
+ * Menú Live de Apariencia del Reproductor Grande (ModalBottomSheet translúcido).
+ * Permite probar estilos, barras, íconos, fondos, onda reactiva y tipografías EN VIVO.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NowPlayingAppearanceSheet(
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val design = KairoDesignStore.config
+    val accent = HiFiColors.AccentNowPlaying
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        scrimColor = Color.Black.copy(alpha = 0.36f),
+        containerColor = HiFiColors.Surface.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(topStart = KairoRadii.Dialog, topEnd = KairoRadii.Dialog)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Palette, null, tint = accent, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = "Apariencia del Reproductor",
+                        color = HiFiColors.TextPrimary,
+                        fontFamily = KairoActiveFont,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = "EN VIVO",
+                    color = HiFiColors.AccentOnFill,
+                    fontFamily = KairoMonoFont,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(KairoRadii.Control))
+                        .background(accent)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+
+            // Quick style shortcuts
+            SheetChipSection(
+                label = "Atajos de estilo completo",
+                options = QUICK_STYLE_SHORTCUTS,
+                selected = design.presetId,
+                onSelect = { presetId -> KairoDesignStore.applyPreset(context, presetId) }
+            )
+
+            HorizontalDivider(color = HiFiColors.BorderSubtle)
+
+            // 1. 6 Now Playing Layouts
+            SheetChipSection(
+                label = "Estilo de reproductor (6)",
+                options = NP_LAYOUT_OPTIONS,
+                selected = design.npLayoutStyle,
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npLayoutStyle = v) } }
+            )
+
+            // 2. 6 Seekbar Styles
+            SheetChipSection(
+                label = "Barra de progreso (6)",
+                options = NP_SEEKBAR_OPTIONS,
+                selected = design.npSeekbarStyle,
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npSeekbarStyle = v) } }
+            )
+
+            // 3. 5 Icon Packs
+            SheetChipSection(
+                label = "Paquete de íconos (5)",
+                options = NP_ICON_PACK_OPTIONS,
+                selected = design.npIconPack,
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npIconPack = v) } }
+            )
+
+            HorizontalDivider(color = HiFiColors.BorderSubtle)
+
+            // 4. Fondo y Onda reactiva (Waveform movido aquí)
+            SheetToggleRow(
+                title = "Onda reactiva (Waveform)",
+                subtitle = "Muestra el visualizador de audio detrás de la canción",
+                checked = design.npWaveformEnabled,
+                onCheckedChange = { on -> KairoDesignStore.update(context) { it.copy(npWaveformEnabled = on) } }
+            )
+
+            SheetChipSection(
+                label = "Fondo del reproductor (5)",
+                options = NP_BACKGROUND_OPTIONS,
+                selected = design.npBackgroundStyle,
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npBackgroundStyle = v) } }
+            )
+
+            if (design.npBackgroundStyle == "blur") {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Intensidad de desenfoque", color = HiFiColors.TextSecondary, fontSize = 11.5.sp)
+                        Text(
+                            "${(design.npBlurIntensity * 100f).roundToInt()}%",
+                            color = accent,
+                            fontFamily = KairoMonoFont,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Slider(
+                        value = design.npBlurIntensity,
+                        onValueChange = { b -> KairoDesignStore.update(context) { it.copy(npBlurIntensity = b) } },
+                        valueRange = 0f..1f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = accent,
+                            activeTrackColor = accent,
+                            inactiveTrackColor = HiFiColors.SurfaceElevated
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            // 5. Portada & Botón Play
+            SheetChipSection(
+                label = "Forma de portada (clásico)",
+                options = NP_ARTWORK_OPTIONS,
+                selected = design.npArtworkStyle,
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npArtworkStyle = v) } }
+            )
+
+            SheetChipSection(
+                label = "Estilo de botón Play / Pause",
+                options = NP_PLAY_STYLE_OPTIONS,
+                selected = design.npPlayStyle,
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npPlayStyle = v) } }
+            )
+
+            HorizontalDivider(color = HiFiColors.BorderSubtle)
+
+            // 6. Tipografía rápida (9 fuentes reales)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "Tipografía (9 estilos reales)",
+                    color = HiFiColors.TextSecondary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    KairoFontOptions.forEach { (id, label) ->
+                        val active = design.fontFamilyId == id
+                        val bg by animateColorAsState(if (active) accent else HiFiColors.SurfaceElevated, tween(160), label = "fBg")
+                        val fg by animateColorAsState(if (active) HiFiColors.AccentOnFill else HiFiColors.TextSecondary, tween(160), label = "fFg")
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(KairoRadii.Control))
+                                .background(bg)
+                                .border(1.dp, if (active) accent else HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Control))
+                                .clickable { KairoDesignStore.update(context) { it.copy(presetId = "custom", fontFamilyId = id) } }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = fg,
+                                fontFamily = kairoFontFamilyFor(id),
+                                fontSize = if (id == "arcade") 9.sp else if (id == "pixel") 10.sp else if (id == "crt") 14.sp else 11.5.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 7. Extras
+            SheetToggleRow(
+                title = "Mostrar badge de formato",
+                subtitle = "Etiqueta PCM / DSD / Hi-Res bajo la barra de progreso",
+                checked = design.npShowQualityBadge,
+                onCheckedChange = { on -> KairoDesignStore.update(context) { it.copy(npShowQualityBadge = on) } }
+            )
+            SheetToggleRow(
+                title = "Mostrar Aleatorio / Repetir",
+                subtitle = "Controles laterales junto a Anterior y Siguiente",
+                checked = design.npShowShuffleRepeat,
+                onCheckedChange = { on -> KairoDesignStore.update(context) { it.copy(npShowShuffleRepeat = on) } }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SheetChipSection(
+    label: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    val accent = HiFiColors.AccentNowPlaying
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, color = HiFiColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            options.forEach { (id, text) ->
+                val active = selected == id
+                val bg by animateColorAsState(if (active) accent else HiFiColors.SurfaceElevated, tween(150), label = "scBg")
+                val fg by animateColorAsState(if (active) HiFiColors.AccentOnFill else HiFiColors.TextSecondary, tween(150), label = "scFg")
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(KairoRadii.Control))
+                        .background(bg)
+                        .border(1.dp, if (active) accent else HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Control))
+                        .clickable { onSelect(id) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = text,
+                        color = fg,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = HiFiColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = HiFiColors.TextSecondary, fontSize = 10.5.sp)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = HiFiColors.AccentOnFill,
+                checkedTrackColor = HiFiColors.AccentNowPlaying,
+                uncheckedThumbColor = HiFiColors.TextMuted,
+                uncheckedTrackColor = HiFiColors.SurfaceElevated
+            )
+        )
+    }
+}

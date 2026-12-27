@@ -67,11 +67,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hifi.dacplayer.ui.theme.HiFiColors
+import com.hifi.dacplayer.ui.theme.KairoActiveFont
 import com.hifi.dacplayer.ui.theme.KairoDesignConfig
 import com.hifi.dacplayer.ui.theme.KairoDesignStore
+import com.hifi.dacplayer.ui.theme.KairoFontOptions
 import com.hifi.dacplayer.ui.theme.KairoMonoFont
 import com.hifi.dacplayer.ui.theme.KairoRadii
 import com.hifi.dacplayer.ui.theme.KairoSansFont
+import com.hifi.dacplayer.ui.theme.kairoFontFamilyFor
 import kotlin.math.roundToInt
 
 private data class DesignPresetSpec(
@@ -83,38 +86,48 @@ private data class DesignPresetSpec(
     val surface: Color,
     val accent: Color,
     val radius: Float,
-    val mono: Boolean = false
+    val fontFamilyId: String = "sans"
 )
 
 private val PRESET_CATEGORIES = listOf(
-    "all" to "Todos (16)",
+    "all" to "Todos (24)",
     "modern" to "Moderno",
     "studio" to "Estudio Pro",
     "atmosphere" to "Atmósfera",
-    "retro" to "Lúdico & Retro"
+    "cyber" to "Cyber & Brutal",
+    "retro" to "8/16-Bit & Retro"
 )
 
 private val DESIGN_PRESETS = listOf(
     // Moderno (5)
-    DesignPresetSpec("expressive", "modern", "Material Orgánico", "Suave · Cápsula viva", Color(0xFF0D0E11), Color(0xFF1C1F26), Color(0xFFF26B3A), 18f),
+    DesignPresetSpec("expressive", "modern", "Material Orgánico", "Suave · Cápsula viva", Color(0xFF0D0E11), Color(0xFF1C1F26), Color(0xFFF26B3A), 18f, fontFamilyId = "geometric"),
     DesignPresetSpec("frosted_glass", "modern", "Cristal Translúcido", "Blur total · Carmesí", Color(0xFF101015), Color(0xFF252732), Color(0xFFFF4D6D), 16f),
     DesignPresetSpec("acrylic_mica", "modern", "Mica & Acrílico", "Plano frío · Cielo", Color(0xFF14171E), Color(0xFF262C3A), Color(0xFF60CDFF), 8f),
-    DesignPresetSpec("one_reach", "modern", "Alcance Curvo", "Espacioso · Redondo", Color(0xFF000000), Color(0xFF15161A), Color(0xFF3E91FF), 24f),
-    DesignPresetSpec("dot_matrix", "modern", "Matriz Monocroma", "Mono · Alto contraste", Color(0xFF000000), Color(0xFF15161A), Color(0xFFE52421), 20f, mono = true),
+    DesignPresetSpec("one_reach", "modern", "Alcance Curvo", "Espacioso · Redondo", Color(0xFF000000), Color(0xFF15161A), Color(0xFF3E91FF), 24f, fontFamilyId = "geometric"),
+    DesignPresetSpec("dot_matrix", "modern", "Matriz Monocroma", "Mono · Alto contraste", Color(0xFF000000), Color(0xFF15161A), Color(0xFFE52421), 20f, fontFamilyId = "mono"),
     // Estudio Pro (4)
-    DesignPresetSpec("braun", "studio", "Consola Anodizada", "Recto · Instrumento", Color(0xFF121214), Color(0xFF23252A), Color(0xFFE65C2E), 4f, mono = true),
-    DesignPresetSpec("pure_utility", "studio", "Compacto de Precisión", "Ultra-denso · Sobrio", Color(0xFF181A1F), Color(0xFF2A2E38), Color(0xFFA8B5C8), 2f, mono = true),
-    DesignPresetSpec("warm_collector", "studio", "Estantería Cálida", "Espresso · Dorado", Color(0xFF141210), Color(0xFF282420), Color(0xFFE5B546), 10f),
+    DesignPresetSpec("braun", "studio", "Consola Anodizada", "Recto · Instrumento", Color(0xFF121214), Color(0xFF23252A), Color(0xFFE65C2E), 4f, fontFamilyId = "mono"),
+    DesignPresetSpec("pure_utility", "studio", "Compacto de Precisión", "Ultra-denso · Sobrio", Color(0xFF181A1F), Color(0xFF2A2E38), Color(0xFFA8B5C8), 2f, fontFamilyId = "mono"),
+    DesignPresetSpec("warm_collector", "studio", "Estantería Cálida", "Espresso · Disco giratorio", Color(0xFF141210), Color(0xFF282420), Color(0xFFE5B546), 10f, fontFamilyId = "editorial"),
     DesignPresetSpec("emerald", "studio", "Cabina Mastering", "Equilibrado · Verde", Color(0xFF121214), Color(0xFF23252A), Color(0xFF38C976), 12f),
     // Atmósfera (3)
     DesignPresetSpec("amoled", "atmosphere", "Tinta OLED Pura", "Negro absoluto · Blanco", Color(0xFF000000), Color(0xFF15161A), Color(0xFFFFFFFF), 18f),
-    DesignPresetSpec("ocean", "atmosphere", "Océano Profundo", "Azul noche · Glow", Color(0xFF0B0F19), Color(0xFF1A2236), Color(0xFF56B4FF), 18f),
-    DesignPresetSpec("velvet", "atmosphere", "Terciopelo Nocturno", "Ciruela · Sin bordes", Color(0xFF130D14), Color(0xFF291D2C), Color(0xFFFF8AB8), 22f),
-    // Lúdico & Retro (4)
-    DesignPresetSpec("tactical_hud", "retro", "HUD Táctico", "Cibernético · Cian", Color(0xFF070B12), Color(0xFF152236), Color(0xFF00F0FF), 3f, mono = true),
-    DesignPresetSpec("crimson_phantom", "retro", "Estilizado Urbano", "Corte recto · Escarlata", Color(0xFF000000), Color(0xFF15161A), Color(0xFFFF2A42), 4f),
-    DesignPresetSpec("handheld_retro", "retro", "Consola Portátil", "Fósforo verde · Retro", Color(0xFF0D1410), Color(0xFF1E2F25), Color(0xFFB8E986), 8f, mono = true),
-    DesignPresetSpec("synth_arcade", "retro", "Neón Nocturno", "Índigo · Violeta", Color(0xFF0D0A1A), Color(0xFF221B3D), Color(0xFFC77DFF), 16f)
+    DesignPresetSpec("ocean", "atmosphere", "Océano Profundo", "Azul noche · Glow", Color(0xFF0B0F19), Color(0xFF1A2236), Color(0xFF56B4FF), 18f, fontFamilyId = "geometric"),
+    DesignPresetSpec("velvet", "atmosphere", "Terciopelo Nocturno", "Ciruela · Disco giratorio", Color(0xFF130D14), Color(0xFF291D2C), Color(0xFFFF8AB8), 22f, fontFamilyId = "editorial"),
+    // Cyber & Brutal (6)
+    DesignPresetSpec("tactical_hud", "cyber", "HUD Táctico", "Grid neón · Cian", Color(0xFF070B12), Color(0xFF152236), Color(0xFF00F0FF), 3f, fontFamilyId = "cyber"),
+    DesignPresetSpec("cyber_2099", "cyber", "Distrito Neón", "Amarillo ácido · HUD", Color(0xFF080510), Color(0xFF1C1238), Color(0xFFFCEE0A), 2f, fontFamilyId = "cyber"),
+    DesignPresetSpec("acid_brutal", "cyber", "Ácido Brutalista", "0px · Lima extremo", Color(0xFF000000), Color(0xFF15161A), Color(0xFFCCFF00), 0f, fontFamilyId = "impact"),
+    DesignPresetSpec("mech_cockpit", "cyber", "Cabina Mecha", "Naranja industrial · Grid", Color(0xFF121214), Color(0xFF23252A), Color(0xFFFF6B00), 2f, fontFamilyId = "cyber"),
+    DesignPresetSpec("blood_moon", "cyber", "Carmesí Extremo", "Impacto · Láser rojo", Color(0xFF000000), Color(0xFF15161A), Color(0xFFFF0F39), 2f, fontFamilyId = "impact"),
+    DesignPresetSpec("crimson_phantom", "cyber", "Estilizado Urbano", "Corte recto · Escarlata", Color(0xFF000000), Color(0xFF15161A), Color(0xFFFF2A42), 4f, fontFamilyId = "impact"),
+    // 8/16-Bit & Retro (6)
+    DesignPresetSpec("pixel_8bit", "retro", "Cartucho 8-Bit", "0px · Pixel puro", Color(0xFF000000), Color(0xFF15161A), Color(0xFFFF3864), 0f, fontFamilyId = "pixel"),
+    DesignPresetSpec("arcade_16bit", "retro", "Arcade 16-Bit", "Azul gabinete · Dorado", Color(0xFF070B1E), Color(0xFF182457), Color(0xFFFFD13B), 2f, fontFamilyId = "arcade"),
+    DesignPresetSpec("crt_phosphor", "retro", "Terminal CRT", "Fósforo verde · Scanlines", Color(0xFF030A05), Color(0xFF0E2414), Color(0xFF00FF66), 0f, fontFamilyId = "crt"),
+    DesignPresetSpec("handheld_retro", "retro", "Consola Portátil", "Verde LCD · Retro", Color(0xFF0D1410), Color(0xFF1E2F25), Color(0xFFB8E986), 8f, fontFamilyId = "pixel"),
+    DesignPresetSpec("vapor_drive", "retro", "Turbo 1984", "Magenta · Grid neón", Color(0xFF080510), Color(0xFF1C1238), Color(0xFFFF2EC4), 6f, fontFamilyId = "cyber"),
+    DesignPresetSpec("synth_arcade", "retro", "Neón Nocturno", "Índigo · Violeta", Color(0xFF0D0A1A), Color(0xFF221B3D), Color(0xFFC77DFF), 16f, fontFamilyId = "cyber")
 )
 
 private val SURFACE_WORLDS = listOf(
@@ -129,7 +142,10 @@ private val SURFACE_WORLDS = listOf(
     "plum" to "Ciruela",
     "cyber" to "Cibernético",
     "forest" to "Bosque",
-    "indigo" to "Índigo"
+    "indigo" to "Índigo",
+    "neon_void" to "Vacío Neón",
+    "arcade_navy" to "Azul Arcade",
+    "crt_green" to "Fósforo CRT"
 )
 
 private val ACCENT_SWATCHES = listOf(
@@ -182,10 +198,10 @@ fun DesignCustomizationScreen(
         // 1. Live Interactive Preview Card
         LiveDesignPreviewCard(cfg = cfg, uiState = uiState)
 
-        // 2. Filosofías de Diseño (16 Presets en 4 categorías)
+        // 2. Filosofías de Diseño (24 Presets en 5 categorías)
         StudioSectionCard(
-            title = "FILOSOFÍAS DE DISEÑO (16)",
-            subtitle = "Explora estéticas modernas, de estudio, atmosféricas y retro en un toque"
+            title = "FILOSOFÍAS DE DISEÑO (24)",
+            subtitle = "Estéticas modernas, de estudio, atmosféricas, agresivas y retro 8/16-bit en un toque"
         ) {
             Row(
                 modifier = Modifier
@@ -226,7 +242,18 @@ fun DesignCustomizationScreen(
             ) {
                 visiblePresets.forEach { preset ->
                     val active = cfg.presetId == preset.id
-                    val shapeR = (preset.radius * 0.7f).coerceIn(4f, 18f).dp
+                    val shapeR = if (preset.radius <= 0.5f) 0.dp else (preset.radius * 0.7f).coerceIn(2f, 18f).dp
+                    val pFont = kairoFontFamilyFor(preset.fontFamilyId)
+                    val pBadge = when (preset.fontFamilyId) {
+                        "pixel" -> "8-BIT"
+                        "arcade" -> "16-BIT"
+                        "cyber" -> "CYBER"
+                        "impact" -> "BRUTAL"
+                        "crt" -> "CRT"
+                        "mono" -> "MONO"
+                        "editorial" -> "SERIF"
+                        else -> ""
+                    }
                     Surface(
                         onClick = { KairoDesignStore.applyPreset(context, preset.id) },
                         shape = RoundedCornerShape(shapeR),
@@ -235,7 +262,7 @@ fun DesignCustomizationScreen(
                             width = if (active) 2.dp else 1.dp,
                             color = if (active) preset.accent else Color.White.copy(alpha = 0.12f)
                         ),
-                        modifier = Modifier.width(148.dp)
+                        modifier = Modifier.width(152.dp)
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -245,7 +272,7 @@ fun DesignCustomizationScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape((preset.radius * 0.45f).coerceIn(2f, 12f).dp))
+                                    .clip(RoundedCornerShape(if (preset.radius <= 0.5f) 0.dp else (preset.radius * 0.45f).coerceIn(2f, 12f).dp))
                                     .background(preset.bg)
                                     .padding(7.dp),
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -258,21 +285,21 @@ fun DesignCustomizationScreen(
                                     Box(
                                         Modifier
                                             .size(16.dp)
-                                            .clip(RoundedCornerShape((preset.radius * 0.35f).coerceIn(2f, 8f).dp))
+                                            .clip(RoundedCornerShape(if (preset.radius <= 0.5f) 0.dp else (preset.radius * 0.35f).coerceIn(2f, 8f).dp))
                                             .background(preset.accent.copy(alpha = 0.85f))
                                     )
                                     Box(
                                         Modifier
                                             .width(44.dp)
                                             .height(5.dp)
-                                            .clip(CircleShape)
+                                            .clip(if (preset.radius <= 0.5f) RoundedCornerShape(0.dp) else CircleShape)
                                             .background(Color.White.copy(alpha = 0.25f))
                                     )
                                     Box(
                                         Modifier
                                             .width(20.dp)
                                             .height(9.dp)
-                                            .clip(RoundedCornerShape((preset.radius * 0.4f).coerceIn(2f, 6f).dp))
+                                            .clip(RoundedCornerShape(if (preset.radius <= 0.5f) 0.dp else (preset.radius * 0.4f).coerceIn(2f, 6f).dp))
                                             .background(preset.accent)
                                     )
                                 }
@@ -280,7 +307,7 @@ fun DesignCustomizationScreen(
                                     Modifier
                                         .fillMaxWidth(0.75f)
                                         .height(3.dp)
-                                        .clip(CircleShape)
+                                        .clip(if (preset.radius <= 0.5f) RoundedCornerShape(0.dp) else CircleShape)
                                         .background(preset.accent.copy(alpha = 0.55f))
                                 )
                             }
@@ -294,19 +321,24 @@ fun DesignCustomizationScreen(
                                     Text(
                                         preset.title,
                                         color = Color.White,
-                                        fontSize = 11.5.sp,
+                                        fontSize = when (preset.fontFamilyId) {
+                                            "arcade" -> 8.2.sp
+                                            "pixel" -> 9.2.sp
+                                            "crt" -> 13.5.sp
+                                            else -> 11.5.sp
+                                        },
                                         fontWeight = FontWeight.Bold,
-                                        fontFamily = if (preset.mono) KairoMonoFont else KairoSansFont,
+                                        fontFamily = pFont,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    if (preset.mono) {
+                                    if (pBadge.isNotEmpty()) {
                                         Text(
-                                            "MONO",
+                                            pBadge,
                                             color = preset.accent,
                                             fontFamily = KairoMonoFont,
-                                            fontSize = 8.sp,
+                                            fontSize = 7.5.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -415,7 +447,7 @@ fun DesignCustomizationScreen(
             }
 
             StudioOptionRow(
-                label = "Fondo de superficie (12)",
+                label = "Fondo de superficie (15)",
                 options = SURFACE_WORLDS,
                 selected = cfg.surfaceTheme,
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", surfaceTheme = v) } }
@@ -432,14 +464,48 @@ fun DesignCustomizationScreen(
         // 4. Geometría y Tipografía
         StudioSectionCard(
             title = "GEOMETRÍA Y TIPOGRAFÍA",
-            subtitle = "Radio global y familia tipográfica aplicados en vivo en toda la app"
+            subtitle = "Radio global (desde 0px pixel) y 9 tipografías reales aplicadas en vivo"
         ) {
-            StudioOptionRow(
-                label = "Tipografía principal",
-                options = listOf("sans" to "Moderna Sans", "mono" to "Técnica Mono"),
-                selected = if (cfg.useMonoTypography) "mono" else "sans",
-                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", useMonoTypography = (v == "mono")) } }
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Tipografía principal (9)", color = HiFiColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    KairoFontOptions.forEach { (id, label) ->
+                        val active = cfg.fontFamilyId == id
+                        val bg by animateColorAsState(
+                            if (active) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated,
+                            tween(160),
+                            label = "fontBg"
+                        )
+                        val fg by animateColorAsState(
+                            if (active) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
+                            tween(160),
+                            label = "fontFg"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(KairoRadii.Control))
+                                .background(bg)
+                                .border(1.dp, if (active) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Control))
+                                .clickable { KairoDesignStore.update(context) { it.copy(presetId = "custom", fontFamilyId = id) } }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = fg,
+                                fontFamily = kairoFontFamilyFor(id),
+                                fontSize = if (id == "arcade") 9.sp else if (id == "pixel") 10.sp else if (id == "crt") 14.sp else 11.5.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Redondeo global", color = HiFiColors.TextSecondary, fontSize = 11.5.sp)
@@ -448,7 +514,7 @@ fun DesignCustomizationScreen(
             Slider(
                 value = cfg.cornerRadiusDp,
                 onValueChange = { r -> KairoDesignStore.update(context) { it.copy(presetId = "custom", cornerRadiusDp = r) } },
-                valueRange = 2f..24f,
+                valueRange = 0f..24f,
                 colors = SliderDefaults.colors(
                     thumbColor = HiFiColors.AccentNowPlaying,
                     activeTrackColor = HiFiColors.AccentNowPlaying,
@@ -458,7 +524,7 @@ fun DesignCustomizationScreen(
             )
             StudioOptionRow(
                 label = "Atajos de forma",
-                options = listOf("2" to "Sharp 2", "4" to "Recto 4", "10" to "Suave 10", "18" to "Orgánico 18", "24" to "Cápsula 24"),
+                options = listOf("0" to "0px Pixel", "2" to "Sharp 2", "4" to "Recto 4", "10" to "Suave 10", "18" to "Orgánico 18", "24" to "Cápsula 24"),
                 selected = cfg.cornerRadiusDp.roundToInt().toString(),
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", cornerRadiusDp = v.toFloat()) } }
             )
@@ -510,14 +576,44 @@ fun DesignCustomizationScreen(
                 onCheckedChange = { on -> KairoDesignStore.update(context) { it.copy(miniShowQueue = on) } }
             )
             StudioOptionRow(
+                label = "Estilo de reproductor (Now Playing)",
+                options = NP_LAYOUT_OPTIONS,
+                selected = cfg.npLayoutStyle,
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npLayoutStyle = v) } }
+            )
+            StudioOptionRow(
+                label = "Barra de progreso (Now Playing)",
+                options = NP_SEEKBAR_OPTIONS,
+                selected = cfg.npSeekbarStyle,
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npSeekbarStyle = v) } }
+            )
+            StudioOptionRow(
+                label = "Paquete de íconos (Now Playing)",
+                options = NP_ICON_PACK_OPTIONS,
+                selected = cfg.npIconPack,
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npIconPack = v) } }
+            )
+            StudioOptionRow(
+                label = "Fondo de Now Playing",
+                options = NP_BACKGROUND_OPTIONS,
+                selected = cfg.npBackgroundStyle,
+                onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npBackgroundStyle = v) } }
+            )
+            StudioToggleRow(
+                title = "Onda reactiva (Waveform)",
+                subtitle = "Visualizador detrás de la canción en el reproductor grande",
+                checked = cfg.npWaveformEnabled,
+                onCheckedChange = { on -> KairoDesignStore.update(context) { it.copy(npWaveformEnabled = on) } }
+            )
+            StudioOptionRow(
                 label = "Estilo de portada (Now Playing)",
-                options = listOf("rounded" to "Redondeada", "square" to "Cuadrada", "glow" to "Glow"),
+                options = NP_ARTWORK_OPTIONS,
                 selected = cfg.npArtworkStyle,
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npArtworkStyle = v) } }
             )
             StudioOptionRow(
                 label = "Botón Play / Pause (Now Playing)",
-                options = listOf("morphing_pill" to "Cápsula", "circle" to "Círculo", "minimal_icon" to "Minimal"),
+                options = NP_PLAY_STYLE_OPTIONS,
                 selected = cfg.npPlayStyle,
                 onSelect = { v -> KairoDesignStore.update(context) { it.copy(presetId = "custom", npPlayStyle = v) } }
             )
@@ -605,7 +701,7 @@ private fun LiveDesignPreviewCard(
 ) {
     val accent = HiFiColors.AccentNowPlaying
     val onAccent = HiFiColors.AccentOnFill
-    val activeFont = if (cfg.useMonoTypography) KairoMonoFont else KairoSansFont
+    val activeFont = KairoActiveFont
     val cardR by animateDpAsState(KairoRadii.Card, tween(200), label = "prevCardR")
     val artR by animateDpAsState(KairoRadii.Artwork, tween(200), label = "prevArtR")
     val rowPadV = when (cfg.listDensity) {
@@ -718,7 +814,13 @@ private fun LiveDesignPreviewCard(
                         modifier = Modifier
                             .width(if (cfg.npPlayStyle == "morphing_pill") 32.dp else 26.dp)
                             .height(26.dp)
-                            .clip(if (cfg.npPlayStyle == "circle") CircleShape else RoundedCornerShape(10.dp))
+                            .clip(
+                                when (cfg.npPlayStyle) {
+                                    "circle" -> CircleShape
+                                    "block" -> RoundedCornerShape(KairoRadii.Control.coerceAtMost(4.dp))
+                                    else -> RoundedCornerShape(10.dp)
+                                }
+                            )
                             .background(accent),
                         contentAlignment = Alignment.Center
                     ) {
