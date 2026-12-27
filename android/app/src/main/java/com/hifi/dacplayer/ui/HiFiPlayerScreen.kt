@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -93,6 +94,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
@@ -176,6 +178,7 @@ import com.hifi.dacplayer.library.AudioQualityBadge
 import com.hifi.dacplayer.library.LibraryTrack
 import com.hifi.dacplayer.nativeaudio.Uac2Capabilities
 import com.hifi.dacplayer.ui.theme.HiFiColors
+import com.hifi.dacplayer.ui.theme.KairoDesignStore
 import com.hifi.dacplayer.ui.theme.KairoRadii
 import com.hifi.dacplayer.usb.DacConnectionState
 import com.hifi.dacplayer.util.DiagnosticLog
@@ -412,16 +415,22 @@ fun HiFiPlayerScreen(
                         .statusBarsPadding()
                         .nestedScroll(headerScrollConnection)
                 ) {
+                val design = KairoDesignStore.config
                 // 1. Header colapsable al hacer scroll
                 TopLibraryBar(
                     title = selectedCollection?.title ?: activeTab.title,
                     isSubFilter = selectedCollection != null,
-                    collapsed = isHeaderCollapsed && !searchVisible,
+                    collapsed = isHeaderCollapsed && !searchVisible && design.hideChromeOnScroll,
                     uiState = uiState,
                     connectActive = uiState.isControllingRemote,
                     connectPeersCount = uiState.connectPeers.size,
                     onOpenAudioDac = {
                         showSignalInspector = true
+                    },
+                    onOpenDesign = {
+                        selectedCollection = null
+                        activeTab = LibraryTab.AUDIO
+                        audioSubTab = 2
                     },
                     onOpenConnect = { showConnectDialog = true },
                     onClearSubFilter = { selectedCollection = null },
@@ -528,12 +537,19 @@ fun HiFiPlayerScreen(
                                 )
                             }
                             LibraryTab.BROWSE -> {
+                                val hideSub = isHeaderCollapsed && KairoDesignStore.config.hideChromeOnScroll
                                 Column(modifier = Modifier.fillMaxSize()) {
-                                    KairoSubTabBar(
-                                        tabs = listOf(AppI18n.tr("subtab_explore"), AppI18n.tr("subtab_folders")),
-                                        selectedIndex = browseSubTab,
-                                        onSelect = { browseSubTab = it }
-                                    )
+                                    AnimatedVisibility(
+                                        visible = !hideSub,
+                                        enter = fadeIn(tween(180)) + expandVertically(tween(180)),
+                                        exit = fadeOut(tween(120)) + shrinkVertically(tween(150))
+                                    ) {
+                                        KairoSubTabBar(
+                                            tabs = listOf(AppI18n.tr("subtab_explore"), AppI18n.tr("subtab_folders")),
+                                            selectedIndex = browseSubTab,
+                                            onSelect = { browseSubTab = it }
+                                        )
+                                    }
                                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                         AnimatedContent(
                                             targetState = browseSubTab,
@@ -567,12 +583,19 @@ fun HiFiPlayerScreen(
                                 }
                             }
                             LibraryTab.NETWORK -> {
+                                val hideSub = isHeaderCollapsed && KairoDesignStore.config.hideChromeOnScroll
                                 Column(modifier = Modifier.fillMaxSize()) {
-                                    KairoSubTabBar(
-                                        tabs = listOf(AppI18n.tr("subtab_repos"), AppI18n.tr("subtab_connect")),
-                                        selectedIndex = networkSubTab,
-                                        onSelect = { networkSubTab = it }
-                                    )
+                                    AnimatedVisibility(
+                                        visible = !hideSub,
+                                        enter = fadeIn(tween(180)) + expandVertically(tween(180)),
+                                        exit = fadeOut(tween(120)) + shrinkVertically(tween(150))
+                                    ) {
+                                        KairoSubTabBar(
+                                            tabs = listOf(AppI18n.tr("subtab_repos"), AppI18n.tr("subtab_connect")),
+                                            selectedIndex = networkSubTab,
+                                            onSelect = { networkSubTab = it }
+                                        )
+                                    }
                                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                         AnimatedContent(
                                             targetState = networkSubTab,
@@ -597,28 +620,38 @@ fun HiFiPlayerScreen(
                                 }
                             }
                             LibraryTab.AUDIO -> {
+                                val hideSub = isHeaderCollapsed && KairoDesignStore.config.hideChromeOnScroll
                                 Column(modifier = Modifier.fillMaxSize()) {
-                                    KairoSubTabBar(
-                                        tabs = listOf(AppI18n.tr("subtab_dac"), AppI18n.tr("subtab_eq")),
-                                        selectedIndex = audioSubTab,
-                                        onSelect = { audioSubTab = it }
-                                    )
+                                    AnimatedVisibility(
+                                        visible = !hideSub,
+                                        enter = fadeIn(tween(180)) + expandVertically(tween(180)),
+                                        exit = fadeOut(tween(120)) + shrinkVertically(tween(150))
+                                    ) {
+                                        KairoSubTabBar(
+                                            tabs = listOf(AppI18n.tr("subtab_dac"), AppI18n.tr("subtab_eq"), "Diseño"),
+                                            selectedIndex = audioSubTab.coerceIn(0, 2),
+                                            onSelect = { audioSubTab = it }
+                                        )
+                                    }
                                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                         AnimatedContent(
-                                            targetState = audioSubTab,
+                                            targetState = audioSubTab.coerceIn(0, 2),
                                             transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
                                             label = "audioSubTransition"
                                         ) { sub ->
-                                            if (sub == 0) {
-                                                DacHardwareTabContent(
+                                            when (sub) {
+                                                0 -> DacHardwareTabContent(
                                                     uiState = uiState,
                                                     controller = controller
                                                 )
-                                            } else {
-                                                EqualizerScreen(
+                                                1 -> EqualizerScreen(
                                                     uiState = uiState,
                                                     controller = controller,
                                                     modifier = Modifier.padding(bottom = 164.dp)
+                                                )
+                                                else -> DesignCustomizationScreen(
+                                                    uiState = uiState,
+                                                    controller = controller
                                                 )
                                             }
                                         }
@@ -679,15 +712,22 @@ fun HiFiPlayerScreen(
                 }
 
                 if (!isTablet) {
-                    BottomAppleTabBar(
-                        activeTab = activeTab,
-                        isDacConnected = uiState.isDacConnected,
-                        isEqEnabled = uiState.eqState.enabled,
-                        onSelectTab = { tab ->
-                            selectedCollection = null
-                            activeTab = tab
-                        }
-                    )
+                    val hideBottom = isHeaderCollapsed && KairoDesignStore.config.hideBottomBarOnScroll
+                    AnimatedVisibility(
+                        visible = !hideBottom,
+                        enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
+                        exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { it }
+                    ) {
+                        BottomAppleTabBar(
+                            activeTab = activeTab,
+                            isDacConnected = uiState.isDacConnected,
+                            isEqEnabled = uiState.eqState.enabled,
+                            onSelectTab = { tab ->
+                                selectedCollection = null
+                                activeTab = tab
+                            }
+                        )
+                    }
                 }
             }
             }
@@ -967,6 +1007,7 @@ private fun TopLibraryBar(
     connectActive: Boolean,
     connectPeersCount: Int,
     onOpenAudioDac: () -> Unit,
+    onOpenDesign: () -> Unit,
     onOpenConnect: () -> Unit,
     onClearSubFilter: () -> Unit,
     onToggleSearch: () -> Unit,
@@ -974,17 +1015,17 @@ private fun TopLibraryBar(
     onPickSingleFile: () -> Unit
 ) {
     val titleSize by animateFloatAsState(
-        targetValue = if (collapsed) 19f else 27f,
+        targetValue = if (collapsed) 18f else 27f,
         animationSpec = tween(200),
         label = "headerTitleSize"
     )
     val topPad by animateDpAsState(
-        targetValue = if (collapsed) 4.dp else 10.dp,
+        targetValue = if (collapsed) 3.dp else 10.dp,
         animationSpec = tween(200),
         label = "headerTopPad"
     )
     val bottomPad by animateDpAsState(
-        targetValue = if (collapsed) 4.dp else 6.dp,
+        targetValue = if (collapsed) 3.dp else 6.dp,
         animationSpec = tween(200),
         label = "headerBottomPad"
     )
@@ -1101,13 +1142,29 @@ private fun TopLibraryBar(
                 modifier = Modifier.size(20.dp)
             )
         }
-        IconButton(onClick = onAddFolder, modifier = Modifier.size(36.dp)) {
-            Icon(
-                imageVector = Icons.Outlined.CreateNewFolder,
-                contentDescription = "Add Music Folder",
-                tint = HiFiColors.TextPrimary,
-                modifier = Modifier.size(20.dp)
-            )
+        AnimatedVisibility(
+            visible = !collapsed,
+            enter = fadeIn(tween(160)) + expandHorizontally(tween(180)),
+            exit = fadeOut(tween(110)) + shrinkHorizontally(tween(160))
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onOpenDesign, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = "Estudio de Diseño",
+                        tint = HiFiColors.AccentNowPlaying,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(onClick = onAddFolder, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = Icons.Outlined.CreateNewFolder,
+                        contentDescription = "Add Music Folder",
+                        tint = HiFiColors.TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
         }
         IconButton(onClick = onToggleSearch, modifier = Modifier.size(36.dp)) {
             Icon(
@@ -1348,123 +1405,130 @@ private fun SongsTabContent(
             else -> tracks
         }
     }
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Barra expresiva: [Reproducir todo] [Aleatorio]  · N pistas  · [Grid/List]
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(
-                onClick = { controller.playAll(displayTracks) },
-                enabled = displayTracks.isNotEmpty(),
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = HiFiColors.AccentNowPlaying,
-                    contentColor = HiFiColors.AccentOnFill
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                modifier = Modifier.height(38.dp)
-            ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = AppI18n.tr("play_all"),
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(HiFiColors.SurfaceElevated)
-                    .border(1.dp, HiFiColors.BorderSubtle, CircleShape)
-                    .clickable(enabled = displayTracks.isNotEmpty()) {
-                        val shuf = displayTracks.shuffled()
-                        if (shuf.isNotEmpty()) controller.playTrackFromList(shuf.first(), shuf)
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Shuffle,
-                    contentDescription = "Shuffle",
-                    tint = HiFiColors.TextPrimary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            Text(
-                text = AppI18n.trf("songs_count", tracks.size),
-                color = HiFiColors.TextMuted,
-                fontSize = 11.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-
-            IconButton(
-                onClick = onToggleGrid,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Icon(
-                    imageVector = if (isGridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
-                    contentDescription = "Cambiar vista lista o cuadrícula",
-                    tint = HiFiColors.TextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-
-        if (tracks.size > 1) {
+    val design = KairoDesignStore.config
+    val songsHeader: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Barra expresiva: [Reproducir todo] [Aleatorio]  · N pistas  · [Grid/List]
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf(
-                    "DEFAULT" to AppI18n.tr("sort_default"),
-                    "TITLE" to AppI18n.tr("sort_title"),
-                    "ARTIST" to AppI18n.tr("sort_artist"),
-                    "DURATION" to AppI18n.tr("sort_duration"),
-                    "QUALITY" to AppI18n.tr("sort_quality")
-                ).forEach { (key, lbl) ->
-                    val sel = sortMode == key
-                    val chipBg by animateColorAsState(
-                        if (sel) HiFiColors.AccentNowPlaying else HiFiColors.Surface,
-                        tween(180),
-                        label = "sortChipBg"
+                Button(
+                    onClick = { controller.playAll(displayTracks) },
+                    enabled = displayTracks.isNotEmpty(),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HiFiColors.AccentNowPlaying,
+                        contentColor = HiFiColors.AccentOnFill
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.height(38.dp)
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = AppI18n.tr("play_all"),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
-                    val chipFg by animateColorAsState(
-                        if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
-                        tween(180),
-                        label = "sortChipFg"
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(HiFiColors.SurfaceElevated)
+                        .border(1.dp, HiFiColors.BorderSubtle, CircleShape)
+                        .clickable(enabled = displayTracks.isNotEmpty()) {
+                            val shuf = displayTracks.shuffled()
+                            if (shuf.isNotEmpty()) controller.playTrackFromList(shuf.first(), shuf)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shuffle,
+                        contentDescription = "Shuffle",
+                        tint = HiFiColors.TextPrimary,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Surface(
-                        onClick = { sortMode = key },
-                        color = chipBg,
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, if (sel) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle)
-                    ) {
-                        Text(
-                            text = lbl,
-                            color = chipFg,
-                            fontSize = 11.sp,
-                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                }
+
+                Text(
+                    text = AppI18n.trf("songs_count", tracks.size),
+                    color = HiFiColors.TextMuted,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                IconButton(
+                    onClick = onToggleGrid,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isGridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                        contentDescription = "Cambiar vista lista o cuadrícula",
+                        tint = HiFiColors.TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            if (tracks.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .padding(bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "DEFAULT" to AppI18n.tr("sort_default"),
+                        "TITLE" to AppI18n.tr("sort_title"),
+                        "ARTIST" to AppI18n.tr("sort_artist"),
+                        "DURATION" to AppI18n.tr("sort_duration"),
+                        "QUALITY" to AppI18n.tr("sort_quality")
+                    ).forEach { (key, lbl) ->
+                        val sel = sortMode == key
+                        val chipBg by animateColorAsState(
+                            if (sel) HiFiColors.AccentNowPlaying else HiFiColors.Surface,
+                            tween(180),
+                            label = "sortChipBg"
                         )
+                        val chipFg by animateColorAsState(
+                            if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
+                            tween(180),
+                            label = "sortChipFg"
+                        )
+                        Surface(
+                            onClick = { sortMode = key },
+                            color = chipBg,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, if (sel) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle)
+                        ) {
+                            Text(
+                                text = lbl,
+                                color = chipFg,
+                                fontSize = 11.sp,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             }
         }
+    }
 
+    Column(modifier = Modifier.fillMaxSize()) {
         if (uiState.isScanningLibrary) {
+            songsHeader()
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = HiFiColors.AccentNowPlaying)
@@ -1473,6 +1537,7 @@ private fun SongsTabContent(
                 }
             }
         } else if (tracks.isEmpty()) {
+            songsHeader()
             EmptyLibraryPlaceholder(
                 onAddFolder = onAddFolder,
                 onPickSingleFile = onPickSingleFile
@@ -1480,16 +1545,19 @@ private fun SongsTabContent(
         } else if (isGridMode) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 156.dp),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 156.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 176.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
+                item(key = "songs_top_controls", span = { GridItemSpan(maxLineSpan) }) {
+                    songsHeader()
+                }
                 items(displayTracks, key = { it.id }, contentType = { "song_grid" }) { track ->
                     val isPlaying = uiState.currentTrack?.id == track.id
                     Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(KairoRadii.Card))
                             .clickable { controller.playTrackFromList(track, displayTracks) }
                             .padding(4.dp)
                     ) {
@@ -1497,7 +1565,7 @@ private fun SongsTabContent(
                             track = track,
                             controller = controller,
                             size = 160.dp,
-                            cornerRadius = 10.dp,
+                            cornerRadius = KairoRadii.Artwork,
                             decodePx = 256,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1521,8 +1589,10 @@ private fun SongsTabContent(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            QualityBadge(track.badge)
+                            if (design.showQualityBadges) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                QualityBadge(track.badge)
+                            }
                         }
                     }
                 }
@@ -1530,8 +1600,11 @@ private fun SongsTabContent(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 156.dp)
+                contentPadding = PaddingValues(bottom = 176.dp)
             ) {
+                item(key = "songs_top_controls") {
+                    songsHeader()
+                }
                 items(displayTracks, key = { it.id }, contentType = { "song_row" }) { track ->
                     SongRowItem(
                         track = track,
@@ -1619,63 +1692,80 @@ private fun SongRowItem(
         enableDismissFromStartToEnd = true,
         enableDismissFromEndToStart = false,
         backgroundContent = {
-            val isSwiping = swipeState.targetValue == SwipeToDismissBoxValue.StartToEnd ||
-                swipeState.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        if (isSwiping) HiFiColors.AccentBitPerfect.copy(alpha = 0.25f)
-                        else HiFiColors.Surface
+            val isSwiping = swipeState.dismissDirection == SwipeToDismissBoxValue.StartToEnd ||
+                swipeState.targetValue == SwipeToDismissBoxValue.StartToEnd
+            if (isSwiping) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(HiFiColors.AccentBitPerfect.copy(alpha = 0.24f))
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        contentDescription = AppI18n.tr("swipe_queue"),
+                        tint = HiFiColors.AccentBitPerfect,
+                        modifier = Modifier.size(22.dp)
                     )
-                    .padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                    contentDescription = AppI18n.tr("swipe_queue"),
-                    tint = if (isSwiping) HiFiColors.AccentBitPerfect else HiFiColors.TextMuted,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = AppI18n.tr("swipe_queue"),
-                    color = if (isSwiping) HiFiColors.AccentBitPerfect else HiFiColors.TextMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = AppI18n.tr("swipe_queue"),
+                        color = HiFiColors.AccentBitPerfect,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else {
+                Box(modifier = Modifier.fillMaxSize().background(HiFiColors.Background))
             }
         }
     ) {
+    val design = KairoDesignStore.config
+    val rowPadV = when (design.listDensity) {
+        "compact" -> 4.dp
+        "spacious" -> 11.dp
+        else -> 7.dp
+    }
+    val artSize = when (design.listDensity) {
+        "compact" -> 40.dp
+        "spacious" -> 52.dp
+        else -> 46.dp
+    }
     val rowBg by animateColorAsState(
         if (isCurrent) HiFiColors.AccentNowPlaying.copy(alpha = 0.13f) else Color.Transparent,
         tween(200),
         label = "songRowBg"
     )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(HiFiColors.Background)
+    ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(KairoRadii.Card))
             .background(rowBg)
             .clickable(onClick = onPlay)
-            .padding(start = 8.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+            .padding(start = 8.dp, end = 4.dp, top = rowPadV, bottom = rowPadV),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(contentAlignment = Alignment.Center) {
             TrackArtwork(
                 track = track,
                 controller = controller,
-                size = 46.dp,
+                size = artSize,
                 cornerRadius = KairoRadii.Artwork,
                 decodePx = 128,
                 showObi = false
             )
-            if (isActivelyPlaying) {
+            if (isActivelyPlaying && design.showPlayingEqBars) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(artSize)
                         .clip(RoundedCornerShape(KairoRadii.Artwork))
                         .background(Color.Black.copy(alpha = 0.48f)),
                     contentAlignment = Alignment.Center
@@ -1706,8 +1796,10 @@ private fun SongRowItem(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    QualityBadge(track.badge)
+                    if (design.showQualityBadges) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        QualityBadge(track.badge)
+                    }
                     if (isFavorite) {
                         Spacer(modifier = Modifier.width(6.dp))
                         Icon(
@@ -1791,6 +1883,7 @@ private fun SongRowItem(
                 }
             }
         }
+    }
     }
     }
 }
@@ -3544,10 +3637,14 @@ private fun FloatingAppleMusicMiniPlayer(
         else -> 0f
     }
 
-    val pillShape = RoundedCornerShape(20.dp)
+    val design = KairoDesignStore.config
+    val pillShape = RoundedCornerShape(KairoRadii.Card.coerceAtLeast(12.dp))
     val dynAccent = HiFiColors.AccentNowPlaying
     val playCorner by animateDpAsState(
-        targetValue = if (isPlayingNow) 12.dp else 18.dp,
+        targetValue = when (design.npPlayStyle) {
+            "circle" -> 20.dp
+            else -> if (isPlayingNow) 11.dp else 18.dp
+        },
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "miniPlayCorner"
     )
@@ -3557,19 +3654,29 @@ private fun FloatingAppleMusicMiniPlayer(
         animationSpec = infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse),
         label = "miniLiveAlpha"
     )
+    val radioFavUrl = if (isLiveRadio) uiState.activeRadioStation?.favicon.orEmpty() else ""
+    val radioFavicon by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(
+        initialValue = if (radioFavUrl.isNotBlank()) controller.getCachedRadioFavicon(radioFavUrl) else null,
+        key1 = radioFavUrl
+    ) {
+        if (radioFavUrl.isNotBlank() && value == null) {
+            value = controller.loadRadioFavicon(radioFavUrl)
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .shadow(12.dp, pillShape, clip = false)
+            .shadow(14.dp, pillShape, clip = false)
             .clip(pillShape)
+            .background(HiFiColors.MiniPlayerBg) // base 100% opaca (sin sangrado de texto)
             .background(
                 Brush.horizontalGradient(
                     colors = listOf(
-                        dynAccent.copy(alpha = 0.15f),
-                        HiFiColors.SurfaceElevated,
-                        HiFiColors.Surface
+                        dynAccent.copy(alpha = 0.14f),
+                        Color.Transparent,
+                        Color.Transparent
                     )
                 )
             )
@@ -3585,15 +3692,36 @@ private fun FloatingAppleMusicMiniPlayer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = if (!isLiveRadio && design.miniShowSeekbar) 2.dp else 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AnimatedContent(
-                    targetState = if (isRemote) "rem_${snap?.title}" else (track?.id ?: "none"),
+                    targetState = if (isLiveRadio) "rad_${uiState.activeRadioStation?.uuid}" else if (isRemote) "rem_${snap?.title}" else (track?.id ?: "none"),
                     transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
                     label = "miniArtFade"
                 ) { _ ->
-                    if (isRemote && uiState.remoteArtwork != null) {
+                    if (isLiveRadio) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(KairoRadii.Artwork))
+                                .background(HiFiColors.SurfaceElevated)
+                                .border(1.dp, HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Artwork)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (radioFavicon != null) {
+                                val rImg = remember(radioFavicon) { radioFavicon!!.asImageBitmap() }
+                                Image(
+                                    bitmap = rImg,
+                                    contentDescription = title,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize().padding(3.dp)
+                                )
+                            } else {
+                                Icon(Icons.Rounded.Radio, contentDescription = null, tint = HiFiColors.AccentError, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                    } else if (isRemote && uiState.remoteArtwork != null) {
                         val remoteImg = remember(uiState.remoteArtwork) { uiState.remoteArtwork.asImageBitmap() }
                         Image(
                             bitmap = remoteImg,
@@ -3661,12 +3789,25 @@ private fun FloatingAppleMusicMiniPlayer(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(4.dp))
+                if (design.miniShowPrevNext) {
+                    IconButton(
+                        onClick = { controller.skipPrevious() },
+                        enabled = isRemote || uiState.hasPrevInQueue || uiState.sacdAlbum != null,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = "Pista anterior",
+                            tint = if (isRemote || uiState.hasPrevInQueue || uiState.sacdAlbum != null) HiFiColors.TextPrimary else HiFiColors.TextMuted,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
 
                 Box(
                     modifier = Modifier
-                        .width(44.dp)
-                        .height(36.dp)
+                        .width(if (design.npPlayStyle == "circle") 36.dp else 40.dp)
+                        .height(34.dp)
                         .clip(RoundedCornerShape(playCorner))
                         .background(dynAccent)
                         .clickable(enabled = isRemote || dsd.isActive || track != null) { controller.togglePlayPause() },
@@ -3676,49 +3817,56 @@ private fun FloatingAppleMusicMiniPlayer(
                         imageVector = if (isPlayingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "Reproducir o pausar",
                         tint = HiFiColors.AccentOnFill,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
-                IconButton(
-                    onClick = { controller.skipNext() },
-                    enabled = isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null,
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Siguiente pista",
-                        tint = if (isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null) HiFiColors.TextPrimary else HiFiColors.TextMuted,
-                        modifier = Modifier.size(21.dp)
-                    )
+                if (design.miniShowPrevNext) {
+                    IconButton(
+                        onClick = { controller.skipNext() },
+                        enabled = isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Siguiente pista",
+                            tint = if (isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null) HiFiColors.TextPrimary else HiFiColors.TextMuted,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
 
-                IconButton(
-                    onClick = onOpenQueue,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                        contentDescription = "Cola de reproducción",
-                        tint = HiFiColors.TextSecondary,
-                        modifier = Modifier.size(19.dp)
-                    )
+                if (design.miniShowQueue) {
+                    IconButton(
+                        onClick = onOpenQueue,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = "Cola de reproducción",
+                            tint = HiFiColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
-            // Barra de progreso fina integrada en el borde inferior (oculta automáticamente en Radio en vivo)
+            // Barra de progreso interactiva (toca o arrastra para adelantar/retroceder; oculta en Radio)
             AnimatedVisibility(
-                visible = !isLiveRadio,
+                visible = !isLiveRadio && design.miniShowSeekbar,
                 enter = fadeIn(tween(180)) + expandVertically(tween(180)),
                 exit = fadeOut(tween(120)) + shrinkVertically(tween(140))
             ) {
-                LinearProgressIndicator(
-                    progress = { liveProgress },
+                MiniPlayerProgressBar(
+                    controller = controller,
+                    isRemote = isRemote,
+                    remotePosMs = snap?.positionMs ?: 0L,
+                    remoteDurMs = snap?.durationMs ?: 0L,
+                    localDurationSec = dsd.durationSeconds,
+                    accentColor = if (isRemote) HiFiColors.AccentBitPerfect else dynAccent,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.5.dp),
-                    color = if (isRemote) HiFiColors.AccentBitPerfect else dynAccent,
-                    trackColor = Color.White.copy(alpha = 0.08f)
+                        .padding(horizontal = 12.dp, vertical = 2.dp)
                 )
             }
         }
@@ -3797,27 +3945,45 @@ private fun BottomAppleTabBar(
     isEqEnabled: Boolean,
     onSelectTab: (LibraryTab) -> Unit
 ) {
-    val capsuleShape = RoundedCornerShape(28.dp)
+    val design = KairoDesignStore.config
+    val isDocked = design.navBarStyle == "docked"
+    val isMinimal = design.navBarStyle == "minimal"
+    val capsuleShape = if (isDocked) RoundedCornerShape(0.dp) else RoundedCornerShape(28.dp)
+    val navBg = when {
+        isMinimal -> Color.Transparent
+        isDocked -> HiFiColors.Surface
+        else -> HiFiColors.SurfaceElevated.copy(alpha = 0.97f)
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (isDocked) Modifier.background(navBg) else Modifier)
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = if (isDocked) 0.dp else 16.dp, vertical = if (isDocked) 0.dp else 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(14.dp, capsuleShape, clip = false)
+                .then(if (!isDocked && !isMinimal) Modifier.shadow(14.dp, capsuleShape, clip = false) else Modifier)
                 .clip(capsuleShape)
-                .background(HiFiColors.SurfaceElevated.copy(alpha = 0.96f))
-                .border(1.dp, HiFiColors.BorderSubtle, capsuleShape)
+                .background(navBg)
+                .border(
+                    width = if (isMinimal) 0.dp else 1.dp,
+                    color = if (isMinimal) Color.Transparent else HiFiColors.BorderSubtle,
+                    shape = capsuleShape
+                )
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
             LibraryTab.entries.forEach { tab ->
                 val selected = tab == activeTab
+                val showLabel = when (design.navLabelMode) {
+                    "always" -> true
+                    "icons_only" -> false
+                    else -> selected
+                }
                 val pillBg by animateColorAsState(
                     if (selected) HiFiColors.AccentNowPlaying.copy(alpha = 0.18f) else Color.Transparent,
                     tween(200),
@@ -3842,7 +4008,7 @@ private fun BottomAppleTabBar(
                     label = "navIconScale"
                 )
                 val hPad by animateDpAsState(
-                    targetValue = if (selected) 14.dp else 11.dp,
+                    targetValue = if (selected && showLabel) 14.dp else 11.dp,
                     animationSpec = tween(200),
                     label = "navHPad"
                 )
@@ -3873,7 +4039,7 @@ private fun BottomAppleTabBar(
                         }
                     }
                     AnimatedVisibility(
-                        visible = selected,
+                        visible = showLabel,
                         enter = fadeIn(tween(180)) + expandHorizontally(
                             spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
                         ),
@@ -3883,9 +4049,9 @@ private fun BottomAppleTabBar(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = tab.shortLabel,
-                                color = HiFiColors.AccentNowPlaying,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) HiFiColors.AccentNowPlaying else HiFiColors.TextMuted,
+                                fontSize = if (design.navLabelMode == "always") 10.sp else 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis

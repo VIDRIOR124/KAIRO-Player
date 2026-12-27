@@ -12,8 +12,8 @@ android {
         applicationId = "com.hifi.dacplayer"
         minSdk = 26     // Android 8.0 — USB Host APIs stable
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.6.0-alpha"
+        versionCode = 15
+        versionName = "0.6.1-alpha"
         base.archivesName.set("KAIROPlayer")
 
         externalNativeBuild {

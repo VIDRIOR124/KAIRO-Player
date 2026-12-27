@@ -19,6 +19,7 @@ import androidx.core.view.WindowCompat
 import com.hifi.dacplayer.ui.HiFiPlayerScreen
 import com.hifi.dacplayer.ui.PlayerController
 import com.hifi.dacplayer.ui.theme.HiFiDacTheme
+import com.hifi.dacplayer.ui.theme.KairoDesignStore
 import com.hifi.dacplayer.usb.UsbDacManager
 import com.hifi.dacplayer.util.DiagnosticLog
 
@@ -96,6 +97,8 @@ class MainActivity : ComponentActivity() {
         usbDacManager = usb
         playerController = ctrl
         usbDacManager.handleIntent(intent)
+
+        KairoDesignStore.init(applicationContext)
 
         setContent {
             HiFiDacTheme {

@@ -72,7 +72,7 @@ fun TrackArtwork(
         }
     }
 
-    val effectiveRadius = if (isCircle) cornerRadius else cornerRadius.coerceAtMost(4.dp)
+    val effectiveRadius = cornerRadius
     val shape = remember(isCircle, effectiveRadius) {
         if (isCircle) CircleShape else RoundedCornerShape(effectiveRadius)
     }

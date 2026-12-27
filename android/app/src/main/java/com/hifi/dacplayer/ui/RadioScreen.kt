@@ -6,10 +6,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hifi.dacplayer.radio.RadioStation
 import com.hifi.dacplayer.ui.theme.HiFiColors
+import com.hifi.dacplayer.ui.theme.KairoMonoFont
 import com.hifi.dacplayer.ui.theme.KairoRadii
 import kotlin.math.abs
 
@@ -97,130 +100,161 @@ fun RadioScreen(
     val favUrls = remember(uiState.radioFavorites) { uiState.radioFavorites.map { it.url }.toSet() }
     val favIds = remember(uiState.radioFavorites) { uiState.radioFavorites.map { it.uuid }.toSet() }
     val activeCountryLabel = RADIO_COUNTRIES.firstOrNull { it.first == uiState.radioCountry }?.second ?: uiState.radioCountry
+    val heroStation = uiState.activeRadioStation?.takeIf { uiState.isLiveRadio } ?: uiState.radioStations.firstOrNull()
 
-    Column(
+    val radioTopControls: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Country selector + Add custom URL
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box {
+                    OutlinedButton(
+                        onClick = { countryMenuExpanded = true },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        border = BorderStroke(1.dp, HiFiColors.BorderStrong)
+                    ) {
+                        Text(activeCountryLabel, color = HiFiColors.TextPrimary, fontSize = 12.sp, maxLines = 1)
+                        Icon(Icons.Rounded.ArrowDropDown, null, tint = HiFiColors.TextSecondary, modifier = Modifier.size(18.dp))
+                    }
+                    DropdownMenu(
+                        expanded = countryMenuExpanded,
+                        onDismissRequest = { countryMenuExpanded = false }
+                    ) {
+                        RADIO_COUNTRIES.forEach { (key, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    countryMenuExpanded = false
+                                    controller.loadRadioStations(country = key, tag = if (uiState.radioTag == "favorites") "all" else uiState.radioTag, query = searchText)
+                                }
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                FilledTonalIconButton(
+                    onClick = { showAddDialog = true },
+                    shape = CircleShape,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, "Añadir URL", modifier = Modifier.size(19.dp))
+                }
+            }
+
+            // Search input cápsula
+            OutlinedTextField(
+                value = searchText,
+                onValueChange = {
+                    searchText = it
+                    controller.loadRadioStations(query = it)
+                },
+                placeholder = { Text("Buscar estaciones...", fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, modifier = Modifier.size(18.dp)) },
+                trailingIcon = {
+                    if (searchText.isNotEmpty()) {
+                        IconButton(onClick = {
+                            searchText = ""
+                            controller.loadRadioStations(query = "")
+                        }) {
+                            Icon(Icons.Rounded.Close, "Limpiar", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Category chips cápsula
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                RADIO_TAGS.forEach { (key, label) ->
+                    val selected = uiState.radioTag == key
+                    val selBg by animateColorAsState(
+                        if (selected) {
+                            if (key == "flac") HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying
+                        } else HiFiColors.SurfaceElevated,
+                        tween(180),
+                        label = "radioChipBg"
+                    )
+                    FilterChip(
+                        selected = selected,
+                        onClick = { controller.loadRadioStations(tag = key, query = searchText) },
+                        label = { Text(label, fontSize = 12.sp, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
+                        shape = CircleShape,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = selBg,
+                            selectedLabelColor = HiFiColors.AccentOnFill,
+                            containerColor = HiFiColors.SurfaceElevated,
+                            labelColor = HiFiColors.TextSecondary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = HiFiColors.BorderSubtle
+                        )
+                    )
+                }
+            }
+
+            // BIG Featured Radio Hero Card (logo 136dp + título grande 20sp + escala tuner)
+            if (heroStation != null && searchText.isBlank()) {
+                val isHeroLive = uiState.isLiveRadio && uiState.activeRadioStation?.url == heroStation.url
+                val isHeroFav = heroStation.url in favUrls || heroStation.uuid in favIds
+                RadioHeroCard(
+                    station = heroStation,
+                    isPlaying = isHeroLive && uiState.dsdStatus.isPlaying,
+                    isLive = isHeroLive,
+                    isFavorite = isHeroFav,
+                    controller = controller,
+                    onPlayPause = {
+                        if (isHeroLive) controller.togglePlayPause()
+                        else controller.playRadioStation(heroStation)
+                    },
+                    onToggleFav = { controller.toggleRadioFavorite(heroStation) }
+                )
+            }
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 14.dp, vertical = 4.dp)
     ) {
-        // Country selector + Add custom URL (sin título duplicado, ya está en TopLibraryBar)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box {
-                OutlinedButton(
-                    onClick = { countryMenuExpanded = true },
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    border = BorderStroke(1.dp, HiFiColors.BorderStrong)
-                ) {
-                    Text(activeCountryLabel, color = HiFiColors.TextPrimary, fontSize = 12.sp, maxLines = 1)
-                    Icon(Icons.Rounded.ArrowDropDown, null, tint = HiFiColors.TextSecondary, modifier = Modifier.size(18.dp))
-                }
-                DropdownMenu(
-                    expanded = countryMenuExpanded,
-                    onDismissRequest = { countryMenuExpanded = false }
-                ) {
-                    RADIO_COUNTRIES.forEach { (key, label) ->
-                        DropdownMenuItem(
-                            text = { Text(label) },
-                            onClick = {
-                                countryMenuExpanded = false
-                                controller.loadRadioStations(country = key, tag = if (uiState.radioTag == "favorites") "all" else uiState.radioTag, query = searchText)
-                            }
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            FilledTonalIconButton(
-                onClick = { showAddDialog = true },
-                shape = CircleShape,
-                modifier = Modifier.size(38.dp)
-            ) {
-                Icon(Icons.Rounded.Add, "Añadir URL", modifier = Modifier.size(19.dp))
-            }
-        }
-
-        // Search input cápsula
-        OutlinedTextField(
-            value = searchText,
-            onValueChange = {
-                searchText = it
-                controller.loadRadioStations(query = it)
-            },
-            placeholder = { Text("Buscar estaciones...", fontSize = 13.sp) },
-            leadingIcon = { Icon(Icons.Rounded.Search, null, modifier = Modifier.size(18.dp)) },
-            trailingIcon = {
-                if (searchText.isNotEmpty()) {
-                    IconButton(onClick = {
-                        searchText = ""
-                        controller.loadRadioStations(query = "")
-                    }) {
-                        Icon(Icons.Rounded.Close, "Limpiar", modifier = Modifier.size(16.dp))
-                    }
-                }
-            },
-            singleLine = true,
-            shape = CircleShape,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // Category chips cápsula
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            RADIO_TAGS.forEach { (key, label) ->
-                val selected = uiState.radioTag == key
-                val selBg by animateColorAsState(
-                    if (selected) {
-                        if (key == "flac") HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying
-                    } else HiFiColors.SurfaceElevated,
-                    tween(180),
-                    label = "radioChipBg"
-                )
-                FilterChip(
-                    selected = selected,
-                    onClick = { controller.loadRadioStations(tag = key, query = searchText) },
-                    label = { Text(label, fontSize = 12.sp, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
-                    shape = CircleShape,
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = selBg,
-                        selectedLabelColor = HiFiColors.AccentOnFill,
-                        containerColor = HiFiColors.SurfaceElevated,
-                        labelColor = HiFiColors.TextSecondary
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = selected,
-                        borderColor = HiFiColors.BorderSubtle
-                    )
-                )
-            }
-        }
-
         if (uiState.radioLoading && uiState.radioStations.isEmpty()) {
-            Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = HiFiColors.AccentNowPlaying, strokeWidth = 2.5.dp)
+            Column(modifier = Modifier.fillMaxSize()) {
+                radioTopControls()
+                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = HiFiColors.AccentNowPlaying, strokeWidth = 2.5.dp)
+                }
             }
         } else if (uiState.radioStations.isEmpty()) {
-            Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.Radio, null, tint = HiFiColors.TextMuted, modifier = Modifier.size(40.dp))
-                    Text(
-                        if (uiState.radioTag == "favorites") "Aún no tienes estaciones favoritas" else "No se encontraron estaciones",
-                        color = HiFiColors.TextSecondary,
-                        fontSize = 13.sp
-                    )
-                    if (uiState.radioTag != "favorites") {
-                        OutlinedButton(onClick = { controller.loadRadioStations() }) {
-                            Text("Reintentar", fontSize = 12.sp)
+            Column(modifier = Modifier.fillMaxSize()) {
+                radioTopControls()
+                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Radio, null, tint = HiFiColors.TextMuted, modifier = Modifier.size(40.dp))
+                        Text(
+                            if (uiState.radioTag == "favorites") "Aún no tienes estaciones favoritas" else "No se encontraron estaciones",
+                            color = HiFiColors.TextSecondary,
+                            fontSize = 13.sp
+                        )
+                        if (uiState.radioTag != "favorites") {
+                            OutlinedButton(onClick = { controller.loadRadioStations() }) {
+                                Text("Reintentar", fontSize = 12.sp)
+                            }
                         }
                     }
                 }
@@ -228,11 +262,14 @@ fun RadioScreen(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 164.dp)
+                contentPadding = PaddingValues(bottom = 176.dp)
             ) {
+                item(key = "radio_top_hero", span = { GridItemSpan(maxLineSpan) }) {
+                    radioTopControls()
+                }
                 items(uiState.radioStations, key = { "${it.uuid}_${it.url}" }) { station ->
                     val isFav = station.url in favUrls || station.uuid in favIds
                     val isLive = uiState.isLiveRadio && uiState.activeRadioStation?.url == station.url
@@ -287,6 +324,158 @@ fun RadioScreen(
                 TextButton(onClick = { showAddDialog = false }) { Text("Cancelar") }
             }
         )
+    }
+}
+
+@Composable
+private fun RadioHeroCard(
+    station: RadioStation,
+    isPlaying: Boolean,
+    isLive: Boolean,
+    isFavorite: Boolean,
+    controller: PlayerController,
+    onPlayPause: () -> Unit,
+    onToggleFav: () -> Unit
+) {
+    var favicon by remember(station.favicon) { mutableStateOf(controller.getCachedRadioFavicon(station.favicon)) }
+    LaunchedEffect(station.favicon) {
+        if (favicon == null && station.favicon.isNotBlank()) {
+            favicon = controller.loadRadioFavicon(station.favicon)
+        }
+    }
+    Surface(
+        shape = RoundedCornerShape(KairoRadii.Card),
+        color = HiFiColors.Surface,
+        border = BorderStroke(1.dp, if (isLive) HiFiColors.AccentNowPlaying.copy(alpha = 0.65f) else HiFiColors.BorderSubtle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(HiFiColors.AccentNowPlaying.copy(alpha = if (isLive) 0.16f else 0.08f), Color.Transparent)
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(136.dp)
+                    .clip(RoundedCornerShape(KairoRadii.Card))
+                    .background(HiFiColors.SurfaceElevated)
+                    .border(1.dp, HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Card))
+                    .clickable { onPlayPause() },
+                contentAlignment = Alignment.Center
+            ) {
+                if (favicon != null) {
+                    Image(
+                        bitmap = favicon!!.asImageBitmap(),
+                        contentDescription = station.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(10.dp).clip(RoundedCornerShape(KairoRadii.Artwork))
+                    )
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.Radio, null, tint = HiFiColors.AccentNowPlaying, modifier = Modifier.size(44.dp))
+                        Text(
+                            station.name.take(3).uppercase(),
+                            color = HiFiColors.TextPrimary,
+                            fontFamily = KairoMonoFont,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = station.name,
+                color = HiFiColors.TextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 24.sp
+            )
+
+            val meta = buildString {
+                if (station.country.isNotBlank()) append(station.country)
+                if (station.codec.isNotBlank()) {
+                    if (isNotEmpty()) append(" · ")
+                    append(station.codec.uppercase())
+                    if (station.bitrate > 0) append(" ${station.bitrate}k")
+                }
+            }.ifBlank { "Radio en vivo" }
+            Text(
+                text = if (isLive) "EN VIVO · $meta" else meta,
+                color = if (isLive) HiFiColors.AccentNowPlaying else HiFiColors.TextSecondary,
+                fontFamily = KairoMonoFont,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onPlayPause,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HiFiColors.AccentNowPlaying,
+                        contentColor = HiFiColors.AccentOnFill
+                    ),
+                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)
+                ) {
+                    Icon(
+                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isPlaying) "Pausar" else "Escuchar", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(HiFiColors.SurfaceElevated)
+                        .border(1.dp, HiFiColors.BorderSubtle, CircleShape)
+                        .clickable { onToggleFav() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Favorito",
+                        tint = if (isFavorite) HiFiColors.AccentNowPlaying else HiFiColors.TextSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+
+            // Sutil reglilla de sintonizador analógico
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 16.dp, end = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                repeat(25) { i ->
+                    Box(
+                        modifier = Modifier
+                            .width(1.5.dp)
+                            .height(if (i == 12) 14.dp else if (i % 4 == 0) 9.dp else 5.dp)
+                            .background(if (i == 12) HiFiColors.AccentNowPlaying else HiFiColors.BorderStrong)
+                    )
+                }
+            }
+        }
     }
 }
 
