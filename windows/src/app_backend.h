@@ -120,7 +120,7 @@ public:
     static constexpr int kHttpPort      = 47821;
     static constexpr size_t kHttpWorkerCount = 12;
     static constexpr int kMaxSseClients = 4;
-    static constexpr const char* kAppVersion = "0.5.1-alpha";
+    static constexpr const char* kAppVersion = "0.6.0-alpha";
     static constexpr const char* kGithubRepo = "VIDRIOR124/KAIRO-Player";
 
     AppBackend(std::string ui_dir, WindowHooks hooks);

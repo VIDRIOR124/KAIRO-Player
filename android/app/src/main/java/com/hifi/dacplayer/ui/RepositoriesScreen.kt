@@ -207,7 +207,7 @@ fun RepositoriesScreen(
                 Button(
                     onClick = { showAddDialog = true },
                     colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Outlined.AddLink, null, modifier = Modifier.size(18.dp))
@@ -217,7 +217,7 @@ fun RepositoriesScreen(
 
                 OutlinedButton(
                     onClick = { showSchemaDialog = true },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, HiFiColors.BorderSubtle)
                 ) {
                     Icon(Icons.Outlined.Code, "Schema", tint = HiFiColors.TextSecondary, modifier = Modifier.size(18.dp))
@@ -225,7 +225,7 @@ fun RepositoriesScreen(
 
                 OutlinedButton(
                     onClick = { controller.refreshAllRepositories() },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, HiFiColors.BorderSubtle)
                 ) {
                     Icon(Icons.Outlined.Refresh, "Refresh", tint = HiFiColors.TextPrimary, modifier = Modifier.size(18.dp))
@@ -238,7 +238,7 @@ fun RepositoriesScreen(
             Card(
                 colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
                 border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(16.dp)
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -294,7 +294,7 @@ fun RepositoriesScreen(
                         onClick = { controller.browseNasServer(nasType, nasUrl, nasUser, nasPass, nasQuery) },
                         enabled = !uiState.isBrowsingNas && nasUrl.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = CircleShape,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         if (uiState.isBrowsingNas) {
@@ -325,7 +325,7 @@ fun RepositoriesScreen(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = HiFiColors.AccentWarning.copy(alpha = 0.14f)),
                     border = BorderStroke(0.5.dp, HiFiColors.AccentWarning.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -377,7 +377,7 @@ fun RepositoriesScreen(
                             onValueChange = { archiveQuery = it },
                             placeholder = { Text(AppI18n.tr("repo_archive_hint"), color = HiFiColors.TextMuted, fontSize = 12.sp) },
                             singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(16.dp),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
                                 onSearch = {
@@ -397,7 +397,7 @@ fun RepositoriesScreen(
                         Button(
                             onClick = { controller.searchOpenLosslessArchive(archiveQuery.ifBlank { "jazz" }) },
                             colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentBitPerfect),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(16.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
                         ) {
                             Icon(Icons.Outlined.Search, "Search", tint = Color.Black, modifier = Modifier.size(18.dp))
@@ -510,7 +510,7 @@ fun RepositoriesScreen(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
                     border = BorderStroke(0.5.dp, HiFiColors.BorderSubtle),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -557,7 +557,7 @@ fun RepositoriesScreen(
                     onValueChange = { catalogQuery = it },
                     placeholder = { Text(AppI18n.tr("repo_search_tracks"), color = HiFiColors.TextMuted, fontSize = 13.sp) },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = HiFiColors.AccentNowPlaying,
                         unfocusedBorderColor = Color.Transparent,

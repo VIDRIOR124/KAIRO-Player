@@ -320,7 +320,7 @@ body {
 }
 
 .view-enter {
-  animation: viewFadeUp 0.26s var(--spring);
+  animation: viewFadeUp 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes viewFadeUp {
@@ -3832,19 +3832,19 @@ body.fullscreen-mode #titlebar::after {
 .radio-card {
   position: relative;
   aspect-ratio: 1 / 1;
-  border-radius: 4px;
+  border-radius: 10px;
   overflow: hidden;
-  background: #181a1f;
-  border: 1px solid #262930;
-  border-left: 3px solid var(--radio-stripe, #363a45);
+  background: #14161b;
+  border: 1px solid #262a34;
   cursor: pointer;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  transition: background 0.12s ease, border-color 0.12s ease;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.radio-card:hover { background: #1f2229; border-color: #464c5c; border-left-color: var(--radio-stripe, var(--crimson)); }
-.radio-card.playing { border-color: var(--crimson); border-left-color: var(--crimson); box-shadow: 0 0 0 1px var(--crimson); }
+.radio-card:hover { background: #1c1f26; border-color: #3d4352; transform: translateY(-2px); }
+.radio-card:active { transform: scale(0.97); }
+.radio-card.playing { border-color: var(--crimson); box-shadow: 0 0 0 1px var(--crimson); }
 .radio-skeleton {
   aspect-ratio: 1 / 1;
   border-radius: 4px;
@@ -4220,5 +4220,111 @@ body.studio-lock #btn-studio-lock { color: var(--green); border-color: rgba(56,2
 @media (max-width: 780px) {
   .radio-layout { grid-template-columns: 1fr; }
   .songs-header-row { display: none; }
+}
+
+/* ── v0.6.0 Cohesive Polish, Live Radio Mode & Lightweight Motion ── */
+#main-area.is-scrolled #signal-path-strip {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  border-bottom-color: #353b48;
+}
+
+.np-live-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 10px auto 12px auto;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(201, 42, 42, 0.16);
+  border: 1px solid rgba(201, 42, 42, 0.55);
+  color: #f1efea;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.np-live-pill.hidden { display: none; }
+.np-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff4d4f;
+  animation: kairoLivePulse 1.4s ease-in-out infinite;
+}
+@keyframes kairoLivePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.82); }
+}
+
+.np-seek-wrap.is-live {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.np-seek-wrap.is-live #np-scrubber,
+.np-seek-wrap.is-live #np-pos,
+.np-seek-wrap.is-live #np-rem,
+.np-seek-wrap.is-live #np-loupe { display: none !important; }
+#now-playing-overlay.is-live #np-shuffle,
+#now-playing-overlay.is-live #np-repeat {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+#floating-pill.is-live #pill-seekbar { opacity: 0; pointer-events: none; }
+
+.np-cover-box {
+  border-radius: 10px !important;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+}
+.np-cover-box.paused {
+  transform: scale(0.95);
+}
+
+.pill-btn,
+.np-play-clean,
+.np-btn,
+.radio-tag-btn {
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+}
+.pill-btn:active,
+.np-play-clean:active,
+.np-btn:active,
+.radio-tag-btn:active {
+  transform: scale(0.96);
+}
+
+.pill-btn,
+.radio-tag-btn,
+.dac-subtab,
+.q-badge {
+  border-radius: 999px;
+}
+
+.nas-server-card,
+.mode-card,
+.dac-card,
+.card {
+  border-radius: 10px;
+}
+
+.track-row.playing .track-title {
+  color: var(--crimson);
+}
+.track-row.playing::before {
+  content: '';
+  display: inline-block;
+  width: 3px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--crimson);
+  position: absolute;
+  left: 3px;
+  animation: kairoBarPulse 0.9s ease-in-out infinite alternate;
+}
+.track-row { position: relative; border-radius: 8px; transition: background-color 0.14s ease; }
+@keyframes kairoBarPulse {
+  from { transform: scaleY(0.45); opacity: 0.7; }
+  to { transform: scaleY(1); opacity: 1; }
 }
 

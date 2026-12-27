@@ -11,6 +11,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hifi.dacplayer.R
 import kotlin.math.abs
@@ -45,18 +46,28 @@ val KairoTypography = Typography(
 )
 
 /**
- * Tactile Neo-Hardware v2 + Collector's Obi Palette (1:1 con Desktop):
- * Chasis anodizado mate, líneas hairline 1dp, contraste WCAG AA+ y cortafuegos semántico.
+ * Centralized rounded geometry tokens for KAIRO Player's cohesive minimalist UI.
+ */
+object KairoRadii {
+    val Card = 16.dp
+    val Control = 12.dp
+    val Artwork = 10.dp
+    val Dialog = 20.dp
+}
+
+/**
+ * Cohesive minimalist dark palette with high contrast (WCAG AA+ / APCA)
+ * and a semantic firewall keeping audio LED colors unmistakable.
  */
 object HiFiColors {
-    // Superficies anodizadas mate
-    val Background       = Color(0xFF0D0E11) // Chasis aluminio anodizado
-    val Surface          = Color(0xFF131417) // Placa frontal mate
-    val SurfaceElevated  = Color(0xFF191B1F) // Panel empotrado
-    val GlassSurface     = Color(0xF516181D) // Placa hardware mate
-    val MiniPlayerBg     = Color(0xFF16181D)
-    val BorderSubtle     = Color(0xFF262930) // Hairline 1dp pasivo
-    val BorderStrong     = Color(0xFF363A45) // Borde interactivo / foco
+    // Superficies mate cohesivas
+    val Background       = Color(0xFF0D0E11)
+    val Surface          = Color(0xFF14161B)
+    val SurfaceElevated  = Color(0xFF1C1F26)
+    val GlassSurface     = Color(0xF51A1D24)
+    val MiniPlayerBg     = Color(0xFF1A1D24)
+    val BorderSubtle     = Color(0xFF262A34)
+    val BorderStrong     = Color(0xFF353B48)
 
     // Jerarquía de texto calibrada WCAG AA+ / APCA
     val TextPrimary      = Color(0xFFF1EFEA)

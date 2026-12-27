@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -198,7 +199,7 @@ fun RemoteLibraryScreen(
                         }) { Icon(Icons.Rounded.Close, "Limpiar", modifier = Modifier.size(16.dp)) }
                     }
                 },
-                shape = RoundedCornerShape(4.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -208,7 +209,7 @@ fun RemoteLibraryScreen(
         if (activeBulk != null) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(4.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = HiFiColors.Surface,
                 border = BorderStroke(1.dp, HiFiColors.AccentBitPerfect.copy(alpha = 0.45f))
             ) {
@@ -234,7 +235,7 @@ fun RemoteLibraryScreen(
                         if (trs.isNotEmpty()) controller.playRemoteTrackLocally(trs.first(), trs)
                     },
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(4.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = HiFiColors.AccentNowPlaying,
                         contentColor = HiFiColors.AccentOnFill
@@ -247,7 +248,7 @@ fun RemoteLibraryScreen(
                 OutlinedButton(
                     onClick = { controller.syncBulkFromRemotePeer(selectedAlbum!!.tracks) },
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(4.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, HiFiColors.AccentBitPerfect.copy(alpha = 0.5f))
                 ) {
                     Icon(Icons.Rounded.Download, null, tint = HiFiColors.AccentBitPerfect, modifier = Modifier.size(16.dp))
@@ -262,7 +263,7 @@ fun RemoteLibraryScreen(
                     FilterChip(
                         selected = sel,
                         onClick = { subTab = tab },
-                        shape = RoundedCornerShape(4.dp),
+                        shape = RoundedCornerShape(12.dp),
                         label = { Text(tab.label, fontSize = 11.5.sp, maxLines = 1, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = HiFiColors.AccentNowPlaying,
@@ -299,7 +300,7 @@ fun RemoteLibraryScreen(
                         OutlinedButton(
                             onClick = { controller.syncBulkFromRemotePeer(selectedArtist!!.tracks) },
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(4.dp),
+                            shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, HiFiColors.AccentBitPerfect.copy(alpha = 0.45f))
                         ) {
                             Icon(Icons.Rounded.Download, null, tint = HiFiColors.AccentBitPerfect, modifier = Modifier.size(16.dp))
@@ -335,11 +336,11 @@ fun RemoteLibraryScreen(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable { selectedArtist = art },
                             color = HiFiColors.Surface,
                             border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-                            shape = RoundedCornerShape(4.dp)
+                            shape = RoundedCornerShape(16.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(10.dp),
@@ -369,7 +370,7 @@ fun RemoteLibraryScreen(
                             OutlinedButton(
                                 onClick = { controller.syncBulkFromRemotePeer(listToShow) },
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(4.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(1.dp, HiFiColors.AccentBitPerfect.copy(alpha = 0.4f))
                             ) {
                                 Icon(Icons.Rounded.CloudDownload, null, tint = HiFiColors.AccentBitPerfect, modifier = Modifier.size(16.dp))
@@ -396,11 +397,11 @@ private fun RemoteAlbumCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() },
         color = HiFiColors.Surface,
         border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-        shape = RoundedCornerShape(4.dp)
+        shape = RoundedCornerShape(16.dp)
     ) {
         Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             var bmp by remember(album.sampleTrackId) { mutableStateOf<Bitmap?>(null) }
@@ -411,7 +412,7 @@ private fun RemoteAlbumCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(CircleShape)
                     .background(HiFiColors.SurfaceElevated),
                 contentAlignment = Alignment.Center
             ) {
@@ -440,7 +441,7 @@ private fun RemoteThumbBox(
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(2.dp))
+            .clip(CircleShape)
             .background(HiFiColors.SurfaceElevated),
         contentAlignment = Alignment.Center
     ) {
@@ -469,11 +470,11 @@ private fun RemoteTrackRowItem(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = !isStreaming) { controller.playRemoteTrackLocally(item, listContext) },
         color = HiFiColors.Surface,
         border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-        shape = RoundedCornerShape(4.dp)
+        shape = RoundedCornerShape(16.dp)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -502,7 +503,7 @@ private fun RemoteTrackRowItem(
                 }
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(CircleShape)
                         .background(qColor.copy(alpha = 0.14f))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
@@ -512,7 +513,7 @@ private fun RemoteTrackRowItem(
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(if (isDone) HiFiColors.AccentBitPerfect.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f))
                     .clickable(enabled = !isDownloading) { controller.downloadRemotePeerTrack(item) },
                 contentAlignment = Alignment.Center

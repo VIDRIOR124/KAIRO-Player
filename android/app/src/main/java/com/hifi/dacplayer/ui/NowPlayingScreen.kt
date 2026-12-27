@@ -13,7 +13,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -340,9 +343,18 @@ fun NowPlayingScreen(
     val bgMid by animateColorAsState(rawMid, animationSpec = tween(700), label = "ambientMid")
 
     val isSysActive = !isRemote && uiState.usingSystemOutput && dsd.isActive
-    val isDsdActive = !isRemote && !isSysActive && stats.running && (stats.isDop || stats.isDsdRaw || (dsd.isActive && !dsd.isPcmContainer))
+    val isLiveRadio = !isRemote && uiState.isLiveRadio
+    val isDsdActive = !isRemote && !isSysActive && !isLiveRadio && stats.running && (stats.isDop || stats.isDsdRaw || (dsd.isActive && !dsd.isPcmContainer))
 
     val losslessBadgeText = when {
+        isLiveRadio -> {
+            val st = uiState.activeRadioStation
+            val meta = buildString {
+                if (!st?.codec.isNullOrBlank()) append(st!!.codec.uppercase(java.util.Locale.US))
+                if ((st?.bitrate ?: 0) > 0) append(" ${st!!.bitrate}k")
+            }
+            if (meta.isNotBlank()) "LIVE · $meta" else "LIVE RADIO"
+        }
         isRemote -> snap?.transportLabel?.ifBlank { snap.qualityLabel }?.ifBlank { "HiFi Connect · PC" } ?: "HiFi Connect · PC"
         isSysActive -> {
             val rate = Uac2Capabilities.formatSampleRate(dsd.pcmSampleRate)
@@ -428,7 +440,7 @@ fun NowPlayingScreen(
 
     // Animación de escala de portada estilo Apple Music (se expande al sonar, se encoge al pausar)
     val artScale by animateFloatAsState(
-        targetValue = if (isPlayingNow) 1.0f else 0.88f,
+        targetValue = if (isPlayingNow) 1.0f else 0.94f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
         label = "artScale"
     )
@@ -552,17 +564,17 @@ fun NowPlayingScreen(
 
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .size(34.dp)
+                        .clip(CircleShape)
                         .background(
                             if (waveformEnabled) HiFiColors.AccentNowPlaying.copy(alpha = 0.22f)
-                            else Color(0xFF15171C)
+                            else Color.White.copy(alpha = 0.08f)
                         )
                         .border(
                             1.dp,
                             if (waveformEnabled) HiFiColors.AccentNowPlaying.copy(alpha = 0.7f)
-                            else Color(0xFF2A2E38),
-                            RoundedCornerShape(4.dp)
+                            else Color.White.copy(alpha = 0.14f),
+                            CircleShape
                         )
                         .clickable {
                             waveformEnabled = !waveformEnabled
@@ -1030,7 +1042,7 @@ fun NowPlayingScreen(
                                     rotationX = -p.y * 2.0f
                                     cameraDistance = 18f * density
                                 }
-                                .shadow(24.dp, RoundedCornerShape(4.dp), clip = false),
+                                .shadow(24.dp, RoundedCornerShape(16.dp), clip = false),
                             contentAlignment = Alignment.Center
                         ) {
                             if (isRemote && uiState.remoteArtwork != null) {
@@ -1041,15 +1053,15 @@ fun NowPlayingScreen(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
                                 )
                             } else {
                                 TrackArtwork(
                                     track = track,
                                     controller = controller,
                                     size = 330.dp,
-                                    cornerRadius = 4.dp,
+                                    cornerRadius = 16.dp,
                                     decodePx = 900,
                                     showObi = false,
                                     modifier = Modifier.fillMaxSize()
@@ -1108,153 +1120,216 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Scrubber mecanizado fino 1:1 con PC (rail 4dp + relleno naranja señal + aguja 3dp)
-            val progressFrac = if (duration > 0.0) (displayPos / duration).toFloat().coerceIn(0f, 1f) else 0f
-            val canSeek = (isRemote || dsd.isActive) && duration > 0.0
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(24.dp)
-                    .pointerInput(canSeek, duration) {
-                        if (!canSeek) return@pointerInput
-                        detectTapGestures { offset ->
-                            val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            controller.seekTo(frac * duration)
+            // Scrubber redondeado o indicador EN VIVO (oculta seek bar y tiempos en Radio en vivo)
+            val livePulseInf = rememberInfiniteTransition(label = "npLivePulse")
+            val livePulseAlpha by livePulseInf.animateFloat(
+                initialValue = 0.35f, targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse),
+                label = "npLiveAlpha"
+            )
+            AnimatedContent(
+                targetState = isLiveRadio,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
+                label = "seekOrLive"
+            ) { live ->
+                if (live) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(HiFiColors.AccentError.copy(alpha = 0.16f))
+                                .border(1.dp, HiFiColors.AccentError.copy(alpha = 0.55f), CircleShape)
+                                .padding(horizontal = 16.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .graphicsLayer { alpha = livePulseAlpha }
+                                    .clip(CircleShape)
+                                    .background(HiFiColors.AccentError)
+                            )
+                            Text(
+                                text = if (isPlayingNow) "En vivo" else "Conectando...",
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "· $losslessBadgeText",
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp
+                            )
                         }
                     }
-                    .pointerInput(canSeek, duration) {
-                        if (!canSeek) return@pointerInput
-                        detectHorizontalDragGestures(
-                            onDragStart = { offset ->
-                                isDragging = true
-                                val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                dragPos = (frac * duration).toFloat()
-                            },
-                            onHorizontalDrag = { change, _ ->
-                                change.consume()
-                                val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                dragPos = (frac * duration).toFloat()
-                            },
-                            onDragEnd = {
-                                isDragging = false
-                                controller.seekTo(dragPos.toDouble())
-                            },
-                            onDragCancel = { isDragging = false }
-                        )
-                    },
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Canvas(modifier = Modifier.fillMaxWidth().height(16.dp)) {
-                    val trackH = 4.dp.toPx()
-                    val cy = size.height / 2f
-                    val fillW = size.width * progressFrac
-                    drawRect(
-                        color = Color(0xFF242730),
-                        topLeft = Offset(0f, cy - trackH / 2f),
-                        size = Size(size.width, trackH)
-                    )
-                    drawRect(
-                        color = if (isRemote) HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying,
-                        topLeft = Offset(0f, cy - trackH / 2f),
-                        size = Size(fillW, trackH)
-                    )
-                    val needleW = 3.dp.toPx()
-                    val needleH = 14.dp.toPx()
-                    drawRect(
-                        color = Color.White,
-                        topLeft = Offset((fillW - needleW / 2f).coerceIn(0f, size.width - needleW), cy - needleH / 2f),
-                        size = Size(needleW, needleH)
-                    )
+                } else {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        val progressFrac = if (duration > 0.0) (displayPos / duration).toFloat().coerceIn(0f, 1f) else 0f
+                        val canSeek = (isRemote || dsd.isActive) && duration > 0.0
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(24.dp)
+                                .pointerInput(canSeek, duration) {
+                                    if (!canSeek) return@pointerInput
+                                    detectTapGestures { offset ->
+                                        val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        controller.seekTo(frac * duration)
+                                    }
+                                }
+                                .pointerInput(canSeek, duration) {
+                                    if (!canSeek) return@pointerInput
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { offset ->
+                                            isDragging = true
+                                            val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                            dragPos = (frac * duration).toFloat()
+                                        },
+                                        onHorizontalDrag = { change, _ ->
+                                            change.consume()
+                                            val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                            dragPos = (frac * duration).toFloat()
+                                        },
+                                        onDragEnd = {
+                                            isDragging = false
+                                            controller.seekTo(dragPos.toDouble())
+                                        },
+                                        onDragCancel = { isDragging = false }
+                                    )
+                                },
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxWidth().height(16.dp)) {
+                                val trackH = 4.dp.toPx()
+                                val cy = size.height / 2f
+                                val fillW = size.width * progressFrac
+                                val cr = androidx.compose.ui.geometry.CornerRadius(trackH / 2f, trackH / 2f)
+                                drawRoundRect(
+                                    color = Color.White.copy(alpha = 0.16f),
+                                    topLeft = Offset(0f, cy - trackH / 2f),
+                                    size = Size(size.width, trackH),
+                                    cornerRadius = cr
+                                )
+                                drawRoundRect(
+                                    color = if (isRemote) HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying,
+                                    topLeft = Offset(0f, cy - trackH / 2f),
+                                    size = Size(fillW, trackH),
+                                    cornerRadius = cr
+                                )
+                                drawCircle(
+                                    color = Color.White,
+                                    radius = if (isDragging) 7.dp.toPx() else 5.5.dp.toPx(),
+                                    center = Offset(fillW.coerceIn(5.5.dp.toPx(), (size.width - 5.5.dp.toPx()).coerceAtLeast(5.5.dp.toPx())), cy)
+                                )
+                            }
+                        }
+
+                        // Tiempos + Cápsula técnica Lossless / DSD
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = formatDurationSeconds(displayPos),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = Color.White.copy(alpha = 0.60f)
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .border(
+                                        1.dp,
+                                        if (isDsdActive) HiFiColors.AccentDsd.copy(alpha = 0.45f)
+                                        else HiFiColors.AccentBitPerfect.copy(alpha = 0.38f),
+                                        CircleShape
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.GraphicEq,
+                                    contentDescription = null,
+                                    tint = if (isDsdActive) HiFiColors.AccentDsd else HiFiColors.AccentBitPerfect,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = losslessBadgeText,
+                                    color = if (isDsdActive) HiFiColors.AccentDsd else HiFiColors.TextPrimary,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Text(
+                                text = "-${formatDurationSeconds((duration - displayPos).coerceAtLeast(0.0))}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = Color.White.copy(alpha = 0.60f)
+                            )
+                        }
+                    }
                 }
-            }
-
-            // Tiempos + Cápsula técnica Lossless / DSD 1:1 con PC
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = formatDurationSeconds(displayPos),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    color = Color.White.copy(alpha = 0.55f)
-                )
-
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(Color(0xFF15171C))
-                        .border(
-                            1.dp,
-                            if (isDsdActive) HiFiColors.AccentDsd.copy(alpha = 0.45f)
-                            else HiFiColors.AccentBitPerfect.copy(alpha = 0.38f),
-                            RoundedCornerShape(3.dp)
-                        )
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        tint = if (isDsdActive) HiFiColors.AccentDsd else HiFiColors.AccentBitPerfect,
-                        modifier = Modifier.size(12.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = losslessBadgeText,
-                        color = if (isDsdActive) HiFiColors.AccentDsd else HiFiColors.TextPrimary,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Text(
-                    text = "-${formatDurationSeconds((duration - displayPos).coerceAtLeast(0.0))}",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    color = Color.White.copy(alpha = 0.55f)
-                )
             }
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            // Controles de transporte de 5 elementos (Shuffle/Smart | Prev | Play/Pause | Next | Repeat)
+            // Controles expresivos (oculta Shuffle/Repeat automáticamente en Radio en vivo)
+            val playPillCorner by animateDpAsState(
+                targetValue = if (isPlayingNow) 18.dp else 29.dp,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                label = "npPlayPillCorner"
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    onClick = { controller.cycleShuffleMode() },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = if (uiState.shuffleMode == ShuffleMode.SMART) {
-                                Icons.Rounded.AutoAwesome
-                            } else {
-                                Icons.Rounded.Shuffle
-                            },
-                            contentDescription = "Shuffle mode",
-                            tint = when (uiState.shuffleMode) {
-                                ShuffleMode.OFF -> Color.White.copy(alpha = 0.42f)
-                                ShuffleMode.NORMAL -> HiFiColors.AccentNowPlaying
-                                ShuffleMode.SMART -> HiFiColors.AccentBitPerfect
-                            },
-                            modifier = Modifier.size(22.dp)
-                        )
-                        if (uiState.shuffleMode == ShuffleMode.SMART) {
-                            Text(
-                                text = "SMART",
-                                color = HiFiColors.AccentBitPerfect,
-                                fontSize = 8.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold
+                if (isLiveRadio) {
+                    Spacer(modifier = Modifier.size(48.dp))
+                } else {
+                    IconButton(
+                        onClick = { controller.cycleShuffleMode() },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = if (uiState.shuffleMode == ShuffleMode.SMART) {
+                                    Icons.Rounded.AutoAwesome
+                                } else {
+                                    Icons.Rounded.Shuffle
+                                },
+                                contentDescription = "Shuffle mode",
+                                tint = when (uiState.shuffleMode) {
+                                    ShuffleMode.OFF -> Color.White.copy(alpha = 0.42f)
+                                    ShuffleMode.NORMAL -> HiFiColors.AccentNowPlaying
+                                    ShuffleMode.SMART -> HiFiColors.AccentBitPerfect
+                                },
+                                modifier = Modifier.size(22.dp)
                             )
+                            if (uiState.shuffleMode == ShuffleMode.SMART) {
+                                Text(
+                                    text = "SMART",
+                                    color = HiFiColors.AccentBitPerfect,
+                                    fontSize = 8.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -1267,14 +1342,18 @@ fun NowPlayingScreen(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "Previous",
                         tint = Color.White,
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(34.dp)
                     )
                 }
 
-                IconButton(
-                    onClick = { controller.togglePlayPause() },
-                    enabled = isRemote || dsd.isActive || track != null,
-                    modifier = Modifier.size(72.dp)
+                Box(
+                    modifier = Modifier
+                        .width(82.dp)
+                        .height(58.dp)
+                        .clip(RoundedCornerShape(playPillCorner))
+                        .background(if (isRemote || dsd.isActive || track != null) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
+                        .clickable(enabled = isRemote || dsd.isActive || track != null) { controller.togglePlayPause() },
+                    contentAlignment = Alignment.Center
                 ) {
                     AnimatedContent(
                         targetState = isPlayingNow,
@@ -1292,8 +1371,8 @@ fun NowPlayingScreen(
                         Icon(
                             imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (playing) "Pause" else "Play",
-                            tint = Color.White,
-                            modifier = Modifier.size(56.dp)
+                            tint = HiFiColors.AccentOnFill,
+                            modifier = Modifier.size(36.dp)
                         )
                     }
                 }
@@ -1306,28 +1385,32 @@ fun NowPlayingScreen(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Next",
                         tint = Color.White,
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(34.dp)
                     )
                 }
 
-                IconButton(
-                    onClick = { controller.cycleRepeatMode() },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = if (uiState.repeatMode == RepeatMode.ONE) {
-                            Icons.Rounded.RepeatOne
-                        } else {
-                            Icons.Rounded.Repeat
-                        },
-                        contentDescription = "Repeat mode",
-                        tint = if (uiState.repeatMode == RepeatMode.OFF) {
-                            Color.White.copy(alpha = 0.42f)
-                        } else {
-                            HiFiColors.AccentNowPlaying
-                        },
-                        modifier = Modifier.size(22.dp)
-                    )
+                if (isLiveRadio) {
+                    Spacer(modifier = Modifier.size(48.dp))
+                } else {
+                    IconButton(
+                        onClick = { controller.cycleRepeatMode() },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.repeatMode == RepeatMode.ONE) {
+                                Icons.Rounded.RepeatOne
+                            } else {
+                                Icons.Rounded.Repeat
+                            },
+                            contentDescription = "Repeat mode",
+                            tint = if (uiState.repeatMode == RepeatMode.OFF) {
+                                Color.White.copy(alpha = 0.42f)
+                            } else {
+                                HiFiColors.AccentNowPlaying
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
 
@@ -1354,19 +1437,19 @@ fun NowPlayingScreen(
                     )
                 }
 
-                // Output / HiFi Connect pill mecanizada 1:1 con PC
+                // Output / HiFi Connect pill redondeada
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (isRemote || uiState.isDacConnected) HiFiColors.AccentBitPerfect.copy(alpha = 0.14f) else Color(0xFF16181D))
+                        .clip(CircleShape)
+                        .background(if (isRemote || uiState.isDacConnected) HiFiColors.AccentBitPerfect.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f))
                         .border(
                             1.dp,
                             if (isRemote || uiState.isDacConnected) HiFiColors.AccentBitPerfect.copy(alpha = 0.45f)
-                            else Color(0xFF2D313B),
-                            RoundedCornerShape(4.dp)
+                            else Color.White.copy(alpha = 0.14f),
+                            CircleShape
                         )
                         .clickable { onOpenConnect() }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(

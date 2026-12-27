@@ -1,6 +1,8 @@
 package com.hifi.dacplayer.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hifi.dacplayer.radio.RadioStation
 import com.hifi.dacplayer.ui.theme.HiFiColors
+import com.hifi.dacplayer.ui.theme.KairoRadii
 import kotlin.math.abs
 
 private val RADIO_COUNTRIES = listOf(
@@ -101,24 +104,17 @@ fun RadioScreen(
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Header + Country selector + Add custom URL
+        // Country selector + Add custom URL (sin título duplicado, ya está en TopLibraryBar)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                "Radio",
-                color = HiFiColors.TextPrimary,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
             Box {
                 OutlinedButton(
                     onClick = { countryMenuExpanded = true },
-                    shape = RoundedCornerShape(4.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     border = BorderStroke(1.dp, HiFiColors.BorderStrong)
                 ) {
                     Text(activeCountryLabel, color = HiFiColors.TextPrimary, fontSize = 12.sp, maxLines = 1)
@@ -139,15 +135,17 @@ fun RadioScreen(
                     }
                 }
             }
+            Spacer(modifier = Modifier.weight(1f))
             FilledTonalIconButton(
                 onClick = { showAddDialog = true },
-                modifier = Modifier.size(36.dp)
+                shape = CircleShape,
+                modifier = Modifier.size(38.dp)
             ) {
-                Icon(Icons.Rounded.Add, "Añadir URL", modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Add, "Añadir URL", modifier = Modifier.size(19.dp))
             }
         }
 
-        // Search input
+        // Search input cápsula
         OutlinedTextField(
             value = searchText,
             onValueChange = {
@@ -167,11 +165,11 @@ fun RadioScreen(
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(4.dp),
+            shape = CircleShape,
             modifier = Modifier.fillMaxWidth()
         )
 
-        // Category chips
+        // Category chips cápsula
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -180,14 +178,28 @@ fun RadioScreen(
         ) {
             RADIO_TAGS.forEach { (key, label) ->
                 val selected = uiState.radioTag == key
+                val selBg by animateColorAsState(
+                    if (selected) {
+                        if (key == "flac") HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying
+                    } else HiFiColors.SurfaceElevated,
+                    tween(180),
+                    label = "radioChipBg"
+                )
                 FilterChip(
                     selected = selected,
                     onClick = { controller.loadRadioStations(tag = key, query = searchText) },
-                    label = { Text(label, fontSize = 11.5.sp, maxLines = 1) },
-                    shape = RoundedCornerShape(4.dp),
+                    label = { Text(label, fontSize = 12.sp, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
+                    shape = CircleShape,
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = if (key == "flac") HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying,
-                        selectedLabelColor = HiFiColors.AccentOnFill
+                        selectedContainerColor = selBg,
+                        selectedLabelColor = HiFiColors.AccentOnFill,
+                        containerColor = HiFiColors.SurfaceElevated,
+                        labelColor = HiFiColors.TextSecondary
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = HiFiColors.BorderSubtle
                     )
                 )
             }
@@ -242,7 +254,8 @@ fun RadioScreen(
         var urlInput by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
-            containerColor = Color(0xFF16161F),
+            containerColor = HiFiColors.Surface,
+            shape = RoundedCornerShape(KairoRadii.Dialog),
             title = { Text("Añadir radio por URL", color = HiFiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -294,33 +307,30 @@ private fun RadioStationTile(
         }
     }
 
+    val borderCol by animateColorAsState(
+        if (isPlaying) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle,
+        tween(200),
+        label = "radioBorder"
+    )
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(0.92f)
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(KairoRadii.Card))
             .clickable { onPlay() },
-        shape = RoundedCornerShape(4.dp),
-        color = HiFiColors.SurfaceElevated,
+        shape = RoundedCornerShape(KairoRadii.Card),
+        color = HiFiColors.Surface,
         border = BorderStroke(
             width = if (isPlaying) 1.5.dp else 1.dp,
-            color = if (isPlaying) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle
+            color = borderCol
         )
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Neo-Hardware 3dp left vertical identification stripe
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxHeight()
-                    .width(3.dp)
-                    .background(if (isPlaying) HiFiColors.AccentNowPlaying else stripeColor)
-            )
             if (favicon != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(bottom = 32.dp, start = 12.dp, end = 10.dp, top = 12.dp),
+                        .padding(bottom = 34.dp, start = 10.dp, end = 10.dp, top = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
@@ -329,14 +339,14 @@ private fun RadioStationTile(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(2.dp))
+                            .clip(RoundedCornerShape(8.dp))
                     )
                 }
             } else {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(start = 10.dp, end = 8.dp, top = 14.dp, bottom = 30.dp),
+                        .padding(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 34.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -357,26 +367,26 @@ private fun RadioStationTile(
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(start = 7.dp, top = 6.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .padding(start = 6.dp, top = 6.dp)
+                        .clip(CircleShape)
                         .background(HiFiColors.AccentError)
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(HiFiColors.TextPrimary))
-                    Text("LIVE", color = HiFiColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(Color.White))
+                    Text("LIVE", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 }
             } else if (station.codec.equals("FLAC", ignoreCase = true)) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(start = 7.dp, top = 6.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .padding(start = 6.dp, top = 6.dp)
+                        .clip(CircleShape)
                         .background(HiFiColors.AccentBitPerfect)
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
-                    Text("FLAC", color = HiFiColors.AccentOnFill, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text("FLAC", color = HiFiColors.AccentOnFill, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 }
             }
 
@@ -384,10 +394,10 @@ private fun RadioStationTile(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(4.dp)
+                    .padding(5.dp)
                     .size(26.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(HiFiColors.Background.copy(alpha = 0.7f))
+                    .clip(CircleShape)
+                    .background(HiFiColors.Background.copy(alpha = 0.72f))
                     .clickable { onToggleFav() },
                 contentAlignment = Alignment.Center
             ) {
@@ -404,8 +414,8 @@ private fun RadioStationTile(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .background(HiFiColors.Surface)
-                    .padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 5.dp)
+                    .background(HiFiColors.SurfaceElevated)
+                    .padding(start = 8.dp, end = 6.dp, top = 5.dp, bottom = 6.dp)
             ) {
                 Text(
                     station.name,

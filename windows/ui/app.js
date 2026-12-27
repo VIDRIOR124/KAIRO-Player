@@ -493,6 +493,10 @@ function bindChromeAndControls() {
       window.KairoStudio.toggleCollectorDeck(null, false);
     }
   });
+  $('content-scroll')?.addEventListener('scroll', (e) => {
+    const scrolled = (e.currentTarget?.scrollTop || 0) > 12;
+    $('main-area')?.classList.toggle('is-scrolled', scrolled);
+  }, { passive: true });
   $('btn-min').onclick = () => api('/api/window/minimize', 'POST');
   $('btn-max').onclick = () => api('/api/window/maximize', 'POST');
   $('btn-close').onclick = () => api('/api/window/close', 'POST');
@@ -1210,6 +1214,7 @@ async function applyStatusUpdate(st) {
     $('mini-seek-fill').style.background = eff.isRemote ? 'var(--green)' : 'var(--crimson)';
 
     const isLiveR = !!(st.isLiveRadio || eff.isLiveRadio);
+    $('floating-pill')?.classList.toggle('is-live', isLiveR);
     const liveFav = st.radioFaviconUrl || eff.radioFaviconUrl || '';
     const aKey = isLiveR ? `radio_${liveFav || eff.trackId}` : (eff.isRemote ? `rem_${eff.trackId}_${eff.title}` : `loc_${eff.trackId}`);
     if (aKey !== state.lastArtKey) {
@@ -1888,12 +1893,15 @@ function syncNowPlayingOverlay() {
   $('np-cover-box').classList.toggle('paused', !eff.isPlaying);
 
   if (!state.npSeeking) {
-    if (state.status?.isLiveRadio) {
+    const isLiveR = !!state.status?.isLiveRadio;
+    $('now-playing-overlay')?.classList.toggle('is-live', isLiveR);
+    document.querySelector('.np-seek-wrap')?.classList.toggle('is-live', isLiveR);
+    $('np-live-pill')?.classList.toggle('hidden', !isLiveR);
+    if (isLiveR) {
+      const liveLbl = $('np-live-label');
+      if (liveLbl) liveLbl.textContent = eff.isPlaying ? 'En vivo' : 'Conectando...';
       $('np-pos').textContent = 'EN VIVO';
       $('np-rem').textContent = 'STREAM';
-      $('np-scrubber').style.setProperty('--pct', '100%');
-      $('np-scrubber-fill').style.width = '100%';
-      $('np-scrubber-thumb').style.left = '100%';
     } else {
       const dur = eff.durationMs || 0;
       const pos = Math.min(dur, eff.positionMs || 0);
@@ -2780,7 +2788,7 @@ function renderDacEq(root) {
       <div class="row-between" style="gap:10px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
           <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:700;color:var(--text);">KAIRO</span>
-          <span id="upd-cur-ver" style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);">v0.5.1-alpha</span>
+          <span id="upd-cur-ver" style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);">v0.6.0-alpha</span>
           <span id="upd-status-txt" style="font-size:11.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Comprueba actualizaciones oficiales (SHA-256)</span>
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0;">
@@ -3161,7 +3169,7 @@ function renderDacEq(root) {
     const pWrap = $('upd-prog-wrap');
     const pBar = $('upd-prog-bar');
     if (!verEl || !u) return;
-    verEl.textContent = `v${u.currentVersion || '0.5.1-alpha'}`;
+    verEl.textContent = `v${u.currentVersion || '0.6.0-alpha'}`;
     txtEl.textContent = u.error || u.statusMessage || 'Sin comprobar';
     txtEl.style.color = u.error ? '#ff6b6b' : 'var(--text-2)';
     if (u.expectedSha256) {

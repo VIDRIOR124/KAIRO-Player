@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -155,7 +156,7 @@ fun EqualizerScreen(
                 if (!eq.enabled || isDsdBypassed) HiFiColors.AccentBitPerfect.copy(alpha = 0.45f)
                 else HiFiColors.AccentNowPlaying.copy(alpha = 0.55f)
             ),
-            shape = RoundedCornerShape(4.dp)
+            shape = RoundedCornerShape(16.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -212,7 +213,7 @@ fun EqualizerScreen(
         Card(
             colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
             border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-            shape = RoundedCornerShape(4.dp)
+            shape = RoundedCornerShape(16.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -236,7 +237,7 @@ fun EqualizerScreen(
                         val active = uiState.replayGainMode == mode
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(CircleShape)
                                 .background(if (active) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
                                 .clickable { controller.setReplayGainMode(mode) }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -267,7 +268,7 @@ fun EqualizerScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(4.dp))
+                                    .clip(CircleShape)
                                     .background(if (active) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
                                     .clickable { AppI18n.setLanguage(context, lang) }
                                     .padding(vertical = 7.dp),
@@ -275,7 +276,7 @@ fun EqualizerScreen(
                             ) {
                                 Text(
                                     text = lang.label,
-                                    color = if (active) Color.White else HiFiColors.TextSecondary,
+                                    color = if (active) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
                                     fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
@@ -298,7 +299,7 @@ fun EqualizerScreen(
                 val sel = rangeDb == rVal
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(CircleShape)
                         .background(if (sel) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
                         .clickable { rangeDb = rVal }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -309,14 +310,14 @@ fun EqualizerScreen(
             Spacer(Modifier.weight(1f))
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(CircleShape)
                     .background(HiFiColors.SurfaceElevated)
                     .clickable { showAbxDialog = true }
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) { Text("ABX", color = HiFiColors.AccentDsd, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(CircleShape)
                     .background(HiFiColors.SurfaceElevated)
                     .clickable {
                         val ok = KairoStudio.saveEqCardPng(context, eq)
@@ -345,7 +346,7 @@ fun EqualizerScreen(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(CircleShape)
                     .background(HiFiColors.SurfaceElevated)
                     .clickable { importApoLauncher.launch(arrayOf("text/plain", "*/*")) }
                     .padding(vertical = 9.dp),
@@ -356,7 +357,7 @@ fun EqualizerScreen(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(CircleShape)
                     .background(HiFiColors.SurfaceElevated)
                     .clickable {
                         val safe = eq.presetName.replace(Regex("[^a-zA-Z0-9_-]+"), "_")
@@ -370,7 +371,7 @@ fun EqualizerScreen(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(CircleShape)
                     .background(HiFiColors.SurfaceElevated)
                     .clickable {
                         var peak = 0.0
@@ -400,7 +401,7 @@ fun EqualizerScreen(
                 val active = eq.presetName == name && (name != "Flat (Bypass)" || !eq.enabled)
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(CircleShape)
                         .background(if (active) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
                         .clickable { controller.applyEqPreset(name) }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -419,7 +420,7 @@ fun EqualizerScreen(
         Card(
             colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
             border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-            shape = RoundedCornerShape(4.dp)
+            shape = RoundedCornerShape(16.dp)
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(
@@ -469,7 +470,7 @@ fun EqualizerScreen(
                 }
                 Column(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(CircleShape)
                         .background(
                             when {
                                 isSelected -> HiFiColors.AccentNowPlaying.copy(alpha = 0.22f)
@@ -508,7 +509,7 @@ fun EqualizerScreen(
         Card(
             colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
             border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-            shape = RoundedCornerShape(6.dp)
+            shape = RoundedCornerShape(12.dp)
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -530,7 +531,7 @@ fun EqualizerScreen(
                         val soloActive = uiState.eqSoloBand == selectedBand.index
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(CircleShape)
                                 .background(if (soloActive) HiFiColors.AccentDsd else HiFiColors.SurfaceElevated)
                                 .clickable { controller.setEqSoloBand(if (soloActive) -1 else selectedBand.index) }
                                 .padding(horizontal = 8.dp, vertical = 5.dp)
@@ -566,7 +567,7 @@ fun EqualizerScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(CircleShape)
                                 .background(if (isType) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
                                 .clickable { controller.updateEqBand(selectedBand.copy(type = ft)) }
                                 .padding(vertical = 7.dp),
@@ -593,7 +594,7 @@ fun EqualizerScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val stepHz = if (selectedBand.freqHz >= 1000.0) 50.0 else if (selectedBand.freqHz >= 200.0) 10.0 else 5.0
                         Box(
-                            modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(HiFiColors.SurfaceElevated)
+                            modifier = Modifier.clip(CircleShape).background(HiFiColors.SurfaceElevated)
                                 .clickable { controller.updateEqBand(selectedBand.copy(freqHz = (selectedBand.freqHz - stepHz).coerceIn(20.0, 20000.0))) }
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) { Text("−", color = HiFiColors.TextPrimary, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) }
@@ -605,7 +606,7 @@ fun EqualizerScreen(
                             color = HiFiColors.TextPrimary
                         )
                         Box(
-                            modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(HiFiColors.SurfaceElevated)
+                            modifier = Modifier.clip(CircleShape).background(HiFiColors.SurfaceElevated)
                                 .clickable { controller.updateEqBand(selectedBand.copy(freqHz = (selectedBand.freqHz + stepHz).coerceIn(20.0, 20000.0))) }
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) { Text("+", color = HiFiColors.TextPrimary, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) }
@@ -636,7 +637,7 @@ fun EqualizerScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (gainApplicable) {
                             Box(
-                                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(HiFiColors.SurfaceElevated)
+                                modifier = Modifier.clip(CircleShape).background(HiFiColors.SurfaceElevated)
                                     .clickable { controller.updateEqBand(selectedBand.copy(gainDb = ((selectedBand.gainDb - 0.1) * 10.0).roundToInt().div(10.0).coerceIn(-15.0, 15.0))) }
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) { Text("−", color = HiFiColors.TextPrimary, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) }
@@ -650,7 +651,7 @@ fun EqualizerScreen(
                         )
                         if (gainApplicable) {
                             Box(
-                                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(HiFiColors.SurfaceElevated)
+                                modifier = Modifier.clip(CircleShape).background(HiFiColors.SurfaceElevated)
                                     .clickable { controller.updateEqBand(selectedBand.copy(gainDb = ((selectedBand.gainDb + 0.1) * 10.0).roundToInt().div(10.0).coerceIn(-15.0, 15.0))) }
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) { Text("+", color = HiFiColors.TextPrimary, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) }
@@ -681,7 +682,7 @@ fun EqualizerScreen(
                     Text(AppI18n.tr("eq_q_factor"), fontSize = 12.sp, color = HiFiColors.TextSecondary)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(
-                            modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(HiFiColors.SurfaceElevated)
+                            modifier = Modifier.clip(CircleShape).background(HiFiColors.SurfaceElevated)
                                 .clickable { controller.updateEqBand(selectedBand.copy(q = ((selectedBand.q - 0.05) * 20.0).roundToInt().div(20.0).coerceIn(0.1, 12.0))) }
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) { Text("−", color = HiFiColors.TextPrimary, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) }
@@ -693,7 +694,7 @@ fun EqualizerScreen(
                             color = HiFiColors.AccentPcm
                         )
                         Box(
-                            modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(HiFiColors.SurfaceElevated)
+                            modifier = Modifier.clip(CircleShape).background(HiFiColors.SurfaceElevated)
                                 .clickable { controller.updateEqBand(selectedBand.copy(q = ((selectedBand.q + 0.05) * 20.0).roundToInt().div(20.0).coerceIn(0.1, 12.0))) }
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) { Text("+", color = HiFiColors.TextPrimary, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) }
@@ -741,7 +742,7 @@ private fun FrequencyResponseGraph(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(175.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(CircleShape)
                     .background(Color(0xFF050508))
                     .pointerInput(eq, rangeDb, selectedBandIndex) {
                         detectDragGestures(
@@ -920,7 +921,7 @@ private fun AutoEqHeadphoneFinderCard(
                     onValueChange = { query = it },
                     placeholder = { Text(AppI18n.tr("eq_autoeq_hint"), fontSize = 12.sp) },
                     singleLine = true,
-                    shape = RoundedCornerShape(4.dp),
+                    shape = CircleShape,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = HiFiColors.AccentNowPlaying,
                         unfocusedBorderColor = HiFiColors.BorderStrong,
@@ -945,7 +946,7 @@ private fun AutoEqHeadphoneFinderCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(CircleShape)
                             .background(HiFiColors.SurfaceElevated)
                             .clickable { controller.applyAutoEqProfile(prof) }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
