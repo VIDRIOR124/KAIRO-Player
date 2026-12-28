@@ -27,6 +27,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,6 +72,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.AudioFile
@@ -90,16 +92,21 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
@@ -425,7 +432,7 @@ fun HiFiPlayerScreen(
         val isTablet = windowMetrics.isTablet
         val activeDesign = KairoDesignStore.config
         Box(modifier = Modifier.fillMaxSize()) {
-            if (activeDesign.surfaceMaterial != "normal") {
+            if (activeDesign.isLiveGlassBlurActive) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -488,7 +495,7 @@ fun HiFiPlayerScreen(
                         .kairoBackdropSource(
                             state = backdropState,
                             active = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
-                                design.surfaceMaterial != "normal"
+                                design.isLiveGlassBlurActive
                         )
                         .nestedScroll(headerScrollConnection)
                 ) {
@@ -705,16 +712,19 @@ fun HiFiPlayerScreen(
                             when (activeTab) {
                                 LibraryTab.BROWSE -> KairoSubTabBar(
                                     tabs = listOf(AppI18n.tr("subtab_home"), AppI18n.tr("subtab_explore"), AppI18n.tr("subtab_folders")),
+                                    icons = listOf(Icons.Rounded.Home, Icons.Rounded.Explore, Icons.Rounded.Folder),
                                     selectedIndex = browseSubTab.coerceIn(0, 2),
                                     onSelect = { browseSubTab = it }
                                 )
                                 LibraryTab.NETWORK -> KairoSubTabBar(
                                     tabs = listOf(AppI18n.tr("subtab_repos"), AppI18n.tr("subtab_connect"), "Telegram"),
+                                    icons = listOf(Icons.Rounded.Cloud, Icons.Rounded.Devices, Icons.AutoMirrored.Rounded.Send),
                                     selectedIndex = networkSubTab.coerceIn(0, 2),
                                     onSelect = { networkSubTab = it }
                                 )
                                 LibraryTab.AUDIO -> KairoSubTabBar(
                                     tabs = listOf(AppI18n.tr("subtab_dac"), AppI18n.tr("subtab_eq"), AppI18n.tr("subtab_design")),
+                                    icons = listOf(Icons.Rounded.Headphones, Icons.Rounded.Tune, Icons.Rounded.Palette),
                                     selectedIndex = audioSubTab.coerceIn(0, 2),
                                     onSelect = { audioSubTab = it }
                                 )
@@ -1259,44 +1269,55 @@ private fun TopLibraryBar(
 private fun KairoSubTabBar(
     tabs: List<String>,
     selectedIndex: Int,
+    icons: List<androidx.compose.ui.graphics.vector.ImageVector> = emptyList(),
     onSelect: (Int) -> Unit
 ) {
-    val subShape = if (KairoDesignStore.config.cornerRadiusDp <= 4f) RoundedCornerShape(KairoRadii.Control) else CircleShape
+    val subShape = if (KairoDesignStore.config.isStudio) RoundedCornerShape(KairoRadii.Control) else CircleShape
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .kairoMaterialSurface(
                 shape = subShape,
-                baseColor = HiFiColors.Surface,
+                baseColor = HiFiColors.SurfaceContainer,
                 accentTint = HiFiColors.AccentNowPlaying,
                 borderColor = HiFiColors.BorderSubtle,
                 isControl = true
             )
-            .padding(3.dp),
+            .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         tabs.forEachIndexed { idx, label ->
             val sel = idx == selectedIndex
             val bg by animateColorAsState(
                 if (sel) HiFiColors.AccentNowPlaying else Color.Transparent,
-                tween(200),
+                tween(180),
                 label = "subTabBg"
             )
             val fg by animateColorAsState(
                 if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
-                tween(200),
+                tween(180),
                 label = "subTabFg"
             )
-            Box(
+            Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(CircleShape)
+                    .clip(subShape)
                     .background(bg)
                     .clickable { onSelect(idx) }
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
+                icons.getOrNull(idx)?.let { ic ->
+                    Icon(
+                        imageVector = ic,
+                        contentDescription = null,
+                        tint = fg,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                }
                 Text(
                     text = label,
                     color = fg,
@@ -4097,12 +4118,13 @@ private fun KairoFloatingMiniPlayer(
     }
 
     val design = KairoDesignStore.config
-    val pillShape = RoundedCornerShape(KairoRadii.Card)
+    val pillShape = RoundedCornerShape(if (design.isStudio) KairoRadii.Card else 24.dp)
     val dynAccent = HiFiColors.AccentNowPlaying
     val playCorner by animateDpAsState(
-        targetValue = when (design.npPlayStyle) {
-            "circle" -> 20.dp
-            else -> if (isPlayingNow) 11.dp else 18.dp
+        targetValue = when {
+            design.isStudio || design.npPlayStyle == "block" -> KairoRadii.Control
+            design.npPlayStyle == "circle" -> 20.dp
+            else -> if (isPlayingNow) 12.dp else 20.dp
         },
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "miniPlayCorner"
@@ -4252,57 +4274,77 @@ private fun KairoFloatingMiniPlayer(
                     }
                 }
 
-                if (design.miniShowPrevNext) {
-                    IconButton(
-                        onClick = { controller.skipPrevious() },
-                        enabled = isLiveRadio || isRemote || uiState.hasPrevInQueue || uiState.sacdAlbum != null,
-                        modifier = Modifier.size(30.dp)
+                // Asymmetric connected transport group (Prev | Wide Primary Play Pill | Next)
+                val sideEnabledPrev = isLiveRadio || isRemote || uiState.hasPrevInQueue || uiState.sacdAlbum != null
+                val sideEnabledNext = isLiveRadio || isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null
+                val prevShape = if (design.isStudio) RoundedCornerShape(KairoRadii.Control) else RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp, topEnd = 7.dp, bottomEnd = 7.dp)
+                val nextShape = if (design.isStudio) RoundedCornerShape(KairoRadii.Control) else RoundedCornerShape(topStart = 7.dp, bottomStart = 7.dp, topEnd = 18.dp, bottomEnd = 18.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (design.miniShowPrevNext) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 32.dp, height = 36.dp)
+                                .clip(prevShape)
+                                .background(HiFiColors.SurfaceContainer)
+                                .clickable(enabled = sideEnabledPrev) { controller.skipPrevious() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipPrevious,
+                                contentDescription = if (isLiveRadio) "Estación anterior" else "Pista anterior",
+                                tint = if (sideEnabledPrev) HiFiColors.TextPrimary else HiFiColors.TextMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .width(if (design.isStudio) 40.dp else 46.dp)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(playCorner))
+                            .background(dynAccent)
+                            .clickable(enabled = isRemote || dsd.isActive || track != null) { controller.togglePlayPause() },
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.SkipPrevious,
-                            contentDescription = if (isLiveRadio) "Estación anterior" else "Pista anterior",
-                            tint = if (isLiveRadio || isRemote || uiState.hasPrevInQueue || uiState.sacdAlbum != null) HiFiColors.TextPrimary else HiFiColors.TextMuted,
-                            modifier = Modifier.size(19.dp)
+                            imageVector = if (isPlayingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = "Reproducir o pausar",
+                            tint = HiFiColors.AccentOnFill,
+                            modifier = Modifier.size(21.dp)
                         )
                     }
-                }
 
-                Box(
-                    modifier = Modifier
-                        .width(if (design.npPlayStyle == "circle") 36.dp else 40.dp)
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(playCorner))
-                        .background(dynAccent)
-                        .clickable(enabled = isRemote || dsd.isActive || track != null) { controller.togglePlayPause() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isPlayingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = "Reproducir o pausar",
-                        tint = HiFiColors.AccentOnFill,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                if (design.miniShowPrevNext) {
-                    IconButton(
-                        onClick = { controller.skipNext() },
-                        enabled = isLiveRadio || isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null,
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = if (isLiveRadio) "Siguiente estación" else "Siguiente pista",
-                            tint = if (isLiveRadio || isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null) HiFiColors.TextPrimary else HiFiColors.TextMuted,
-                            modifier = Modifier.size(19.dp)
-                        )
+                    if (design.miniShowPrevNext) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 32.dp, height = 36.dp)
+                                .clip(nextShape)
+                                .background(HiFiColors.SurfaceContainer)
+                                .clickable(enabled = sideEnabledNext) { controller.skipNext() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = if (isLiveRadio) "Siguiente estación" else "Siguiente pista",
+                                tint = if (sideEnabledNext) HiFiColors.TextPrimary else HiFiColors.TextMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
                 if (design.miniShowQueue) {
-                    IconButton(
-                        onClick = onOpenQueue,
-                        modifier = Modifier.size(30.dp)
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .clickable { onOpenQueue() },
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
@@ -4467,18 +4509,18 @@ private fun KairoBottomNavBar(
             LibraryTab.entries.forEach { tab ->
                 val selected = tab == activeTab
                 val pillBg by animateColorAsState(
-                    if (selected) HiFiColors.AccentNowPlaying.copy(alpha = 0.18f) else Color.Transparent,
-                    tween(200),
+                    if (selected) HiFiColors.SecondaryContainer else Color.Transparent,
+                    tween(180),
                     label = "navPillBg"
                 )
                 val iconTint by animateColorAsState(
                     when {
-                        selected -> HiFiColors.AccentNowPlaying
+                        selected -> HiFiColors.TextOnSecondaryContainer
                         tab == LibraryTab.AUDIO && isDacConnected -> HiFiColors.AccentBitPerfect
                         tab == LibraryTab.AUDIO && isEqEnabled -> HiFiColors.AccentNowPlaying.copy(alpha = 0.72f)
                         else -> HiFiColors.TextMuted
                     },
-                    tween(200),
+                    tween(180),
                     label = "navIconTint"
                 )
                 val iconScale by animateFloatAsState(
@@ -4523,7 +4565,7 @@ private fun KairoBottomNavBar(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = tab.shortLabel,
-                                color = if (selected) HiFiColors.AccentNowPlaying else HiFiColors.TextMuted,
+                                color = if (selected) HiFiColors.TextOnSecondaryContainer else HiFiColors.TextMuted,
                                 fontFamily = KairoUiFont,
                                 fontSize = 9.5.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -4603,7 +4645,7 @@ private fun KairoBottomNavBar(
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
                                         text = tab.shortLabel,
-                                        color = HiFiColors.AccentNowPlaying,
+                                        color = HiFiColors.TextOnSecondaryContainer,
                                         fontFamily = KairoUiFont,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -4630,27 +4672,30 @@ private fun TabletSideNavRail(
     compactHeight: Boolean = false,
     onSelectTab: (LibraryTab) -> Unit
 ) {
-    val railWidth = if (expanded) 168.dp else 80.dp
+    val design = KairoDesignStore.config
+    val railWidth = if (expanded) 174.dp else 80.dp
     val itemHeight = if (compactHeight) 46.dp else 54.dp
+    val isFloatingRail = !design.isStudio
     Row(
         modifier = Modifier
             .fillMaxHeight()
             .width(railWidth)
-            .kairoMaterialSurface(
-                shape = RoundedCornerShape(0.dp),
-                baseColor = Color(0xFF0F1013),
-                accentTint = HiFiColors.AccentNowPlaying,
-                borderColor = Color.Transparent
-            )
             .statusBarsPadding()
             .navigationBarsPadding()
+            .then(if (isFloatingRail) Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp) else Modifier)
+            .kairoMaterialSurface(
+                shape = RoundedCornerShape(if (isFloatingRail) KairoRadii.Container else 0.dp),
+                baseColor = HiFiColors.SurfaceContainerLow,
+                accentTint = HiFiColors.AccentNowPlaying,
+                borderColor = if (isFloatingRail) Color.Transparent else HiFiColors.BorderSubtle
+            )
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .verticalScroll(rememberScrollState())
-                .padding(vertical = if (compactHeight) 8.dp else 12.dp),
+                .padding(horizontal = if (isFloatingRail) 8.dp else 0.dp, vertical = if (compactHeight) 8.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(if (compactHeight) 2.dp else 4.dp),
             horizontalAlignment = if (expanded) Alignment.Start else Alignment.CenterHorizontally
         ) {
@@ -4662,13 +4707,13 @@ private fun TabletSideNavRail(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.sp,
-                    modifier = Modifier.padding(start = 18.dp, bottom = 10.dp, top = 4.dp)
+                    modifier = Modifier.padding(start = 12.dp, bottom = 10.dp, top = 4.dp)
                 )
             }
             LibraryTab.entries.forEach { tab ->
                 val selected = tab == activeTab
                 val tint = when {
-                    selected -> HiFiColors.AccentNowPlaying
+                    selected -> if (isFloatingRail) HiFiColors.TextOnSecondaryContainer else HiFiColors.AccentNowPlaying
                     tab == LibraryTab.AUDIO && isDacConnected -> HiFiColors.AccentBitPerfect
                     tab == LibraryTab.AUDIO && isEqEnabled -> HiFiColors.AccentNowPlaying.copy(alpha = 0.75f)
                     else -> HiFiColors.TextMuted
@@ -4677,15 +4722,19 @@ private fun TabletSideNavRail(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(itemHeight)
+                        .clip(RoundedCornerShape(if (isFloatingRail) KairoRadii.Pill else 0.dp))
+                        .background(if (selected && isFloatingRail) HiFiColors.SecondaryContainer else Color.Transparent)
                         .clickable { onSelectTab(tab) },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(3.dp)
-                            .fillMaxHeight(0.62f)
-                            .background(if (selected) HiFiColors.AccentNowPlaying else Color.Transparent)
-                    )
+                    if (!isFloatingRail) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .fillMaxHeight(0.62f)
+                                .background(if (selected) HiFiColors.AccentNowPlaying else Color.Transparent)
+                        )
+                    }
                     if (expanded) {
                         Row(
                             modifier = Modifier
@@ -4737,12 +4786,14 @@ private fun TabletSideNavRail(
                 }
             }
         }
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .fillMaxHeight()
-                .background(Color(0xFF23262D))
-        )
+        if (!isFloatingRail) {
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(HiFiColors.BorderSubtle)
+            )
+        }
     }
 }
 
@@ -4781,6 +4832,9 @@ private fun EmptyLibraryPlaceholder(
     onAddFolder: () -> Unit,
     onPickSingleFile: () -> Unit
 ) {
+    val isStudio = KairoDesignStore.config.isStudio
+    val badgeColor = HiFiColors.SecondaryContainer
+    val strokeColor = if (isStudio) HiFiColors.BorderStrong else Color.Transparent
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -4788,16 +4842,44 @@ private fun EmptyLibraryPlaceholder(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(Icons.Outlined.Folder, null, tint = HiFiColors.TextMuted, modifier = Modifier.size(48.dp))
-        Spacer(modifier = Modifier.height(14.dp))
-        Text(AppI18n.tr("empty_lib_title"), color = HiFiColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        // Expressive 12-lobe Cookie/Sunny polygon badge (circle in Studio Pro)
+        Box(modifier = Modifier.size(92.dp), contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val r = size.minDimension * 0.5f
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.5f
+                val path = androidx.compose.ui.graphics.Path()
+                val pts = 96
+                for (i in 0..pts) {
+                    val a = (i.toDouble() / pts) * Math.PI * 2.0
+                    val wave = if (isStudio) 0.0 else 0.075 * kotlin.math.cos(a * 12.0)
+                    val rad = (r * (0.86 + wave)).toFloat()
+                    val x = cx + rad * kotlin.math.cos(a).toFloat()
+                    val y = cy + rad * kotlin.math.sin(a).toFloat()
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close()
+                drawPath(path, color = badgeColor)
+                if (strokeColor != Color.Transparent) {
+                    drawPath(path, color = strokeColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+                }
+            }
+            Icon(
+                imageVector = Icons.Rounded.LibraryMusic,
+                contentDescription = null,
+                tint = HiFiColors.AccentNowPlaying,
+                modifier = Modifier.size(36.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(AppI18n.tr("empty_lib_title"), color = HiFiColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             AppI18n.tr("empty_lib_sub"),
             color = HiFiColors.TextSecondary,
-            fontSize = 12.sp
+            fontSize = 12.5.sp
         )
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(22.dp))
         Button(
             onClick = onAddFolder,
             colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying, contentColor = HiFiColors.AccentOnFill),
@@ -4811,8 +4893,10 @@ private fun EmptyLibraryPlaceholder(
         OutlinedButton(
             onClick = onPickSingleFile,
             shape = CircleShape,
-            border = BorderStroke(1.dp, HiFiColors.BorderSubtle)
+            border = BorderStroke(if (KairoDesignStore.config.tonalContainment) 0.dp else 1.dp, HiFiColors.BorderSubtle)
         ) {
+            Icon(Icons.Rounded.AudioFile, null, tint = HiFiColors.TextSecondary, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Text(AppI18n.tr("empty_lib_open_file"), fontSize = 12.sp, color = HiFiColors.TextSecondary)
         }
     }

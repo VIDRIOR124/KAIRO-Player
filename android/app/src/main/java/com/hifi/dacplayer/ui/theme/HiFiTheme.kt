@@ -168,13 +168,15 @@ val KairoMonoTypography = buildKairoTypography("mono")
  * Full persisted design configuration for the live Android Design Studio.
  */
 data class KairoDesignConfig(
-    val presetId: String = "expressive",
+    val presetId: String = "kairo_expressive",
+    val styleArchitecture: String = "kairo_expressive", // kairo_expressive | kairo_glass | kairo_studio | kairo_amoled
+    val glassLevel: String = "frosted",                 // flat | frosted | liquid
     val surfaceTheme: String = "obsidian",          // 15 cohesive dark surface worlds
     val surfaceMaterial: String = "normal",         // normal | liquid_glass | glossy_2000s | frosted_acrylic | smoked_glass | holo_prism
     val accentArgb: Long = 0xFFF26B3AL,
     val cornerRadiusDp: Float = 18f,                // 0f..24f
-    val borderStrength: String = "subtle",          // none | subtle | strong
-    val fontFamilyId: String = "sans",              // sans | geometric | editorial | mono | cyber | impact | pixel | arcade | crt
+    val borderStrength: String = "none",            // none | subtle | strong
+    val fontFamilyId: String = "geometric",         // sans | geometric | editorial | mono | cyber | impact | pixel | arcade | crt
     val navBarStyle: String = "capsule",            // capsule | docked | minimal
     val navLabelMode: String = "active_only",       // active_only | always | icons_only
     val hideChromeOnScroll: Boolean = true,
@@ -205,6 +207,13 @@ data class KairoDesignConfig(
     val showPlayingEqBars: Boolean = true,
     val animationsMode: String = "expressive"       // expressive | subtle | reduced
 ) {
+    val isExpressive: Boolean get() = styleArchitecture == "kairo_expressive"
+    val isGlass: Boolean get() = styleArchitecture == "kairo_glass"
+    val isStudio: Boolean get() = styleArchitecture == "kairo_studio"
+    val isAmoled: Boolean get() = styleArchitecture == "kairo_amoled"
+    val tonalContainment: Boolean get() = isExpressive || isAmoled
+    val expressiveMotion: Boolean get() = isExpressive && animationsMode != "reduced"
+    val isLiveGlassBlurActive: Boolean get() = (isGlass || surfaceMaterial != "normal") && glassLevel != "flat"
     val useMonoTypography: Boolean
         get() = fontFamilyId == "mono" || fontFamilyId == "pixel" || fontFamilyId == "arcade" || fontFamilyId == "crt"
     val accentColor: Color get() = Color(accentArgb.toInt())
@@ -227,13 +236,30 @@ object KairoDesignStore {
         } else {
             uiSp.getBoolean("np_waveform_enabled", true)
         }
+        val savedPreset = sp.getString("preset_id", "kairo_expressive") ?: "kairo_expressive"
+        val savedSurface = sp.getString("surface_theme", "obsidian") ?: "obsidian"
+        val savedMat = sp.getString("surface_material", "normal") ?: "normal"
+        val rawArch = sp.getString("style_architecture", null)
+        val migratedArch = when (rawArch) {
+            "kairo_expressive", "kairo_glass", "kairo_studio", "kairo_amoled" -> rawArch
+            else -> when {
+                savedSurface == "amoled" -> "kairo_amoled"
+                savedMat != "normal" -> "kairo_glass"
+                savedPreset == "expressive" || savedPreset == "kairo_expressive" -> "kairo_expressive"
+                else -> "kairo_studio"
+            }
+        }
+        val savedGlassLevel = sp.getString("glass_level", "frosted")
+            ?.takeIf { it == "flat" || it == "frosted" || it == "liquid" } ?: "frosted"
         config = KairoDesignConfig(
-            presetId = sp.getString("preset_id", "expressive") ?: "expressive",
-            surfaceTheme = sp.getString("surface_theme", "obsidian") ?: "obsidian",
-            surfaceMaterial = sp.getString("surface_material", "normal") ?: "normal",
+            presetId = savedPreset,
+            styleArchitecture = migratedArch,
+            glassLevel = savedGlassLevel,
+            surfaceTheme = savedSurface,
+            surfaceMaterial = savedMat,
             accentArgb = sp.getLong("accent_argb", 0xFFF26B3AL),
             cornerRadiusDp = sp.getFloat("corner_radius_dp", 18f).coerceIn(0f, 24f),
-            borderStrength = sp.getString("border_strength", "subtle") ?: "subtle",
+            borderStrength = sp.getString("border_strength", if (migratedArch == "kairo_expressive" || migratedArch == "kairo_amoled") "none" else "subtle") ?: "none",
             fontFamilyId = resolvedFont,
             navBarStyle = sp.getString("nav_bar_style", "capsule") ?: "capsule",
             navLabelMode = sp.getString("nav_label_mode", "active_only") ?: "active_only",
@@ -285,22 +311,77 @@ object KairoDesignStore {
         persist(context, next)
     }
 
+    fun applyStyleArchitecture(context: Context, archId: String) {
+        val cur = config
+        val next = when (archId) {
+            "kairo_expressive" -> cur.copy(
+                styleArchitecture = "kairo_expressive",
+                surfaceMaterial = "normal",
+                borderStrength = "none",
+                cornerRadiusDp = 18f,
+                fontFamilyId = "geometric",
+                npIconPack = "rounded",
+                animationsMode = "expressive"
+            )
+            "kairo_glass" -> cur.copy(
+                styleArchitecture = "kairo_glass",
+                surfaceMaterial = if (cur.surfaceMaterial == "normal") "liquid_glass" else cur.surfaceMaterial,
+                surfaceTheme = if (cur.surfaceTheme == "obsidian") "midnight" else cur.surfaceTheme,
+                glassLevel = cur.glassLevel.takeIf { it == "flat" || it == "frosted" || it == "liquid" } ?: "frosted",
+                borderStrength = "subtle",
+                cornerRadiusDp = 20f,
+                fontFamilyId = "geometric",
+                npIconPack = "rounded",
+                animationsMode = "subtle"
+            )
+            "kairo_amoled" -> cur.copy(
+                styleArchitecture = "kairo_amoled",
+                surfaceTheme = "amoled",
+                surfaceMaterial = "normal",
+                borderStrength = "none",
+                cornerRadiusDp = 18f,
+                fontFamilyId = "sans",
+                npIconPack = "outlined"
+            )
+            else -> cur.copy(
+                styleArchitecture = "kairo_studio",
+                surfaceTheme = "obsidian",
+                surfaceMaterial = "normal",
+                borderStrength = "subtle",
+                cornerRadiusDp = 6f,
+                fontFamilyId = "sans",
+                npIconPack = "rounded",
+                animationsMode = "subtle"
+            )
+        }
+        config = next
+        persist(context, next)
+    }
+
     fun applyPreset(context: Context, presetId: String) {
         val cur = config
         val next = when (presetId) {
-            // ── Mundo Maestro Oficial ──
+            // ── Arquitecturas / Mundos Maestros ──
+            "kairo_expressive" -> cur.copy(
+                presetId = "kairo_expressive", styleArchitecture = "kairo_expressive", surfaceTheme = "obsidian", surfaceMaterial = "normal", accentArgb = 0xFFF26B3AL,
+                cornerRadiusDp = 18f, borderStrength = "none", fontFamilyId = "geometric",
+                navBarStyle = "capsule", navLabelMode = "active_only",
+                npLayoutStyle = "immersive_bleed", npSeekbarStyle = "squiggly_wave", npIconPack = "rounded", npBackgroundStyle = "blur_vivid",
+                npArtworkStyle = "rounded", npPlayStyle = "morphing_pill", npBlurIntensity = 0.85f, glassTintLevel = 0.50f,
+                listDensity = "comfortable", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "expressive"
+            )
             "kairo_studio" -> cur.copy(
-                presetId = "kairo_studio", surfaceTheme = "obsidian", surfaceMaterial = "normal", accentArgb = 0xFFF26B3AL,
+                presetId = "kairo_studio", styleArchitecture = "kairo_studio", surfaceTheme = "obsidian", surfaceMaterial = "normal", accentArgb = 0xFFF26B3AL,
                 cornerRadiusDp = 6f, borderStrength = "subtle", fontFamilyId = "sans",
                 navBarStyle = "capsule", navLabelMode = "active_only",
                 npLayoutStyle = "immersive_bleed", npSeekbarStyle = "smooth_pill", npIconPack = "rounded", npBackgroundStyle = "blur_vivid",
                 npArtworkStyle = "rounded", npPlayStyle = "morphing_pill", npBlurIntensity = 0.85f, glassTintLevel = 0.50f,
-                listDensity = "comfortable", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "expressive"
+                listDensity = "comfortable", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "subtle"
             )
             // ── Moderno (5) ──
             "expressive" -> cur.copy(
-                presetId = "expressive", surfaceTheme = "obsidian", accentArgb = 0xFFF26B3AL,
-                cornerRadiusDp = 18f, borderStrength = "subtle", fontFamilyId = "geometric",
+                presetId = "expressive", styleArchitecture = "kairo_expressive", surfaceTheme = "obsidian", surfaceMaterial = "normal", accentArgb = 0xFFF26B3AL,
+                cornerRadiusDp = 18f, borderStrength = "none", fontFamilyId = "geometric",
                 navBarStyle = "capsule", navLabelMode = "active_only",
                 npLayoutStyle = "immersive_bleed", npSeekbarStyle = "squiggly_wave", npIconPack = "rounded", npBackgroundStyle = "blur",
                 npArtworkStyle = "rounded", npPlayStyle = "morphing_pill", npBlurIntensity = 0.85f,
@@ -572,6 +653,18 @@ object KairoDesignStore {
                 listDensity = "comfortable", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "expressive"
             )
             else -> KairoDesignConfig()
+        }.let { mapped ->
+            if (presetId == "kairo_expressive" || presetId == "kairo_studio" || presetId == "expressive") {
+                mapped
+            } else {
+                val arch = when {
+                    mapped.surfaceTheme == "amoled" -> "kairo_amoled"
+                    mapped.surfaceMaterial != "normal" -> "kairo_glass"
+                    presetId in setOf("modular_bento", "emerald") -> "kairo_expressive"
+                    else -> "kairo_studio"
+                }
+                mapped.copy(styleArchitecture = arch)
+            }
         }
         config = next
         persist(context, next)
@@ -586,6 +679,8 @@ object KairoDesignStore {
     private fun persist(context: Context, c: KairoDesignConfig) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("preset_id", c.presetId)
+            .putString("style_architecture", c.styleArchitecture)
+            .putString("glass_level", c.glassLevel)
             .putString("surface_theme", c.surfaceTheme)
             .putString("surface_material", c.surfaceMaterial)
             .putLong("accent_argb", c.accentArgb)
@@ -641,142 +736,280 @@ object KairoDesignStore {
  * Reactive centralized geometry tokens driven live by KairoDesignStore.
  */
 object KairoRadii {
-    val Card: Dp get() = KairoDesignStore.config.cornerRadiusDp.dp
-    val Control: Dp get() = KairoDesignStore.config.cornerRadiusDp.let { r -> if (r <= 0.5f) 0.dp else (r * 0.75f).coerceIn(1f, 18f).dp }
-    val Artwork: Dp get() = KairoDesignStore.config.cornerRadiusDp.let { r -> if (r <= 0.5f) 0.dp else (r * 0.625f).coerceIn(1f, 16f).dp }
-    val Dialog: Dp get() = KairoDesignStore.config.cornerRadiusDp.let { r -> if (r <= 0.5f) 2.dp else (r + 4f).coerceIn(4f, 28f).dp }
+    val Container: Dp get() = when (KairoDesignStore.config.styleArchitecture) {
+        "kairo_studio" -> 8.dp
+        "kairo_amoled" -> 18.dp
+        else -> 22.dp
+    }
+    val Pill: Dp get() = if (KairoDesignStore.config.isStudio) 6.dp else 999.dp
+    val Card: Dp get() {
+        val r = KairoDesignStore.config.cornerRadiusDp
+        return if (KairoDesignStore.config.isStudio) r.coerceIn(2f, 10f).dp else r.coerceIn(12f, 26f).dp
+    }
+    val Control: Dp get() {
+        val r = KairoDesignStore.config.cornerRadiusDp
+        return if (KairoDesignStore.config.isStudio) {
+            if (r <= 0.5f) 0.dp else (r * 0.75f).coerceIn(2f, 8f).dp
+        } else {
+            (r * 0.85f).coerceIn(10f, 20f).dp
+        }
+    }
+    val Artwork: Dp get() {
+        val r = KairoDesignStore.config.cornerRadiusDp
+        if (r <= 0.5f) return 0.dp
+        return if (KairoDesignStore.config.isStudio) (r * 0.65f).coerceIn(2f, 8f).dp else (r * 0.72f).coerceIn(8f, 18f).dp
+    }
+    val Dialog: Dp get() = if (KairoDesignStore.config.isStudio) 8.dp else (KairoDesignStore.config.cornerRadiusDp + 4f).coerceIn(16f, 28f).dp
 }
 
+data class KairoTonalPalette(
+    val bg: Color,
+    val surfaceContainerLow: Color,
+    val surfaceContainer: Color,
+    val surfaceContainerHigh: Color,
+    val secondaryContainer: Color,
+    val textOnSecondaryContainer: Color,
+    val primary: Color,
+    val textOnPrimary: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    val outlineSubtle: Color,
+    val outlineStrong: Color
+)
+
+private data class TonalCacheKey(
+    val seedArgb: Int,
+    val arch: String,
+    val theme: String,
+    val border: String,
+    val glassLevel: String,
+    val dynamicEnabled: Boolean
+)
+
 /**
- * Reactive palette driven live by KairoDesignStore with WCAG contrast auto-ink
- * and 15 cohesive dark surface worlds.
+ * Reactive palette driven live by KairoDesignStore with O(1) cached OKLCH 5-step
+ * tonal ladder, 4 closed style architectures, and WCAG 2.2 AA+ auto-contrast.
  */
 object HiFiColors {
-    val Background: Color
-        get() = when (KairoDesignStore.config.surfaceTheme) {
-            "amoled" -> Color(0xFF000000)
-            "graphite" -> Color(0xFF121214)
-            "midnight" -> Color(0xFF0B0F19)
-            "frosted" -> Color(0xFF101015)
-            "mica" -> Color(0xFF14171E)
-            "slate" -> Color(0xFF181A1F)
-            "espresso" -> Color(0xFF141210)
-            "plum" -> Color(0xFF130D14)
-            "cyber" -> Color(0xFF070B12)
-            "forest" -> Color(0xFF0D1410)
-            "indigo" -> Color(0xFF0D0A1A)
-            "neon_void" -> Color(0xFF080510)
-            "arcade_navy" -> Color(0xFF070B1E)
-            "crt_green" -> Color(0xFF030A05)
-            else -> Color(0xFF0D0E11)
+    @Volatile private var cachedKey: TonalCacheKey? = null
+    @Volatile private var cachedPalette: KairoTonalPalette? = null
+
+    private fun mixColors(a: Color, b: Color, t: Float): Color {
+        val u = t.coerceIn(0f, 1f)
+        return Color(
+            red = a.red * (1f - u) + b.red * u,
+            green = a.green * (1f - u) + b.green * u,
+            blue = a.blue * (1f - u) + b.blue * u,
+            alpha = 1f
+        )
+    }
+
+    private fun rgbToOklch(col: Color): FloatArray {
+        val rl = srgbToLinear(col.red)
+        val gl = srgbToLinear(col.green)
+        val bl = srgbToLinear(col.blue)
+        val l = cbrt((0.4122214708f * rl + 0.5363325363f * gl + 0.0514459929f * bl).toDouble()).toFloat()
+        val m = cbrt((0.2119034982f * rl + 0.6806995451f * gl + 0.1073969566f * bl).toDouble()).toFloat()
+        val s = cbrt((0.0883024619f * rl + 0.2817188376f * gl + 0.6299787005f * bl).toDouble()).toFloat()
+        val okL = 0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s
+        val okA = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s
+        val okB = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s
+        return floatArrayOf(okL, kotlin.math.sqrt(okA * okA + okB * okB), atan2(okB.toDouble(), okA.toDouble()).toFloat())
+    }
+
+    private fun oklchColor(L: Float, targetC: Float, hRad: Double): Color {
+        var lo = 0f
+        var hi = targetC.coerceAtLeast(0f)
+        repeat(12) {
+            val mid = (lo + hi) * 0.5f
+            val rgb = oklchToLinearSrgb(L, mid, hRad)
+            if (rgb[0] in 0f..1f && rgb[1] in 0f..1f && rgb[2] in 0f..1f) lo = mid else hi = mid
         }
+        val lin = oklchToLinearSrgb(L, lo, hRad)
+        return Color(
+            red = (linearToSrgb(lin[0]) * 255f).roundToInt().coerceIn(0, 255),
+            green = (linearToSrgb(lin[1]) * 255f).roundToInt().coerceIn(0, 255),
+            blue = (linearToSrgb(lin[2]) * 255f).roundToInt().coerceIn(0, 255)
+        )
+    }
 
-    val Surface: Color
-        get() = when (KairoDesignStore.config.surfaceTheme) {
-            "amoled" -> Color(0xFF0B0C0E)
-            "graphite" -> Color(0xFF1A1B1F)
-            "midnight" -> Color(0xFF121826)
-            "frosted" -> Color(0xFF1B1C24)
-            "mica" -> Color(0xFF1D212B)
-            "slate" -> Color(0xFF20232A)
-            "espresso" -> Color(0xFF1E1B18)
-            "plum" -> Color(0xFF1E1520)
-            "cyber" -> Color(0xFF0E1624)
-            "forest" -> Color(0xFF16221B)
-            "indigo" -> Color(0xFF17122B)
-            "neon_void" -> Color(0xFF120B24)
-            "arcade_navy" -> Color(0xFF10183B)
-            "crt_green" -> Color(0xFF08160C)
-            else -> Color(0xFF14161B)
+    private fun ensureContrast(fg: Color, bg: Color, minRatio: Float, lighten: Boolean): Color {
+        if (contrastRatio(fg, bg) >= minRatio) return fg
+        val lch = rgbToOklch(fg)
+        var curL = lch[0]
+        var out = fg
+        for (i in 0 until 16) {
+            curL = if (lighten) (curL + 0.025f).coerceAtMost(0.96f) else (curL - 0.025f).coerceAtLeast(0.06f)
+            val cand = oklchColor(curL, lch[1], lch[2].toDouble())
+            out = cand
+            if (contrastRatio(cand, bg) >= minRatio) return cand
         }
+        return out
+    }
 
-    val SurfaceElevated: Color
-        get() = when (KairoDesignStore.config.surfaceTheme) {
-            "amoled" -> Color(0xFF15161A)
-            "graphite" -> Color(0xFF23252A)
-            "midnight" -> Color(0xFF1A2236)
-            "frosted" -> Color(0xFF252732)
-            "mica" -> Color(0xFF262C3A)
-            "slate" -> Color(0xFF2A2E38)
-            "espresso" -> Color(0xFF282420)
-            "plum" -> Color(0xFF291D2C)
-            "cyber" -> Color(0xFF152236)
-            "forest" -> Color(0xFF1E2F25)
-            "indigo" -> Color(0xFF221B3D)
-            "neon_void" -> Color(0xFF1C1238)
-            "arcade_navy" -> Color(0xFF182457)
-            "crt_green" -> Color(0xFF0E2414)
-            else -> Color(0xFF1C1F26)
-        }
+    private fun bestInkOn(fill: Color): Color {
+        val darkInk = Color(0xFF111216)
+        val lightInk = Color(0xFFF8F8FA)
+        return if (contrastRatio(fill, darkInk) >= contrastRatio(fill, lightInk)) darkInk else lightInk
+    }
 
-    val GlassSurface: Color
-        get() = SurfaceElevated.copy(alpha = 0.96f)
+    private fun worldColors(theme: String): Array<Color> = when (theme) {
+        "amoled"      -> arrayOf(Color(0xFF000000), Color(0xFF0B0C0E), Color(0xFF15161A), Color(0xFF1F2128), Color(0xFF353B48))
+        "graphite"    -> arrayOf(Color(0xFF121214), Color(0xFF1A1B1F), Color(0xFF23252A), Color(0xFF262A34), Color(0xFF353B48))
+        "midnight"    -> arrayOf(Color(0xFF0B0F19), Color(0xFF121826), Color(0xFF1A2236), Color(0xFF263147), Color(0xFF3A4A68))
+        "frosted"     -> arrayOf(Color(0xFF101015), Color(0xFF1B1C24), Color(0xFF252732), Color(0xFF2A2D3A), Color(0xFF3C4154))
+        "mica"        -> arrayOf(Color(0xFF14171E), Color(0xFF1D212B), Color(0xFF262C3A), Color(0xFF263147), Color(0xFF3A4A68))
+        "slate"       -> arrayOf(Color(0xFF181A1F), Color(0xFF20232A), Color(0xFF2A2E38), Color(0xFF2D323E), Color(0xFF3E4554))
+        "espresso"    -> arrayOf(Color(0xFF141210), Color(0xFF1E1B18), Color(0xFF282420), Color(0xFF332D27), Color(0xFF483F37))
+        "plum"        -> arrayOf(Color(0xFF130D14), Color(0xFF1E1520), Color(0xFF291D2C), Color(0xFF34243A), Color(0xFF4A3352))
+        "cyber"       -> arrayOf(Color(0xFF070B12), Color(0xFF0E1624), Color(0xFF152236), Color(0xFF1A2E47), Color(0xFF2B4D75))
+        "forest"      -> arrayOf(Color(0xFF0D1410), Color(0xFF16221B), Color(0xFF1E2F25), Color(0xFF24382B), Color(0xFF375542))
+        "indigo"      -> arrayOf(Color(0xFF0D0A1A), Color(0xFF17122B), Color(0xFF221B3D), Color(0xFF2F2552), Color(0xFF453778))
+        "neon_void"   -> arrayOf(Color(0xFF080510), Color(0xFF120B24), Color(0xFF1C1238), Color(0xFF352063), Color(0xFF4D2E91))
+        "arcade_navy" -> arrayOf(Color(0xFF070B1E), Color(0xFF10183B), Color(0xFF182457), Color(0xFF293D8A), Color(0xFF3B56BA))
+        "crt_green"   -> arrayOf(Color(0xFF030A05), Color(0xFF08160C), Color(0xFF0E2414), Color(0xFF184523), Color(0xFF216332))
+        else          -> arrayOf(Color(0xFF0D0E11), Color(0xFF14161B), Color(0xFF1C1F26), Color(0xFF262A34), Color(0xFF353B48))
+    }
 
-    val MiniPlayerBg: Color
-        get() = SurfaceElevated
+    private fun activePalette(): KairoTonalPalette {
+        val cfg = KairoDesignStore.config
+        val seed = if (dynamicAccentEnabled) (_dynamicAccent.value ?: cfg.accentColor) else cfg.accentColor
+        val key = TonalCacheKey(
+            seedArgb = seed.toArgb(),
+            arch = cfg.styleArchitecture,
+            theme = cfg.surfaceTheme,
+            border = cfg.borderStrength,
+            glassLevel = cfg.glassLevel,
+            dynamicEnabled = dynamicAccentEnabled
+        )
+        val cur = cachedPalette
+        if (cur != null && cachedKey == key) return cur
 
-    val BorderSubtle: Color
-        get() = when (KairoDesignStore.config.borderStrength) {
-            "none" -> Color.Transparent
-            "strong" -> when (KairoDesignStore.config.surfaceTheme) {
-                "cyber" -> Color(0xFF254B6E)
-                "forest" -> Color(0xFF355440)
-                "midnight", "mica" -> Color(0xFF384763)
-                "neon_void" -> Color(0xFF5E36B5)
-                "arcade_navy" -> Color(0xFF4666D6)
-                "crt_green" -> Color(0xFF277A3B)
-                else -> Color(0xFF3B4150)
+        val lch = rgbToOklch(seed)
+        val neutralSeed = lch[1] < 0.03f
+        val tintHue = if (neutralSeed) 4.4 else lch[2].toDouble()
+
+        val pal = when (cfg.styleArchitecture) {
+            "kairo_expressive" -> {
+                val cBase = if (neutralSeed) 0.008f else 0.011f
+                val cMid  = if (neutralSeed) 0.011f else 0.015f
+                val cHigh = if (neutralSeed) 0.014f else 0.019f
+                val bg = oklchColor(0.180f, cBase, tintHue)
+                val low = oklchColor(0.218f, cMid, tintHue)
+                val mid = oklchColor(0.246f, cMid, tintHue)
+                val high = oklchColor(0.285f, cHigh, tintHue)
+                val sec = oklchColor(0.352f, if (neutralSeed) 0.025f else (lch[1] * 0.42f).coerceIn(0.042f, 0.072f), tintHue)
+                val priBase = if (dynamicAccentEnabled) oklchColor(lch[0].coerceIn(0.74f, 0.83f), lch[1].coerceIn(0.09f, 0.16f), lch[2].toDouble()) else seed
+                val pri = ensureContrast(priBase, mid, 4.6f, true)
+                KairoTonalPalette(
+                    bg = bg, surfaceContainerLow = low, surfaceContainer = mid, surfaceContainerHigh = high,
+                    secondaryContainer = sec,
+                    textOnSecondaryContainer = ensureContrast(oklchColor(0.935f, (lch[1] * 0.25f).coerceIn(0.015f, 0.045f), tintHue), sec, 7.0f, true),
+                    primary = pri, textOnPrimary = bestInkOn(pri),
+                    textPrimary = oklchColor(0.955f, 0.008f, tintHue),
+                    textSecondary = ensureContrast(oklchColor(0.835f, 0.012f, tintHue), high, 6.2f, true),
+                    textMuted = ensureContrast(oklchColor(0.715f, 0.012f, tintHue), mid, 4.5f, true),
+                    outlineSubtle = Color.Transparent,
+                    outlineStrong = oklchColor(0.420f, cHigh, tintHue)
+                )
             }
-            else -> when (KairoDesignStore.config.surfaceTheme) {
-                "amoled" -> Color(0xFF1F2128)
-                "cyber" -> Color(0xFF1A2E47)
-                "forest" -> Color(0xFF24382B)
-                "plum" -> Color(0xFF34243A)
-                "indigo" -> Color(0xFF2F2552)
-                "espresso" -> Color(0xFF332D27)
-                "midnight", "mica" -> Color(0xFF263147)
-                "neon_void" -> Color(0xFF352063)
-                "arcade_navy" -> Color(0xFF293D8A)
-                "crt_green" -> Color(0xFF184523)
-                else -> Color(0xFF262A34)
+            "kairo_amoled" -> {
+                val cLow = if (neutralSeed) 0f else 0.009f
+                val low = oklchColor(0.135f, cLow, tintHue)
+                val mid = oklchColor(0.175f, cLow, tintHue)
+                val high = oklchColor(0.220f, cLow * 1.3f, tintHue)
+                val sec = oklchColor(0.305f, if (neutralSeed) 0.015f else (lch[1] * 0.45f).coerceIn(0.038f, 0.068f), tintHue)
+                val pri = ensureContrast(seed, mid, 4.8f, true)
+                KairoTonalPalette(
+                    bg = Color(0xFF000000), surfaceContainerLow = low, surfaceContainer = mid, surfaceContainerHigh = high,
+                    secondaryContainer = sec,
+                    textOnSecondaryContainer = ensureContrast(Color(0xFFF4F3F0), sec, 7.0f, true),
+                    primary = pri, textOnPrimary = bestInkOn(pri),
+                    textPrimary = Color(0xFFF4F3F0),
+                    textSecondary = ensureContrast(Color(0xFFC6CAD4), high, 6.2f, true),
+                    textMuted = ensureContrast(Color(0xFFA0A6B4), mid, 4.5f, true),
+                    outlineSubtle = Color.Transparent,
+                    outlineStrong = Color(0xFF3A3F4C)
+                )
+            }
+            "kairo_glass" -> {
+                val w = worldColors(if (cfg.surfaceTheme == "obsidian") "midnight" else cfg.surfaceTheme)
+                val low = mixColors(w[0], w[1], 0.72f)
+                val mid = w[1]
+                val high = w[2]
+                val sec = mixColors(high, seed, 0.24f)
+                val pri = ensureContrast(seed, mid, 4.6f, true)
+                KairoTonalPalette(
+                    bg = w[0], surfaceContainerLow = low, surfaceContainer = mid, surfaceContainerHigh = high,
+                    secondaryContainer = sec,
+                    textOnSecondaryContainer = ensureContrast(Color(0xFFF4F5F8), sec, 7.0f, true),
+                    primary = pri, textOnPrimary = bestInkOn(pri),
+                    textPrimary = Color(0xFFF4F5F8),
+                    textSecondary = ensureContrast(Color(0xFFC8CEDA), high, 6.2f, true),
+                    textMuted = ensureContrast(Color(0xFFA0A8B8), mid, 4.5f, true),
+                    outlineSubtle = if (cfg.borderStrength == "strong") w[4] else w[3],
+                    outlineStrong = w[4]
+                )
+            }
+            else -> { // kairo_studio
+                val w = worldColors(cfg.surfaceTheme)
+                val low = mixColors(w[0], w[1], 0.65f)
+                val mid = w[1]
+                val high = w[2]
+                val sec = mixColors(mid, seed, 0.18f)
+                val pri = ensureContrast(seed, mid, 4.5f, true)
+                val outlineSub = when (cfg.borderStrength) {
+                    "none" -> Color.Transparent
+                    "strong" -> w[4]
+                    else -> w[3]
+                }
+                val outlineStr = if (cfg.borderStrength == "strong") mixColors(w[4], Color.White, 0.16f) else w[4]
+                KairoTonalPalette(
+                    bg = w[0], surfaceContainerLow = low, surfaceContainer = mid, surfaceContainerHigh = high,
+                    secondaryContainer = sec,
+                    textOnSecondaryContainer = ensureContrast(Color(0xFFF1EFEA), sec, 7.0f, true),
+                    primary = pri, textOnPrimary = bestInkOn(pri),
+                    textPrimary = Color(0xFFF1EFEA),
+                    textSecondary = ensureContrast(Color(0xFFC2C6D1), high, 6.2f, true),
+                    textMuted = ensureContrast(Color(0xFF9CA2B0), mid, 4.5f, true),
+                    outlineSubtle = outlineSub,
+                    outlineStrong = outlineStr
+                )
             }
         }
+        cachedKey = key
+        cachedPalette = pal
+        return pal
+    }
 
-    val BorderStrong: Color
-        get() = when (KairoDesignStore.config.borderStrength) {
-            "none" -> Color.White.copy(alpha = 0.08f)
-            "strong" -> when (KairoDesignStore.config.surfaceTheme) {
-                "cyber" -> Color(0xFF3474A8)
-                "forest" -> Color(0xFF4F7A5E)
-                "neon_void" -> Color(0xFF7B49E6)
-                "arcade_navy" -> Color(0xFF5B80FF)
-                "crt_green" -> Color(0xFF38B056)
-                else -> Color(0xFF525B70)
-            }
-            else -> when (KairoDesignStore.config.surfaceTheme) {
-                "midnight", "mica" -> Color(0xFF3A4A68)
-                "neon_void" -> Color(0xFF4D2E91)
-                "arcade_navy" -> Color(0xFF3B56BA)
-                "crt_green" -> Color(0xFF216332)
-                else -> Color(0xFF353B48)
-            }
-        }
+    val Background: Color get() = activePalette().bg
+    val SurfaceContainerLow: Color get() = activePalette().surfaceContainerLow
+    val SurfaceContainer: Color get() = activePalette().surfaceContainer
+    val SurfaceContainerHigh: Color get() = activePalette().surfaceContainerHigh
+    val SecondaryContainer: Color get() = activePalette().secondaryContainer
+    val TextOnSecondaryContainer: Color get() = activePalette().textOnSecondaryContainer
+
+    val Surface: Color get() = activePalette().surfaceContainer
+    val SurfaceElevated: Color get() = activePalette().surfaceContainerHigh
+    val GlassSurface: Color get() = SurfaceElevated.copy(alpha = 0.96f)
+    val MiniPlayerBg: Color get() = SurfaceContainerHigh
+    val BorderSubtle: Color get() = activePalette().outlineSubtle
+    val BorderStrong: Color get() = activePalette().outlineStrong
 
     // Jerarquía de texto calibrada WCAG 2.2 AA+ / APCA Lc >= 60 sobre superficies elevadas
-    val TextPrimary      = Color(0xFFF1EFEA)
-    val TextSecondary    = Color(0xFFC2C6D1)
-    val TextMuted        = Color(0xFF9CA2B0)
+    val TextPrimary: Color get() = activePalette().textPrimary
+    val TextSecondary: Color get() = activePalette().textSecondary
+    val TextMuted: Color get() = activePalette().textMuted
 
-    // Acento base + tinta automática WCAG (umbral exacto Y = 0.185 entre #0D0E11 y #F8F8FA)
+    // Acento base + tinta automática WCAG
     val DefaultAccent: Color get() = KairoDesignStore.config.accentColor
-    val AccentOnFill: Color
-        get() = if (AccentNowPlaying.luminance() > 0.185f) Color(0xFF0D0E11) else Color(0xFFF8F8FA)
+    val AccentOnFill: Color get() = activePalette().textOnPrimary
 
     @Volatile var dynamicAccentEnabled: Boolean = false
         private set
     private val _dynamicAccent = mutableStateOf<Color?>(null)
-    val AccentNowPlaying: Color
-        get() = if (dynamicAccentEnabled) (_dynamicAccent.value ?: DefaultAccent) else DefaultAccent
+    val AccentNowPlaying: Color get() = activePalette().primary
 
     // Luminancia relativa media [0..1] de la portada/favicon activo para scrim adaptativo de cristal
     private val _activeArtworkLuminance = mutableStateOf(0.08f)
@@ -1014,9 +1247,15 @@ fun HiFiDacTheme(content: @Composable () -> Unit) {
         primary = HiFiColors.AccentNowPlaying,
         secondary = HiFiColors.AccentDsd,
         tertiary = HiFiColors.AccentPcm,
+        secondaryContainer = HiFiColors.SecondaryContainer,
+        onSecondaryContainer = HiFiColors.TextOnSecondaryContainer,
         background = HiFiColors.Background,
         surface = HiFiColors.Surface,
         surfaceVariant = HiFiColors.SurfaceElevated,
+        surfaceContainerLow = HiFiColors.SurfaceContainerLow,
+        surfaceContainer = HiFiColors.SurfaceContainer,
+        surfaceContainerHigh = HiFiColors.SurfaceContainerHigh,
+        outlineVariant = HiFiColors.BorderSubtle,
         onPrimary = HiFiColors.AccentOnFill,
         onSecondary = HiFiColors.AccentOnFill,
         onBackground = HiFiColors.TextPrimary,

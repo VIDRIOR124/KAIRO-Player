@@ -21,8 +21,8 @@ android {
         applicationId = "com.hifi.dacplayer"
         minSdk = 26     // Android 8.0 — USB Host APIs stable
         targetSdk = 35
-        versionCode = 33
-        versionName = "0.6.19-alpha"
+        versionCode = 34
+        versionName = "0.7.0-alpha"
         base.archivesName.set("KAIROPlayer")
         buildConfigField("int", "TELEGRAM_API_ID", tgApiId.toString())
         buildConfigField("String", "TELEGRAM_API_HASH", "\"$tgApiHash\"")

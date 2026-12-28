@@ -227,6 +227,8 @@ fun Modifier.kairoMaterialSurface(
 ): Modifier {
     val design = KairoDesignStore.config
     val material = design.surfaceMaterial
+    val isGlassSurface = design.isGlass || material != "normal"
+    val gLevel = design.glassLevel
     val pScale = if (design.npParallaxEnabled) design.npParallaxStrength else 0f
     val borderMul = when (design.borderStrength) {
         "none" -> 0f
@@ -236,7 +238,8 @@ fun Modifier.kairoMaterialSurface(
     val parallaxState = LocalKairoParallax.current
     val backdropState = LocalKairoBackdrop.current
     val canLiveBlur = useLiveBackdropBlur &&
-        material != "normal" &&
+        isGlassSurface &&
+        gLevel != "flat" &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         backdropState != null
     val blurLayer = if (canLiveBlur) rememberGraphicsLayer() else null
@@ -267,12 +270,14 @@ fun Modifier.kairoMaterialSurface(
                 w >= 4f &&
                 h >= 4f
             ) {
-                val blurDp = when (material) {
-                    "liquid_glass" -> 22.dp
-                    "glossy_2000s" -> 18.dp
-                    "frosted_acrylic" -> 26.dp
-                    "smoked_glass" -> 16.dp
-                    "holo_prism" -> 20.dp
+                val blurDp = when {
+                    gLevel == "liquid" -> 24.dp
+                    gLevel == "frosted" -> 18.dp
+                    material == "liquid_glass" -> 22.dp
+                    material == "glossy_2000s" -> 18.dp
+                    material == "frosted_acrylic" -> 26.dp
+                    material == "smoked_glass" -> 16.dp
+                    material == "holo_prism" -> 20.dp
                     else -> 0.dp
                 }
                 // Downsampling 1/4: 16× menos píxeles difuminados en GPU sin perder calidad visual en radios 16–26 dp
@@ -452,16 +457,18 @@ fun Modifier.kairoMaterialSurface(
             val px = parallaxState.value.x * pScale
             val py = parallaxState.value.y * pScale
             val outline = shape.createOutline(size, layoutDirection, this)
-            val strokePx = when (material) {
-                "normal" -> (1.dp.toPx() * borderMul)
-                "glossy_2000s" -> 1.15.dp.toPx()
-                "liquid_glass", "holo_prism" -> 1.dp.toPx()
+            val strokePx = when {
+                design.tonalContainment && (!isGlassSurface || gLevel == "flat") -> 0f
+                material == "normal" -> (1.dp.toPx() * borderMul)
+                gLevel == "flat" -> 0f
+                material == "glossy_2000s" -> 1.15.dp.toPx()
+                material == "liquid_glass" || material == "holo_prism" -> 1.dp.toPx()
                 else -> (1.dp.toPx() * borderMul.coerceAtLeast(0.75f))
             }
             if (strokePx <= 0.05f) return@drawWithContent
 
             // Trazo perimetral oscuro (edgeOutline) en superficies de cristal para preservar la silueta sobre portadas claras
-            if (material != "normal") {
+            if (isGlassSurface && gLevel != "flat") {
                 drawOutline(
                     outline = outline,
                     color = Color.Black.copy(alpha = 0.38f),

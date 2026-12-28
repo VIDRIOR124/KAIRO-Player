@@ -31,7 +31,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -108,25 +112,45 @@ private val PRESET_CATEGORIES = listOf(
 )
 
 private val MASTER_WORLD_IDS = listOf(
+    "kairo_expressive",
     "kairo_studio",
     "sunset_poster",
     "warm_collector",
     "liquid_crystal",
-    "amoled",
-    "braun"
+    "amoled"
+)
+
+private data class StyleArchSpec(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val bg: Color,
+    val low: Color,
+    val mid: Color,
+    val high: Color,
+    val acc: Color,
+    val radius: Float
+)
+
+private val STYLE_ARCHITECTURES = listOf(
+    StyleArchSpec("kairo_expressive", "KAIRO Expressive", "Tonal · Rail · Píldoras", Color(0xFF111216), Color(0xFF191B22), Color(0xFF21242D), Color(0xFF2B2F3B), Color(0xFFF26B3A), 18f),
+    StyleArchSpec("kairo_glass", "KAIRO Liquid Glass", "Cristal · Scrim · Aire", Color(0xFF0B0F19), Color(0xFF111726), Color(0xFF151D2E), Color(0xFF1E2940), Color(0xFF7CE8FF), 20f),
+    StyleArchSpec("kairo_studio", "KAIRO Studio Pro", "Mate · Líneas 1dp · Precisión", Color(0xFF0D0E11), Color(0xFF111317), Color(0xFF14161B), Color(0xFF1C1F26), Color(0xFFE65C2E), 6f),
+    StyleArchSpec("kairo_amoled", "KAIRO AMOLED", "Negro puro · Nocturno", Color(0xFF000000), Color(0xFF0B0C10), Color(0xFF12141A), Color(0xFF1B1E27), Color(0xFFF1EFEA), 18f)
 )
 
 private val MASTER_WORLD_LABELS = mapOf(
-    "kairo_studio" to ("KAIRO Estudio" to "Neo-Hardware · Default"),
+    "kairo_expressive" to ("KAIRO Expressive" to "Tonal · Default"),
+    "kairo_studio" to ("KAIRO Estudio" to "Neo-Hardware · Mate"),
     "sunset_poster" to ("Póster Atmosférico" to "Full-bleed · Dinámico"),
     "warm_collector" to ("Galería Vinilo" to "Espresso · Disco"),
     "liquid_crystal" to ("Cristal Líquido" to "Óptica adaptativa"),
-    "amoled" to ("Tinta OLED Pura" to "Negro puro · Nocturno"),
-    "braun" to ("Consola Táctica" to "Recto · Instrumento")
+    "amoled" to ("Tinta OLED Pura" to "Negro puro · Nocturno")
 )
 
 private val DESIGN_PRESETS = listOf(
-    // Mundo Maestro Oficial
+    // Arquitecturas / Mundos Maestros
+    DesignPresetSpec("kairo_expressive", "modern", "KAIRO Expressive", "Tonal · Rail · Píldoras", Color(0xFF111216), Color(0xFF21242D), Color(0xFFF26B3A), 18f, fontFamilyId = "geometric"),
     DesignPresetSpec("kairo_studio", "studio", "KAIRO Estudio", "Obsidiana · Mate · Naranja señal", Color(0xFF0D0E11), Color(0xFF191B1F), Color(0xFFF26B3A), 6f, fontFamilyId = "sans"),
     // Inspiración & Innovadores (9)
     DesignPresetSpec("sunset_poster", "innovative", "Atardecer Póster", "Full-bleed · Cristal Líquido", Color(0xFF130D14), Color(0xFF291D2C), Color(0xFFFFAEBC), 22f, fontFamilyId = "geometric"),
@@ -287,7 +311,11 @@ fun DesignCustomizationScreen(
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    listOf("Mundos", "Atmósfera", "Precisión").forEachIndexed { idx, label ->
+                    listOf(
+                        "Mundos" to Icons.Rounded.Palette,
+                        "Atmósfera" to Icons.Rounded.AutoAwesome,
+                        "Precisión" to Icons.Rounded.Tune
+                    ).forEachIndexed { idx, (label, icon) ->
                         val sel = activeStudioTab == idx
                         val bg by animateColorAsState(
                             if (sel) HiFiColors.AccentNowPlaying else Color.Transparent,
@@ -299,15 +327,18 @@ fun DesignCustomizationScreen(
                             tween(180),
                             label = "studioTabFg"
                         )
-                        Box(
+                        Row(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(KairoRadii.Control))
                                 .background(bg)
                                 .clickable { activeStudioTab = idx }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
+                            Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = label,
                                 color = fg,
@@ -333,8 +364,116 @@ fun DesignCustomizationScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (activeStudioTab) {
-                    // ═══ TAB 0: MUNDOS (6 Mundos Maestros + cajón 34 estilos) ═══
+                    // ═══ TAB 0: MUNDOS (4 Arquitecturas + Nivel de Cristal + 6 Maestros + cajón 35 estilos) ═══
                     0 -> {
+                        StudioSectionCard(
+                            title = "ARQUITECTURAS DE ESTILO (4)",
+                            subtitle = "Contrato cerrado con escalera tonal OKLCH de 5 niveles y contraste AA+"
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                STYLE_ARCHITECTURES.chunked(2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        pair.forEach { arch ->
+                                            val sel = cfg.styleArchitecture == arch.id
+                                            Surface(
+                                                onClick = { KairoDesignStore.applyStyleArchitecture(context, arch.id) },
+                                                shape = RoundedCornerShape(arch.radius.coerceIn(6f, 16f).dp),
+                                                color = arch.low,
+                                                border = BorderStroke(
+                                                    width = if (sel) 2.dp else if (cfg.tonalContainment) 0.dp else 1.dp,
+                                                    color = if (sel) HiFiColors.AccentNowPlaying else Color.White.copy(alpha = 0.10f)
+                                                ),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            arch.title,
+                                                            color = Color(0xFFF1EFEA),
+                                                            fontFamily = KairoUiFont,
+                                                            fontSize = 11.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        if (sel) {
+                                                            Icon(Icons.Rounded.CheckCircle, null, tint = HiFiColors.AccentNowPlaying, modifier = Modifier.size(15.dp))
+                                                        }
+                                                    }
+                                                    Text(
+                                                        arch.subtitle,
+                                                        color = Color(0xFFC2C6D1),
+                                                        fontFamily = KairoUiFont,
+                                                        fontSize = 9.5.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                        listOf(arch.bg, arch.low, arch.mid, arch.high, arch.acc).forEachIndexed { i, sw ->
+                                                            Box(
+                                                                Modifier
+                                                                    .width(if (i == 4) 20.dp else 14.dp)
+                                                                    .height(7.dp)
+                                                                    .clip(RoundedCornerShape(3.dp))
+                                                                    .background(sw)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (cfg.isGlass) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        "NIVEL DE CRISTAL",
+                                        color = HiFiColors.TextMuted,
+                                        fontFamily = KairoMonoFont,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf(
+                                            Triple("flat", "Plano", Icons.Rounded.Contrast),
+                                            Triple("frosted", "Esmerilado", Icons.Rounded.BlurOn),
+                                            Triple("liquid", "Líquido", Icons.Rounded.AutoAwesome)
+                                        ).forEach { (gId, gLbl, gIc) ->
+                                            val sel = cfg.glassLevel == gId
+                                            Row(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(CircleShape)
+                                                    .background(if (sel) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
+                                                    .clickable { KairoDesignStore.update(context) { it.copy(glassLevel = gId) } }
+                                                    .padding(vertical = 7.dp, horizontal = 6.dp),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(gIc, null, tint = if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary, modifier = Modifier.size(14.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(gLbl, color = if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary, fontSize = 11.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         StudioSectionCard(
                             title = "MUNDOS MAESTROS (6)",
                             subtitle = "Identidades curadas con contraste y jerarquía garantizados"
