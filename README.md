@@ -57,51 +57,18 @@ Beyond local playback, KAIRO integrates **Global Live Radio** (with FLAC/Hi-Res 
 
 </div>
 
-### Android (`v0.6.16-alpha` — Live GPU Glass & Design Studio)
+### Android
 
 <p align="center">
-  <img src="docs/images/kairo-android-home.png" alt="KAIRO Player Android — Hi-Res Library (Liquid Glass)" width="30%" />
+  <img src="docs/images/kairo-android-home.png" alt="KAIRO Player Android — Hi-Res Library" width="30%" />
   &nbsp;&nbsp;
-  <img src="docs/images/kairo-android-now-playing.png" alt="KAIRO Player Android — Full-Bleed Now Playing (Liquid Glass)" width="30%" />
+  <img src="docs/images/kairo-android-now-playing.png" alt="KAIRO Player Android — Now Playing" width="30%" />
   &nbsp;&nbsp;
-  <img src="docs/images/kairo-android-eq.png" alt="KAIRO Player Android — 10-Band Parametric EQ & AutoEQ (Liquid Glass)" width="30%" />
+  <img src="docs/images/kairo-android-eq.png" alt="KAIRO Player Android — 10-Band Parametric EQ & AutoEQ" width="30%" />
 </p>
 
 <p align="center">
-  <em>Jetpack Compose 1.7 UI with real GPU backdrop blur (<code>Liquid Glass</code>), feathered top header blur, smooth fade-to-black dock, full-bleed cover melt with squiggly seekbar &amp; split glass controls, and 64-bit 10-band Parametric EQ with AutoEQ lookup.</em>
-</p>
-
-#### Live Design Studio — 3 Glass Styles Showcase (5 Views Each)
-
-**1. Liquid Glass *(Refractive GPU Blur · Cyan)***
-<p align="center">
-  <img src="docs/images/styles/cristal-liquido/design.jpg" alt="Liquid Glass — Design Studio" width="19%" />
-  <img src="docs/images/styles/cristal-liquido/home.jpg" alt="Liquid Glass — Library" width="19%" />
-  <img src="docs/images/styles/cristal-liquido/now-playing.jpg" alt="Liquid Glass — Now Playing" width="19%" />
-  <img src="docs/images/styles/cristal-liquido/eq.jpg" alt="Liquid Glass — 64-bit EQ" width="19%" />
-  <img src="docs/images/styles/cristal-liquido/radio.jpg" alt="Liquid Glass — Radio & Tuner Dial" width="19%" />
-</p>
-
-**2. 2000s Gloss *(Mirror Specular · Sky Blue)***
-<p align="center">
-  <img src="docs/images/styles/cristal-2000s/design.jpg" alt="2000s Gloss — Design Studio" width="19%" />
-  <img src="docs/images/styles/cristal-2000s/home.jpg" alt="2000s Gloss — Library" width="19%" />
-  <img src="docs/images/styles/cristal-2000s/now-playing.jpg" alt="2000s Gloss — Now Playing" width="19%" />
-  <img src="docs/images/styles/cristal-2000s/eq.jpg" alt="2000s Gloss — 64-bit EQ" width="19%" />
-  <img src="docs/images/styles/cristal-2000s/radio.jpg" alt="2000s Gloss — Radio & Tuner Dial" width="19%" />
-</p>
-
-**3. Iridescent Prism *(Spectral Rim · Violet)***
-<p align="center">
-  <img src="docs/images/styles/prisma-iridescente/design.jpg" alt="Iridescent Prism — Design Studio" width="19%" />
-  <img src="docs/images/styles/prisma-iridescente/home.jpg" alt="Iridescent Prism — Library" width="19%" />
-  <img src="docs/images/styles/prisma-iridescente/now-playing.jpg" alt="Iridescent Prism — Now Playing" width="19%" />
-  <img src="docs/images/styles/prisma-iridescente/eq.jpg" alt="Iridescent Prism — 64-bit EQ" width="19%" />
-  <img src="docs/images/styles/prisma-iridescente/radio.jpg" alt="Iridescent Prism — Radio & Tuner Dial" width="19%" />
-</p>
-
-<p align="center">
-  <em>Each row: <strong>Design Studio</strong> · <strong>Library</strong> · <strong>Now Playing</strong> · <strong>64-bit EQ &amp; AutoEQ</strong> · <strong>Live Radio + Interactive Tuner Dial</strong>.</em>
+  <em>Jetpack Compose UI on Android: Hi-Res library browser with <code>DSD</code>/<code>HR</code>/<code>SQ</code> format badges, customizable full-screen Now Playing with dynamic cover blur & parallax, and 64-bit 10-band Parametric EQ with AutoEQ headphone/IEM lookup.</em>
 </p>
 
 ---
