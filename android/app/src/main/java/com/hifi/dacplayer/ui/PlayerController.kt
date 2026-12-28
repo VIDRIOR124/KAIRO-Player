@@ -1101,7 +1101,7 @@ class PlayerController(
                 connectTimeout = 7000
                 readTimeout = 8000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "KAIROPlayer/0.6.16")
+                setRequestProperty("User-Agent", "KAIROPlayer/0.6.17")
             }
             try {
                 if (conn.responseCode !in 200..299) return@withContext null

@@ -219,7 +219,8 @@ fun Modifier.kairoMaterialSurface(
     elevated: Boolean = false,
     borderColor: Color = HiFiColors.BorderSubtle,
     isControl: Boolean = false,
-    useLiveBackdropBlur: Boolean = false
+    useLiveBackdropBlur: Boolean = false,
+    backdropLuminanceOverride: Float? = null
 ): Modifier {
     val design = KairoDesignStore.config
     val material = design.surfaceMaterial
@@ -291,14 +292,19 @@ fun Modifier.kairoMaterialSurface(
                 false
             }
 
+            val yb = (backdropLuminanceOverride ?: HiFiColors.activeArtworkLuminance).coerceIn(0f, 1f)
+            val tintShift = (design.glassTintLevel - 0.5f) * 0.18f
+            val adaptiveScrim = (0.58f + 0.28f * Math.pow(yb.toDouble(), 0.6).toFloat() + tintShift).coerceIn(0.56f, 0.90f)
+            val useAdaptive = drewLiveBlur || backdropLuminanceOverride != null
+
             when (material) {
                 "liquid_glass" -> {
                     val alpha = when {
-                        drewLiveBlur -> 0.56f
+                        useAdaptive -> adaptiveScrim
                         useLiveBackdropBlur -> 0.88f // Fallback legible en Android 8–11 o primer frame
-                        isControl -> 0.30f
-                        elevated -> 0.44f
-                        else -> 0.46f
+                        isControl -> (adaptiveScrim - 0.14f).coerceAtLeast(0.42f)
+                        elevated -> (adaptiveScrim - 0.06f).coerceAtLeast(0.48f)
+                        else -> (adaptiveScrim - 0.06f).coerceAtLeast(0.48f)
                     }
                     drawRect(baseColor.copy(alpha = alpha))
                     // Brillo refractivo diagonal que acompaña la inclinación del teléfono
@@ -306,71 +312,71 @@ fun Modifier.kairoMaterialSurface(
                     val sheenEnd = Offset(w * (0.92f + px * 0.14f), h * (1.05f + py * 0.14f))
                     drawRect(
                         brush = Brush.linearGradient(
-                            0.0f to Color.White.copy(alpha = if (isControl) 0.20f else 0.14f),
-                            0.36f to Color.White.copy(alpha = 0.04f),
+                            0.0f to Color.White.copy(alpha = if (isControl) 0.14f else 0.09f),
+                            0.36f to Color.White.copy(alpha = 0.03f),
                             0.68f to Color.Transparent,
-                            1.0f to accentTint.copy(alpha = 0.16f),
+                            1.0f to accentTint.copy(alpha = 0.14f),
                             start = sheenStart,
                             end = sheenEnd
                         )
                     )
                     drawRect(
                         brush = Brush.verticalGradient(
-                            colors = listOf(Color.White.copy(alpha = 0.20f), Color.Transparent),
+                            colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
                             startY = 0f,
-                            endY = (h * 0.42f).coerceAtLeast(1f)
+                            endY = (h * 0.32f).coerceAtLeast(1f)
                         )
                     )
                 }
 
                 "glossy_2000s" -> {
                     val bodyAlpha = when {
-                        drewLiveBlur -> 0.66f
+                        useAdaptive -> (adaptiveScrim + 0.06f).coerceIn(0.64f, 0.92f)
                         useLiveBackdropBlur -> 0.90f
-                        isControl -> 0.52f
-                        elevated -> 0.60f
-                        else -> 0.56f
+                        isControl -> (adaptiveScrim - 0.06f).coerceAtLeast(0.50f)
+                        elevated -> (adaptiveScrim + 0.02f).coerceAtLeast(0.58f)
+                        else -> adaptiveScrim
                     }
                     drawRect(baseColor.copy(alpha = bodyAlpha))
                     drawRect(
                         brush = Brush.verticalGradient(
                             0.0f to Color.Black.copy(alpha = 0.12f),
                             0.52f to Color.Transparent,
-                            1.0f to accentTint.copy(alpha = 0.24f)
+                            1.0f to accentTint.copy(alpha = 0.22f)
                         )
                     )
-                    // Banda curva brillante clásica en la mitad superior
-                    val glossSplit = (0.47f + py * 0.05f).coerceIn(0.36f, 0.56f)
+                    // Reflejo especular confinado al bisel superior (28%) para no cruzar títulos/subtítulos
+                    val glossSplit = (0.28f + py * 0.03f).coerceIn(0.22f, 0.34f)
                     drawRect(
                         brush = Brush.verticalGradient(
-                            0.0f to Color.White.copy(alpha = if (isControl) 0.34f else 0.24f),
-                            glossSplit - 0.02f to Color.White.copy(alpha = if (isControl) 0.15f else 0.11f),
-                            glossSplit to Color.White.copy(alpha = 0.01f),
+                            0.0f to Color.White.copy(alpha = if (isControl) 0.26f else 0.22f),
+                            (glossSplit * 0.72f) to Color.White.copy(alpha = 0.06f),
+                            glossSplit to Color.Transparent,
                             1.0f to Color.Transparent
                         )
                     )
                     drawRect(
                         brush = Brush.radialGradient(
-                            colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
-                            center = Offset(w * (0.28f + px * 0.28f), h * 0.12f),
-                            radius = (maxOf(w, h) * 0.58f).coerceAtLeast(1f)
+                            colors = listOf(Color.White.copy(alpha = 0.09f), Color.Transparent),
+                            center = Offset(w * (0.28f + px * 0.28f), h * 0.10f),
+                            radius = (maxOf(w, h) * 0.50f).coerceAtLeast(1f)
                         )
                     )
                 }
 
                 "frosted_acrylic" -> {
                     val alpha = when {
-                        drewLiveBlur -> 0.72f
+                        useAdaptive -> (adaptiveScrim + 0.10f).coerceIn(0.68f, 0.94f)
                         useLiveBackdropBlur -> 0.92f
-                        isControl -> 0.48f
-                        elevated -> 0.66f
-                        else -> 0.62f
+                        isControl -> (adaptiveScrim - 0.08f).coerceAtLeast(0.48f)
+                        elevated -> (adaptiveScrim + 0.04f).coerceAtLeast(0.62f)
+                        else -> (adaptiveScrim + 0.02f).coerceAtLeast(0.60f)
                     }
                     drawRect(baseColor.copy(alpha = alpha))
                     drawRect(
                         brush = Brush.verticalGradient(
-                            0.0f to Color.White.copy(alpha = 0.10f),
-                            0.55f to Color.White.copy(alpha = 0.03f),
+                            0.0f to Color.White.copy(alpha = 0.09f),
+                            0.50f to Color.White.copy(alpha = 0.02f),
                             1.0f to Color.Black.copy(alpha = 0.08f)
                         )
                     )
@@ -378,38 +384,38 @@ fun Modifier.kairoMaterialSurface(
 
                 "smoked_glass" -> {
                     val alpha = when {
-                        drewLiveBlur -> 0.78f
+                        useAdaptive -> (adaptiveScrim + 0.14f).coerceIn(0.74f, 0.95f)
                         useLiveBackdropBlur -> 0.93f
-                        isControl -> 0.60f
-                        elevated -> 0.78f
-                        else -> 0.74f
+                        isControl -> (adaptiveScrim + 0.02f).coerceAtLeast(0.60f)
+                        elevated -> (adaptiveScrim + 0.12f).coerceAtLeast(0.74f)
+                        else -> (adaptiveScrim + 0.10f).coerceAtLeast(0.72f)
                     }
                     drawRect(Color(0xFF0A0C10).copy(alpha = alpha))
                     drawRect(
                         brush = Brush.verticalGradient(
-                            0.0f to Color.White.copy(alpha = 0.08f),
+                            0.0f to Color.White.copy(alpha = 0.07f),
                             0.55f to Color.Transparent,
-                            1.0f to accentTint.copy(alpha = 0.15f)
+                            1.0f to accentTint.copy(alpha = 0.14f)
                         )
                     )
                 }
 
                 "holo_prism" -> {
                     val alpha = when {
-                        drewLiveBlur -> 0.58f
+                        useAdaptive -> (adaptiveScrim + 0.02f).coerceIn(0.58f, 0.90f)
                         useLiveBackdropBlur -> 0.88f
-                        isControl -> 0.34f
-                        elevated -> 0.50f
-                        else -> 0.50f
+                        isControl -> (adaptiveScrim - 0.10f).coerceAtLeast(0.44f)
+                        elevated -> (adaptiveScrim - 0.02f).coerceAtLeast(0.52f)
+                        else -> (adaptiveScrim - 0.02f).coerceAtLeast(0.52f)
                     }
                     drawRect(baseColor.copy(alpha = alpha))
                     drawRect(
                         brush = Brush.linearGradient(
                             colors = listOf(
-                                Color(0xFF60EFFF).copy(alpha = 0.12f),
-                                Color(0xFFB388FF).copy(alpha = 0.10f),
-                                Color(0xFFFF7EB6).copy(alpha = 0.10f),
-                                Color(0xFFFFD166).copy(alpha = 0.08f)
+                                Color(0xFF60EFFF).copy(alpha = 0.10f),
+                                Color(0xFFB388FF).copy(alpha = 0.09f),
+                                Color(0xFFFF7EB6).copy(alpha = 0.08f),
+                                Color(0xFFFFD166).copy(alpha = 0.07f)
                             ),
                             start = Offset(w * (-0.1f + px * 0.35f), h * (0.0f + py * 0.25f)),
                             end = Offset(w * (1.1f + px * 0.25f), h * (1.0f - py * 0.25f))
@@ -436,6 +442,15 @@ fun Modifier.kairoMaterialSurface(
                 else -> (1.dp.toPx() * borderMul.coerceAtLeast(0.75f))
             }
             if (strokePx <= 0.05f) return@drawWithContent
+
+            // Trazo perimetral oscuro (edgeOutline) en superficies de cristal para preservar la silueta sobre portadas claras
+            if (material != "normal") {
+                drawOutline(
+                    outline = outline,
+                    color = Color.Black.copy(alpha = 0.38f),
+                    style = Stroke(width = strokePx + 1.1.dp.toPx())
+                )
+            }
 
             when (material) {
                 "liquid_glass" -> {
@@ -532,7 +547,7 @@ fun Modifier.liquidGlassBackdrop(
  */
 @Composable
 fun Modifier.kairoTopHeaderBlur(
-    featherBottomDp: Dp = 20.dp
+    featherBottomDp: Dp = 14.dp
 ): Modifier {
     val backdropState = LocalKairoBackdrop.current
     val canLiveBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropState != null

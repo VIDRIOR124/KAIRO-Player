@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -81,6 +82,7 @@ import com.hifi.dacplayer.ui.theme.HiFiColors
 import com.hifi.dacplayer.ui.theme.KairoActiveFont
 import com.hifi.dacplayer.ui.theme.KairoMonoFont
 import com.hifi.dacplayer.ui.theme.KairoRadii
+import com.hifi.dacplayer.ui.theme.KairoUiFont
 import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
 import java.util.Locale
 
@@ -207,6 +209,7 @@ fun UnifiedMusicScreen(
     val localIndex = remember(uiState.libraryTracks) { LocalLibraryIndex(uiState.libraryTracks) }
     var query by remember { mutableStateOf("") }
     var activeSource by remember { mutableStateOf(UnifiedSource.ALL) }
+    var activeCollectionTab by remember { mutableStateOf(0) } // 0=Masters, 1=Álbumes, 2=Artistas, 3=Recientes
     val tgAudios = TelegramTdClient.discoveredAudios
 
     val hiResTracks = remember(uiState.libraryTracks) {
@@ -370,7 +373,7 @@ fun UnifiedMusicScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Buscar en Local, Descubrir, NAS, Telegram y Radio...", color = HiFiColors.TextMuted, fontSize = 12.sp) },
+                    placeholder = { Text(AppI18n.tr("explore_search_hint"), color = HiFiColors.TextMuted, fontFamily = KairoUiFont, fontSize = 12.sp) },
                     leadingIcon = { Icon(Icons.Rounded.Search, null, tint = HiFiColors.TextSecondary, modifier = Modifier.size(18.dp)) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
@@ -459,16 +462,17 @@ fun UnifiedMusicScreen(
                                 .clickable { activeSource = src }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Text("${src.label} ($c)", color = fg, fontFamily = KairoActiveFont, fontSize = 11.5.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                            Text("${src.label} ($c)", color = fg, fontFamily = KairoUiFont, fontSize = 11.5.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
                         }
                     }
                 }
             }
 
             if (activeSource == UnifiedSource.ALL && query.isBlank()) {
-                // 1. Mezclas rápidas 2×2 (Masters DSD/Hi-Res, Favoritas, Descubrir, Radio)
+                // Ritmo 2: Mezclas rápidas 2×2
                 item(key = "u_quick_mixes") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(Modifier.height(6.dp))
                         Text("ACCESOS Y MEZCLAS RÁPIDAS", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ExploreQuickMixCard(
@@ -532,8 +536,9 @@ fun UnifiedMusicScreen(
                     }
                 }
 
-                // 2. Carrusel "Para Descubrir" + selector rápido de géneros en vivo
+                // Ritmo 3: "Para Descubrir" + selector inline de géneros
                 item(key = "u_disc_hdr") {
+                    Spacer(Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -542,7 +547,7 @@ fun UnifiedMusicScreen(
                         Text("PARA DESCUBRIR", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Text(
                             text = "Ver todo →",
-                            color = HiFiColors.AccentBitPerfect,
+                            color = HiFiColors.AccentNowPlaying,
                             fontFamily = KairoMonoFont,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -562,15 +567,15 @@ fun UnifiedMusicScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(if (sel) HiFiColors.AccentBitPerfect else HiFiColors.SurfaceElevated)
-                                    .border(1.dp, if (sel) HiFiColors.AccentBitPerfect else HiFiColors.BorderSubtle, CircleShape)
+                                    .background(if (sel) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
+                                    .border(1.dp, if (sel) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle, CircleShape)
                                     .clickable { controller.loadDiscoveryCatalog(genre = genreKey) }
                                     .padding(horizontal = 11.dp, vertical = 5.dp)
                             ) {
                                 Text(
                                     text = genreLabel,
                                     color = if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
-                                    fontFamily = KairoActiveFont,
+                                    fontFamily = KairoUiFont,
                                     fontSize = 11.sp,
                                     fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1
@@ -582,7 +587,7 @@ fun UnifiedMusicScreen(
                 item(key = "u_disc_row") {
                     if (uiState.discoveryLoading && uiState.discoveryTracks.isEmpty()) {
                         Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = HiFiColors.AccentBitPerfect, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                            CircularProgressIndicator(color = HiFiColors.AccentNowPlaying, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                         }
                     } else if (uiState.discoveryTracks.isNotEmpty()) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -596,7 +601,7 @@ fun UnifiedMusicScreen(
                                         title = trk.title,
                                         artist = trk.artist,
                                         badge = if (owned) "✓ LOCAL" else "NUEVO",
-                                        color = HiFiColors.AccentBitPerfect,
+                                        color = if (owned) HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying,
                                         coverUrl = remoteTrackCoverUrl(trk),
                                         firstRemoteTrack = trk
                                     ),
@@ -608,154 +613,160 @@ fun UnifiedMusicScreen(
                     }
                 }
 
-                // 3. Masters DSD & Hi-Res de tu colección
-                if (hiResTracks.isNotEmpty()) {
-                    item(key = "u_hires_hdr") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("MASTERS DSD & HI-RES", color = HiFiColors.AccentDsd, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text(
-                                text = "Reproducir (${hiResTracks.size})",
-                                color = HiFiColors.AccentDsd,
-                                fontFamily = KairoMonoFont,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable {
-                                    controller.playTrackFromList(hiResTracks.first(), hiResTracks)
-                                }
-                            )
-                        }
-                    }
-                    item(key = "u_hires_row") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(hiResTracks.distinctBy { it.album.ifBlank { it.id } }.take(12), key = { "u_hr_${it.id}" }) { trk ->
-                                UnifiedAlbumTile(
-                                    album = UnifiedAlbumCardData(
-                                        key = "hr_${trk.id}",
-                                        title = trk.title,
-                                        artist = trk.artist,
-                                        badge = if (trk.badge == AudioQualityBadge.DSD) "DSD" else "HR",
-                                        color = HiFiColors.AccentDsd,
-                                        localTrack = trk
-                                    ),
-                                    controller = controller,
-                                    onClick = { controller.playTrackFromList(trk, hiResTracks) }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 4. Artistas destacados (avatares circulares)
-                if (topArtists.isNotEmpty()) {
-                    item(key = "u_art_hdr") {
-                        Text("ARTISTAS EN TU COLECCIÓN", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                    item(key = "u_art_row") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(topArtists, key = { "u_ar_${it.first}" }) { (artistName, repTrack, artistTracks) ->
-                                Column(
-                                    modifier = Modifier
-                                        .width(84.dp)
-                                        .clip(RoundedCornerShape(KairoRadii.Card))
-                                        .clickable { controller.playTrackFromList(artistTracks.first(), artistTracks) }
-                                        .padding(vertical = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
+                // Ritmo 4: Tu Colección unificada (selector inline Masters | Álbumes | Artistas | Recientes)
+                if (hiResTracks.isNotEmpty() || featuredAlbums.isNotEmpty() || topArtists.isNotEmpty() || recentTracks.isNotEmpty()) {
+                    item(key = "u_col_hdr") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Spacer(Modifier.height(10.dp))
+                            Text("TU COLECCIÓN", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("Masters DSD/HR", "Álbumes", "Artistas", "Recientes").forEachIndexed { idx, lbl ->
+                                    val sel = activeCollectionTab == idx
                                     Box(
                                         modifier = Modifier
-                                            .size(70.dp)
                                             .clip(CircleShape)
-                                            .border(1.5.dp, HiFiColors.AccentNowPlaying.copy(alpha = 0.45f), CircleShape)
+                                            .background(if (sel) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
+                                            .border(1.dp, if (sel) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle, CircleShape)
+                                            .clickable { activeCollectionTab = idx }
+                                            .padding(horizontal = 11.dp, vertical = 5.dp)
                                     ) {
-                                        TrackArtwork(
-                                            track = repTrack,
-                                            controller = controller,
-                                            size = 70.dp,
-                                            cornerRadius = 35.dp,
-                                            decodePx = 180,
-                                            showObi = false,
-                                            modifier = Modifier.fillMaxSize()
+                                        Text(
+                                            text = lbl,
+                                            color = if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
+                                            fontFamily = KairoUiFont,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1
                                         )
                                     }
-                                    Text(
-                                        text = artistName,
-                                        color = HiFiColors.TextPrimary,
-                                        fontFamily = KairoActiveFont,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Text(
-                                        text = "${artistTracks.size} pistas",
-                                        color = HiFiColors.TextMuted,
-                                        fontFamily = KairoMonoFont,
-                                        fontSize = 9.5.sp,
-                                        maxLines = 1
-                                    )
                                 }
                             }
                         }
                     }
-                }
-
-                // 5. Recién agregadas
-                if (recentTracks.isNotEmpty()) {
-                    item(key = "u_rec_hdr") {
-                        Text("RECIÉN AGREGADAS", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                    item(key = "u_rec_row") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(recentTracks, key = { "u_rec_${it.id}" }) { trk ->
-                                UnifiedAlbumTile(
-                                    album = UnifiedAlbumCardData(
-                                        key = "rec_${trk.id}",
-                                        title = trk.title,
-                                        artist = trk.artist,
-                                        badge = trk.extension.uppercase(Locale.ROOT).take(4).ifBlank { "LOCAL" },
-                                        color = HiFiColors.AccentPcm,
-                                        localTrack = trk
-                                    ),
-                                    controller = controller,
-                                    onClick = { controller.playTrackFromList(trk, recentTracks) }
-                                )
+                    item(key = "u_col_row") {
+                        when (activeCollectionTab) {
+                            0 -> if (hiResTracks.isNotEmpty()) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    items(hiResTracks.distinctBy { it.album.ifBlank { it.id } }.take(12), key = { "u_hr_${it.id}" }) { trk ->
+                                        UnifiedAlbumTile(
+                                            album = UnifiedAlbumCardData(
+                                                key = "hr_${trk.id}",
+                                                title = trk.title,
+                                                artist = trk.artist,
+                                                badge = if (trk.badge == AudioQualityBadge.DSD) "◆ DSD" else "▲ HR",
+                                                color = HiFiColors.AccentDsd,
+                                                localTrack = trk
+                                            ),
+                                            controller = controller,
+                                            onClick = { controller.playTrackFromList(trk, hiResTracks) }
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text("Aún no tienes pistas DSD o Hi-Res locales.", color = HiFiColors.TextMuted, fontFamily = KairoUiFont, fontSize = 11.5.sp)
                             }
-                        }
-                    }
-                }
-
-                // 6. Álbumes Destacados
-                if (featuredAlbums.isNotEmpty()) {
-                    item(key = "u_alb_hdr") {
-                        Text("ÁLBUMES DESTACADOS", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                    item(key = "u_alb_row") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(featuredAlbums, key = { it.key }) { alb ->
-                                UnifiedAlbumTile(
-                                    album = alb,
-                                    controller = controller,
-                                    onClick = {
-                                        when {
-                                            alb.localAlbumName != null -> onOpenLocalAlbum(alb.localAlbumName)
-                                            alb.firstRemoteTrack != null -> controller.playRemoteCatalogTrack(alb.firstRemoteTrack)
+                            1 -> if (featuredAlbums.isNotEmpty()) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    items(featuredAlbums, key = { it.key }) { alb ->
+                                        UnifiedAlbumTile(
+                                            album = alb,
+                                            controller = controller,
+                                            onClick = {
+                                                when {
+                                                    alb.localAlbumName != null -> onOpenLocalAlbum(alb.localAlbumName)
+                                                    alb.firstRemoteTrack != null -> controller.playRemoteCatalogTrack(alb.firstRemoteTrack)
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text("Agrega carpetas para ver tus álbumes aquí.", color = HiFiColors.TextMuted, fontFamily = KairoUiFont, fontSize = 11.5.sp)
+                            }
+                            2 -> if (topArtists.isNotEmpty()) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    items(topArtists, key = { "u_ar_${it.first}" }) { (artistName, repTrack, artistTracks) ->
+                                        Column(
+                                            modifier = Modifier
+                                                .width(84.dp)
+                                                .clip(RoundedCornerShape(KairoRadii.Card))
+                                                .clickable { controller.playTrackFromList(artistTracks.first(), artistTracks) }
+                                                .padding(vertical = 4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(70.dp)
+                                                    .clip(CircleShape)
+                                                    .border(1.5.dp, HiFiColors.AccentNowPlaying.copy(alpha = 0.45f), CircleShape)
+                                            ) {
+                                                TrackArtwork(
+                                                    track = repTrack,
+                                                    controller = controller,
+                                                    size = 70.dp,
+                                                    cornerRadius = 35.dp,
+                                                    decodePx = 180,
+                                                    showObi = false,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                            Text(
+                                                text = artistName,
+                                                color = HiFiColors.TextPrimary,
+                                                fontFamily = KairoUiFont,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center
+                                            )
+                                            Text(
+                                                text = "${artistTracks.size} pistas",
+                                                color = HiFiColors.TextMuted,
+                                                fontFamily = KairoMonoFont,
+                                                fontSize = 9.5.sp,
+                                                maxLines = 1
+                                            )
                                         }
                                     }
-                                )
+                                }
+                            } else {
+                                Text("Sin artistas destacados aún.", color = HiFiColors.TextMuted, fontFamily = KairoUiFont, fontSize = 11.5.sp)
+                            }
+                            else -> if (recentTracks.isNotEmpty()) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    items(recentTracks, key = { "u_rec_${it.id}" }) { trk ->
+                                        UnifiedAlbumTile(
+                                            album = UnifiedAlbumCardData(
+                                                key = "rec_${trk.id}",
+                                                title = trk.title,
+                                                artist = trk.artist,
+                                                badge = trk.extension.uppercase(Locale.ROOT).take(4).ifBlank { "LOCAL" },
+                                                color = HiFiColors.AccentPcm,
+                                                localTrack = trk
+                                            ),
+                                            controller = controller,
+                                            onClick = { controller.playTrackFromList(trk, recentTracks) }
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text("No hay pistas recientes.", color = HiFiColors.TextMuted, fontFamily = KairoUiFont, fontSize = 11.5.sp)
                             }
                         }
                     }
                 }
 
-                // 7. Radio en Vivo Destacada (favoritas + emisoras top con logo)
+                // Ritmo 5: En Vivo & Radio
                 if (quickRadioStations.isNotEmpty()) {
                     item(key = "u_rad_hdr") {
+                        Spacer(Modifier.height(10.dp))
                         Text(
                             text = if (uiState.radioFavorites.isNotEmpty()) "RADIO FAVORITAS Y EN VIVO" else "EMISORAS EN VIVO",
                             color = HiFiColors.TextMuted,
@@ -1128,7 +1139,7 @@ private fun UnifiedEntryRow(
             Text(
                 text = entry.title,
                 color = HiFiColors.TextPrimary,
-                fontFamily = KairoActiveFont,
+                fontFamily = KairoUiFont,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,

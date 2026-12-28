@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -86,6 +87,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -189,6 +191,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import com.hifi.dacplayer.ui.theme.KairoActiveFont
 import com.hifi.dacplayer.ui.theme.KairoDesignStore
 import com.hifi.dacplayer.ui.theme.KairoRadii
+import com.hifi.dacplayer.ui.theme.KairoUiFont
 import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
 import com.hifi.dacplayer.usb.DacConnectionState
 import com.hifi.dacplayer.util.DiagnosticLog
@@ -244,6 +247,7 @@ fun HiFiPlayerScreen(
     var networkSubTab by remember { mutableStateOf(0) }
     var audioSubTab by remember { mutableStateOf(0) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
     var showSignalInspector by remember { mutableStateOf(false) }
     var showAbxDialog by remember { mutableStateOf(false) }
     var showArchiveDialog by remember { mutableStateOf(false) }
@@ -273,12 +277,23 @@ fun HiFiPlayerScreen(
     val parallaxState = rememberDeviceParallax(enabled = KairoDesignStore.config.npParallaxEnabled)
     val backdropState = rememberKairoBackdropState()
 
-    // Extraer acento dinámico de la carátula actual (1:1 con PC)
-    LaunchedEffect(uiState.currentTrack?.id, uiState.isControllingRemote, uiState.remoteArtwork, uiState.dynamicAccentEnabled) {
-        val bmp = if (uiState.isControllingRemote && uiState.remoteArtwork != null) {
-            uiState.remoteArtwork
-        } else {
-            uiState.currentTrack?.let { controller.loadArtwork(it, 64) }
+    // Extraer luminancia (siempre, para blindar cristal) y acento dinámico OKLCH (si está activo)
+    LaunchedEffect(
+        uiState.currentTrack?.id,
+        uiState.isControllingRemote,
+        uiState.remoteArtwork,
+        uiState.dynamicAccentEnabled,
+        uiState.isLiveRadio,
+        uiState.activeRadioStation?.favicon
+    ) {
+        val bmp = when {
+            uiState.isControllingRemote && uiState.remoteArtwork != null -> uiState.remoteArtwork
+            uiState.isLiveRadio -> {
+                val url = uiState.activeRadioStation?.favicon.orEmpty()
+                if (url.isNotBlank()) controller.getCachedRadioFavicon(url) ?: controller.loadRadioFavicon(url)
+                else null
+            }
+            else -> uiState.currentTrack?.let { controller.loadArtwork(it, 64) }
         }
         HiFiColors.updateDynamicAccentFromBitmap(bmp)
     }
@@ -458,11 +473,11 @@ fun HiFiPlayerScreen(
                 val statusTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val hasSubTabs = !uiState.isBrowsingRemoteLibraryFullScreen &&
                     (activeTab == LibraryTab.BROWSE || activeTab == LibraryTab.NETWORK || activeTab == LibraryTab.AUDIO)
-                val topContentInset = statusTopDp + 54.dp +
-                    (if (searchVisible) 66.dp else 0.dp) +
+                val topContentInset = statusTopDp + 48.dp +
+                    (if (searchVisible) 64.dp else 0.dp) +
                     (if (hasCrashLog) 48.dp else 0.dp) +
                     (if (uiState.lastError != null) 44.dp else 0.dp) +
-                    (if (hasSubTabs) 50.dp else 0.dp)
+                    (if (hasSubTabs) 46.dp else 0.dp)
 
                 // 1. Contenido principal a pantalla completa que pasa debajo del header con blur real
                 CompositionLocalProvider(LocalKairoTopBarInset provides topContentInset) {
@@ -614,33 +629,23 @@ fun HiFiPlayerScreen(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .kairoTopHeaderBlur(featherBottomDp = 22.dp)
+                        .kairoTopHeaderBlur(featherBottomDp = 14.dp)
                         .statusBarsPadding()
-                        .padding(bottom = 14.dp)
+                        .padding(bottom = 8.dp)
                 ) {
                     TopLibraryBar(
                         title = selectedCollection?.title ?: activeTab.title,
                         isSubFilter = selectedCollection != null,
                         collapsed = isHeaderCollapsed && !searchVisible && design.hideChromeOnScroll,
                         uiState = uiState,
-                        connectActive = uiState.isControllingRemote,
-                        connectPeersCount = uiState.connectPeers.size,
-                        onOpenAudioDac = {
-                            showSignalInspector = true
-                        },
-                        onOpenDesign = {
-                            selectedCollection = null
-                            activeTab = LibraryTab.AUDIO
-                            audioSubTab = 2
-                        },
-                        onOpenConnect = { showConnectDialog = true },
+                        hasUpdateAvailable = uiState.updateState.hasUpdate,
+                        onOpenAudioDac = { showSignalInspector = true },
+                        onOpenSettings = { showSettingsSheet = true },
                         onClearSubFilter = { selectedCollection = null },
                         onToggleSearch = {
                             searchVisible = !searchVisible
                             if (!searchVisible) searchQuery = ""
-                        },
-                        onAddFolder = onPickMusicFolder,
-                        onPickSingleFile = onPickSingleFile
+                        }
                     )
 
                     AnimatedVisibility(
@@ -697,7 +702,7 @@ fun HiFiPlayerScreen(
                         ) {
                             when (activeTab) {
                                 LibraryTab.BROWSE -> KairoSubTabBar(
-                                    tabs = listOf("Todo", AppI18n.tr("subtab_explore"), AppI18n.tr("subtab_folders")),
+                                    tabs = listOf(AppI18n.tr("subtab_home"), AppI18n.tr("subtab_explore"), AppI18n.tr("subtab_folders")),
                                     selectedIndex = browseSubTab.coerceIn(0, 2),
                                     onSelect = { browseSubTab = it }
                                 )
@@ -707,7 +712,7 @@ fun HiFiPlayerScreen(
                                     onSelect = { networkSubTab = it }
                                 )
                                 LibraryTab.AUDIO -> KairoSubTabBar(
-                                    tabs = listOf(AppI18n.tr("subtab_dac"), AppI18n.tr("subtab_eq"), "Diseño"),
+                                    tabs = listOf(AppI18n.tr("subtab_dac"), AppI18n.tr("subtab_eq"), AppI18n.tr("subtab_design")),
                                     selectedIndex = audioSubTab.coerceIn(0, 2),
                                     onSelect = { audioSubTab = it }
                                 )
@@ -731,7 +736,7 @@ fun HiFiPlayerScreen(
                             1.00f to HiFiColors.Background
                         )
                     )
-                    .padding(top = 28.dp)
+                    .padding(top = 12.dp)
             ) {
                 AnimatedVisibility(
                     visible = uiState.toastMessage != null,
@@ -765,7 +770,7 @@ fun HiFiPlayerScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Box(modifier = Modifier.widthIn(max = if (isTablet) 680.dp else 10000.dp).fillMaxWidth()) {
-                        FloatingAppleMusicMiniPlayer(
+                        KairoFloatingMiniPlayer(
                             uiState = uiState,
                             controller = controller,
                             parallaxState = parallaxState,
@@ -776,7 +781,7 @@ fun HiFiPlayerScreen(
                 }
 
                 if (!isTablet) {
-                    BottomAppleTabBar(
+                    KairoBottomNavBar(
                         activeTab = activeTab,
                         isDacConnected = uiState.isDacConnected,
                         isEqEnabled = uiState.eqState.enabled,
@@ -801,6 +806,22 @@ fun HiFiPlayerScreen(
                     Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.76f)) {
                         QueueTabContent(uiState = uiState, controller = controller)
                     }
+                }
+            }
+
+            if (showSettingsSheet) {
+                val settingsState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                ModalBottomSheet(
+                    onDismissRequest = { showSettingsSheet = false },
+                    sheetState = settingsState,
+                    containerColor = HiFiColors.Background,
+                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+                ) {
+                    KairoSettingsSheet(
+                        uiState = uiState,
+                        controller = controller,
+                        onDismiss = { showSettingsSheet = false }
+                    )
                 }
             }
 
@@ -1062,28 +1083,24 @@ private fun TopLibraryBar(
     isSubFilter: Boolean,
     collapsed: Boolean,
     uiState: PlayerUiState,
-    connectActive: Boolean,
-    connectPeersCount: Int,
+    hasUpdateAvailable: Boolean,
     onOpenAudioDac: () -> Unit,
-    onOpenDesign: () -> Unit,
-    onOpenConnect: () -> Unit,
+    onOpenSettings: () -> Unit,
     onClearSubFilter: () -> Unit,
-    onToggleSearch: () -> Unit,
-    onAddFolder: () -> Unit,
-    onPickSingleFile: () -> Unit
+    onToggleSearch: () -> Unit
 ) {
     val titleSize by animateFloatAsState(
-        targetValue = if (collapsed) 18f else 27f,
+        targetValue = if (collapsed) 18f else 25f,
         animationSpec = tween(200),
         label = "headerTitleSize"
     )
     val topPad by animateDpAsState(
-        targetValue = if (collapsed) 3.dp else 10.dp,
+        targetValue = if (collapsed) 2.dp else 7.dp,
         animationSpec = tween(200),
         label = "headerTopPad"
     )
     val bottomPad by animateDpAsState(
-        targetValue = if (collapsed) 3.dp else 6.dp,
+        targetValue = if (collapsed) 2.dp else 4.dp,
         animationSpec = tween(200),
         label = "headerBottomPad"
     )
@@ -1094,7 +1111,7 @@ private fun TopLibraryBar(
             .fillMaxWidth()
             .padding(
                 start = if (topMetrics.isNarrowPhone) 12.dp else 16.dp,
-                end = if (topMetrics.isNarrowPhone) 4.dp else 8.dp,
+                end = if (topMetrics.isNarrowPhone) 6.dp else 10.dp,
                 top = topPad,
                 bottom = bottomPad
             ),
@@ -1116,7 +1133,7 @@ private fun TopLibraryBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        // Signal LED Pill compacto tipo cápsula (toca para abrir Inspector Signal Path)
+        // Signal LED Pill con glifo geométrico redundante (WCAG 1.4.1 / deuteranopía)
         val dsd = uiState.dsdStatus
         val isRealDsd = !uiState.usingSystemOutput && dsd.isActive && !dsd.isPcmContainer &&
             (dsd.dsdSampleRate >= 2_822_400 || dsd.dsdLabel.startsWith("DSD", ignoreCase = true))
@@ -1132,18 +1149,22 @@ private fun TopLibraryBar(
             else -> String.format(java.util.Locale.US, "%.1fk", activeRate / 1000.0)
         }
         val targetLedColor: Color
+        val ledGlyph: String
         val ledLabel: String
         when {
             uiState.isLiveRadio -> {
                 targetLedColor = HiFiColors.AccentError
+                ledGlyph = "●"
                 ledLabel = "LIVE"
             }
             isRealDsd -> {
                 targetLedColor = HiFiColors.AccentDsd
+                ledGlyph = "◆"
                 ledLabel = dsd.dsdLabel.ifBlank { "DSD" }
             }
             uiState.isDacConnected && !uiState.usingSystemOutput -> {
                 targetLedColor = HiFiColors.AccentBitPerfect
+                ledGlyph = "■"
                 ledLabel = if (rateShort.isNotEmpty()) "BP $rateShort" else "BP PCM"
             }
             uiState.isAnythingPlaying -> {
@@ -1154,16 +1175,18 @@ private fun TopLibraryBar(
                     else -> "PCM"
                 }
                 targetLedColor = HiFiColors.AccentPcm
+                ledGlyph = "●"
                 ledLabel = if (rateShort.isNotEmpty()) "$codecTag $rateShort" else codecTag
             }
             else -> {
                 targetLedColor = HiFiColors.TextMuted
+                ledGlyph = "○"
                 ledLabel = "PCM"
             }
         }
         val ledColor by animateColorAsState(targetLedColor, tween(260), label = "ledColor")
         val pillAlpha by animateFloatAsState(
-            if (!uiState.isAnythingPlaying && !uiState.isDacConnected) 0.55f else 1f,
+            if (!uiState.isAnythingPlaying && !uiState.isDacConnected) 0.65f else 1f,
             tween(220),
             label = "pillAlpha"
         )
@@ -1181,62 +1204,50 @@ private fun TopLibraryBar(
                 .clickable { onOpenAudioDac() }
                 .padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(ledColor))
+            Text(
+                text = ledGlyph,
+                color = ledColor,
+                fontSize = 8.5.sp,
+                lineHeight = 10.sp
+            )
             Text(
                 text = ledLabel,
                 color = HiFiColors.TextPrimary,
                 fontFamily = KairoMonoFont,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1
+                maxLines = 1,
+                style = TextStyle(fontFeatureSettings = "tnum")
             )
         }
-        Spacer(Modifier.width(4.dp))
-        IconButton(onClick = onOpenConnect, modifier = Modifier.size(36.dp)) {
-            Icon(
-                imageVector = Icons.Rounded.Devices,
-                contentDescription = "HiFi Connect Devices",
-                tint = when {
-                    connectActive -> HiFiColors.AccentBitPerfect
-                    connectPeersCount > 0 -> HiFiColors.AccentPcm
-                    else -> HiFiColors.TextSecondary
-                },
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        AnimatedVisibility(
-            visible = !collapsed,
-            enter = fadeIn(tween(160)) + expandHorizontally(tween(180)),
-            exit = fadeOut(tween(110)) + shrinkHorizontally(tween(160))
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onOpenDesign, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Palette,
-                        contentDescription = "Estudio de Diseño",
-                        tint = HiFiColors.AccentNowPlaying,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                IconButton(onClick = onAddFolder, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = Icons.Outlined.CreateNewFolder,
-                        contentDescription = "Add Music Folder",
-                        tint = HiFiColors.TextPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-        IconButton(onClick = onToggleSearch, modifier = Modifier.size(36.dp)) {
+        Spacer(Modifier.width(2.dp))
+        IconButton(onClick = onToggleSearch, modifier = Modifier.size(40.dp)) {
             Icon(
                 imageVector = Icons.Outlined.Search,
                 contentDescription = "Search",
                 tint = HiFiColors.TextPrimary,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(21.dp)
             )
+        }
+        IconButton(onClick = onOpenSettings, modifier = Modifier.size(40.dp)) {
+            Box(contentAlignment = Alignment.TopEnd) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = AppI18n.tr("settings_title"),
+                    tint = HiFiColors.TextPrimary,
+                    modifier = Modifier.size(21.dp)
+                )
+                if (hasUpdateAvailable) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(HiFiColors.AccentNowPlaying)
+                    )
+                }
+            }
         }
     }
     }
@@ -1287,6 +1298,7 @@ private fun KairoSubTabBar(
                 Text(
                     text = label,
                     color = fg,
+                    fontFamily = KairoUiFont,
                     fontSize = 12.sp,
                     fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
@@ -1696,8 +1708,20 @@ private fun SongsTabContent(
                 )
 
                 IconButton(
+                    onClick = onAddFolder,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CreateNewFolder,
+                        contentDescription = "Agregar carpeta",
+                        tint = HiFiColors.TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                IconButton(
                     onClick = onToggleGrid,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
                         imageVector = if (isGridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
@@ -3267,6 +3291,7 @@ private fun DacHardwareTabContent(
     val dacMetrics = rememberKairoWindowMetrics()
     val topInset = LocalKairoTopBarInset.current
     val dacHPad = if (dacMetrics.isNarrowPhone) 12.dp else 16.dp
+    val cardShape = RoundedCornerShape(KairoRadii.Card)
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
@@ -3274,36 +3299,30 @@ private fun DacHardwareTabContent(
             .widthIn(max = dacMetrics.contentMaxWidth)
             .fillMaxHeight()
             .verticalScroll(rememberScrollState())
-            .padding(start = dacHPad, end = dacHPad, top = topInset + 12.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(start = dacHPad, end = dacHPad, top = topInset + 10.dp, bottom = 168.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Actualizaciones primero en DAC & EQ (GitHub Releases, SHA-256)
-        AppUpdateCard(uiState = uiState, controller = controller)
-
-        // Integración Bot de Telegram (avisos + control remoto por comandos)
-        com.hifi.dacplayer.telegram.TelegramBotCard(
-            onToast = { msg -> controller.showToast(msg) }
-        )
-
-        // Estado de salida actual
-        Card(
-            colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
-            border = BorderStroke(
-                1.dp,
-                if (uiState.isDacConnected) HiFiColors.AccentBitPerfect.copy(alpha = 0.4f)
-                else HiFiColors.AccentPcm.copy(alpha = 0.4f)
-            ),
-            shape = RoundedCornerShape(16.dp)
+        // Estado de salida actual (Audio & Hardware exclusivamente)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .kairoMaterialSurface(
+                    shape = cardShape,
+                    baseColor = HiFiColors.Surface,
+                    accentTint = if (uiState.isDacConnected) HiFiColors.AccentBitPerfect else HiFiColors.AccentPcm,
+                    borderColor = if (uiState.isDacConnected) HiFiColors.AccentBitPerfect.copy(alpha = 0.45f)
+                    else HiFiColors.AccentPcm.copy(alpha = 0.4f)
+                )
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 when (conn) {
                     is DacConnectionState.Connected -> {
                         val info = conn.info
                         val caps = info.uac2Capabilities
-                        Text(AppI18n.tr("dac_usb_exclusive"), color = HiFiColors.AccentBitPerfect, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(AppI18n.tr("dac_usb_exclusive"), color = HiFiColors.AccentBitPerfect, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(info.productName, color = HiFiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        Text("${info.manufacturerName} · ${info.formattedVidPid} · ${info.uacVersionString}", color = HiFiColors.TextSecondary, fontSize = 12.sp)
+                        Text(info.productName, color = HiFiColors.TextPrimary, fontFamily = KairoUiFont, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text("${info.manufacturerName} · ${info.formattedVidPid} · ${info.uacVersionString}", color = HiFiColors.TextSecondary, fontFamily = KairoUiFont, fontSize = 12.sp)
                         Spacer(modifier = Modifier.height(12.dp))
                         if (caps != null) {
                             TelemetryRow("Max Rate", caps.formattedMaxSampleRate)
@@ -3313,10 +3332,10 @@ private fun DacHardwareTabContent(
                         }
                     }
                     else -> {
-                        Text(uiState.systemOutput.badge, color = HiFiColors.AccentPcm, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(uiState.systemOutput.badge, color = HiFiColors.AccentPcm, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(uiState.systemOutput.deviceName, color = HiFiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        Text(AppI18n.tr("dac_connect_hint"), color = HiFiColors.TextSecondary, fontSize = 12.sp)
+                        Text(uiState.systemOutput.deviceName, color = HiFiColors.TextPrimary, fontFamily = KairoUiFont, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text(AppI18n.tr("dac_connect_hint"), color = HiFiColors.TextSecondary, fontFamily = KairoUiFont, fontSize = 12.sp)
                     }
                 }
 
@@ -3324,26 +3343,26 @@ private fun DacHardwareTabContent(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = { controller.rescanUsb() },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(KairoRadii.Control),
                         border = BorderStroke(1.dp, HiFiColors.BorderSubtle)
                     ) {
                         Icon(Icons.Outlined.Refresh, null, tint = HiFiColors.TextPrimary, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(AppI18n.tr("dac_scan_usb"), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = HiFiColors.TextPrimary)
+                        Text(AppI18n.tr("dac_scan_usb"), fontFamily = KairoMonoFont, fontSize = 11.sp, color = HiFiColors.TextPrimary)
                     }
                     if (uiState.isDacConnected) {
                         OutlinedButton(
                             onClick = {
                                 if (stats.testToneActive) controller.stopPlayback() else controller.startTestTone()
                             },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(KairoRadii.Control),
                             border = BorderStroke(1.dp, HiFiColors.AccentPcm.copy(alpha = 0.5f))
                         ) {
                             Icon(Icons.Outlined.GraphicEq, null, tint = HiFiColors.AccentPcm, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 if (stats.testToneActive) "STOP 440 Hz" else "TEST 440 Hz",
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = KairoMonoFont,
                                 fontSize = 11.sp,
                                 color = HiFiColors.AccentPcm
                             )
@@ -3355,13 +3374,18 @@ private fun DacHardwareTabContent(
 
         // Telemetría viva del motor USB isócrono
         if (stats.running) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
-                border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-                shape = RoundedCornerShape(16.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .kairoMaterialSurface(
+                        shape = cardShape,
+                        baseColor = HiFiColors.Surface,
+                        accentTint = HiFiColors.AccentBitPerfect,
+                        borderColor = HiFiColors.BorderSubtle
+                    )
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(AppI18n.tr("dac_live_engine"), color = HiFiColors.TextSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(AppI18n.tr("dac_live_engine"), color = HiFiColors.TextSecondary, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(10.dp))
                     LinearProgressIndicator(
                         progress = { stats.bufferFillRatio.coerceIn(0f, 1f) },
@@ -3378,17 +3402,22 @@ private fun DacHardwareTabContent(
             }
         }
 
-        // Tope seguro de volumen al conectar USB DAC (Audio Rack)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
-            border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-            shape = RoundedCornerShape(KairoRadii.Card)
+        // Tope seguro de volumen al conectar USB DAC
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .kairoMaterialSurface(
+                    shape = cardShape,
+                    baseColor = HiFiColors.Surface,
+                    accentTint = HiFiColors.AccentNowPlaying,
+                    borderColor = HiFiColors.BorderSubtle
+                )
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("TOPE SEGURO USB DAC (${uiState.safeVolumeCapPct}%)", color = HiFiColors.AccentBitPerfect, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("Limita el volumen al conectar un DAC para proteger audífonos e IEMs.", color = HiFiColors.TextSecondary, fontSize = 11.sp)
+                        Text("TOPE SEGURO USB DAC (${uiState.safeVolumeCapPct}%)", color = HiFiColors.AccentNowPlaying, fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Limita el volumen al conectar un DAC para proteger audífonos e IEMs.", color = HiFiColors.TextSecondary, fontFamily = KairoUiFont, fontSize = 11.sp)
                     }
                     Switch(
                         checked = uiState.safeVolumeCapEnabled,
@@ -3410,32 +3439,150 @@ private fun DacHardwareTabContent(
             }
         }
 
-        // Sleep Timer + Smart Rewind / Auto-Resume Card
-        LongListeningControlsCard(uiState = uiState, controller = controller)
-
         // Android 14+ Hybrid USB Bit-Perfect Card (Opt-in alongside usbdevfs)
         HybridUsbApi34Card(uiState = uiState, controller = controller)
-
-        // Last.fm Scrobbling Card
-        LastFmScrobblerCard(uiState = uiState, controller = controller)
-
-        CopyDiagnosticLogButton()
-        Spacer(modifier = Modifier.height(164.dp))
     }
     }
 }
 
 @Composable
+private fun KairoSettingsSheet(
+    uiState: PlayerUiState,
+    controller: PlayerController,
+    onDismiss: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.86f)
+            .padding(horizontal = 16.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = AppI18n.tr("settings_title"),
+                    color = HiFiColors.TextPrimary,
+                    fontFamily = KairoActiveFont,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = AppI18n.tr("settings_sub"),
+                    color = HiFiColors.TextSecondary,
+                    fontFamily = KairoUiFont,
+                    fontSize = 11.5.sp
+                )
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Outlined.Close, contentDescription = AppI18n.tr("common_close"), tint = HiFiColors.TextPrimary)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 1. Actualizaciones de la app (separado en Ajustes)
+            AppUpdateCard(uiState = uiState, controller = controller)
+
+            // 2. Idioma instantáneo (EN / ES / PT / FR)
+            AppLanguageSettingsCard()
+
+            // 3. Escucha prolongada, estilo de letras, bandas Obi, acento dinámico OKLCH y tutorial
+            LongListeningControlsCard(uiState = uiState, controller = controller)
+
+            // 4. Bot de Telegram (control remoto por comandos y notificaciones — intacto)
+            com.hifi.dacplayer.telegram.TelegramBotCard(
+                onToast = { msg -> controller.showToast(msg) }
+            )
+
+            // 5. Last.fm Scrobbling
+            LastFmScrobblerCard(uiState = uiState, controller = controller)
+
+            // 6. Log de diagnóstico
+            CopyDiagnosticLogButton()
+        }
+    }
+}
+
+@Composable
+private fun AppLanguageSettingsCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .kairoMaterialSurface(
+                shape = RoundedCornerShape(KairoRadii.Card),
+                baseColor = HiFiColors.Surface,
+                accentTint = HiFiColors.AccentNowPlaying,
+                borderColor = HiFiColors.BorderSubtle
+            )
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = AppI18n.tr("lang_title"),
+                color = HiFiColors.AccentNowPlaying,
+                fontFamily = KairoMonoFont,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = AppI18n.tr("lang_sub"),
+                color = HiFiColors.TextSecondary,
+                fontFamily = KairoUiFont,
+                fontSize = 11.sp
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AppLanguage.entries.forEach { lang ->
+                    val active = AppI18n.currentLang == lang
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(KairoRadii.Control))
+                            .background(if (active) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
+                            .border(1.dp, if (active) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Control))
+                            .clickable { AppI18n.setLanguage(context, lang) }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = lang.label,
+                            color = if (active) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
+                            fontFamily = KairoUiFont,
+                            fontSize = 11.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HybridUsbApi34Card(uiState: PlayerUiState, controller: PlayerController) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = HiFiColors.Surface,
-        border = BorderStroke(
-            1.dp,
-            if (uiState.hybridUsbApi34Enabled) HiFiColors.AccentBitPerfect.copy(alpha = 0.45f)
-            else HiFiColors.BorderSubtle
-        ),
-        shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .kairoMaterialSurface(
+                shape = RoundedCornerShape(KairoRadii.Card),
+                baseColor = HiFiColors.Surface,
+                accentTint = if (uiState.hybridUsbApi34Enabled) HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying,
+                borderColor = if (uiState.hybridUsbApi34Enabled) HiFiColors.AccentBitPerfect.copy(alpha = 0.45f)
+                else HiFiColors.BorderSubtle
+            )
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -3447,13 +3594,14 @@ private fun HybridUsbApi34Card(uiState: PlayerUiState, controller: PlayerControl
                     Text(
                         "USB HÍBRIDO (ANDROID 14+ API 34)",
                         color = HiFiColors.AccentBitPerfect,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = KairoMonoFont,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         "Opt-in MIXER_BEHAVIOR_BIT_PERFECT para convivir con notificaciones. usbdevfs sigue activo para DSD nativo.",
                         color = HiFiColors.TextSecondary,
+                        fontFamily = KairoUiFont,
                         fontSize = 11.sp
                     )
                 }
@@ -3466,15 +3614,16 @@ private fun HybridUsbApi34Card(uiState: PlayerUiState, controller: PlayerControl
                 Text(
                     uiState.hybridUsbApi34Detail,
                     color = if (uiState.hybridUsbApi34Supported) HiFiColors.AccentBitPerfect else HiFiColors.TextSecondary,
+                    fontFamily = KairoUiFont,
                     fontSize = 11.sp
                 )
             }
             OutlinedButton(
                 onClick = { controller.probeHybridUsbApi34() },
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(KairoRadii.Control),
                 border = BorderStroke(1.dp, HiFiColors.BorderSubtle)
             ) {
-                Text("COMPROBAR SOPORTE API 34+", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = HiFiColors.TextPrimary)
+                Text("COMPROBAR SOPORTE API 34+", fontFamily = KairoMonoFont, fontSize = 10.sp, color = HiFiColors.TextPrimary)
             }
         }
     }
@@ -3483,14 +3632,15 @@ private fun HybridUsbApi34Card(uiState: PlayerUiState, controller: PlayerControl
 @Composable
 private fun AppUpdateCard(uiState: PlayerUiState, controller: PlayerController) {
     val upd = uiState.updateState
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = HiFiColors.Surface,
-        border = BorderStroke(
-            1.dp,
-            if (upd.hasUpdate) HiFiColors.AccentNowPlaying.copy(alpha = 0.6f) else HiFiColors.BorderSubtle
-        ),
-        shape = RoundedCornerShape(KairoRadii.Card)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .kairoMaterialSurface(
+                shape = RoundedCornerShape(KairoRadii.Card),
+                baseColor = HiFiColors.Surface,
+                accentTint = HiFiColors.AccentNowPlaying,
+                borderColor = if (upd.hasUpdate) HiFiColors.AccentNowPlaying.copy(alpha = 0.6f) else HiFiColors.BorderSubtle
+            )
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -3501,20 +3651,21 @@ private fun AppUpdateCard(uiState: PlayerUiState, controller: PlayerController) 
                 Text(
                     "ACTUALIZACIONES DE KAIRO",
                     color = HiFiColors.AccentNowPlaying,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = KairoMonoFont,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     "v${upd.currentVersion}",
                     color = HiFiColors.TextSecondary,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = KairoMonoFont,
                     fontSize = 11.sp
                 )
             }
             Text(
                 upd.error.ifBlank { upd.statusMessage },
-                color = if (upd.error.isNotBlank()) Color(0xFFFF6B6B) else HiFiColors.TextSecondary,
+                color = if (upd.error.isNotBlank()) HiFiColors.AccentErrorInk else HiFiColors.TextSecondary,
+                fontFamily = KairoUiFont,
                 fontSize = 11.5.sp
             )
             if (upd.expectedSha256.isNotBlank()) {
@@ -3569,11 +3720,15 @@ private fun AppUpdateCard(uiState: PlayerUiState, controller: PlayerController) 
 
 @Composable
 private fun LongListeningControlsCard(uiState: PlayerUiState, controller: PlayerController) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = HiFiColors.Surface,
-        border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-        shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .kairoMaterialSurface(
+                shape = RoundedCornerShape(KairoRadii.Card),
+                baseColor = HiFiColors.Surface,
+                accentTint = HiFiColors.AccentNowPlaying,
+                borderColor = HiFiColors.BorderSubtle
+            )
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -3606,8 +3761,8 @@ private fun LongListeningControlsCard(uiState: PlayerUiState, controller: Player
                     ) {
                         Text(
                             text = label,
-                            color = if (active) Color.Black else HiFiColors.TextPrimary,
-                            fontFamily = FontFamily.Monospace,
+                            color = if (active) HiFiColors.AccentOnFill else HiFiColors.TextPrimary,
+                            fontFamily = KairoMonoFont,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -3651,8 +3806,8 @@ private fun LongListeningControlsCard(uiState: PlayerUiState, controller: Player
                         ) {
                             Text(
                                 text = lbl,
-                                color = if (active) Color.Black else HiFiColors.TextPrimary,
-                                fontFamily = FontFamily.Monospace,
+                                color = if (active) HiFiColors.AccentOnFill else HiFiColors.TextPrimary,
+                                fontFamily = KairoMonoFont,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
@@ -3848,10 +4003,15 @@ private fun LastFmScrobblerCard(uiState: PlayerUiState, controller: PlayerContro
     var username by remember(lfm.username) { mutableStateOf(lfm.username) }
     var password by remember { mutableStateOf("") }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
-        border = BorderStroke(1.dp, if (lfm.authenticated && lfm.enabled) HiFiColors.AccentBitPerfect.copy(alpha = 0.4f) else HiFiColors.BorderSubtle),
-        shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .kairoMaterialSurface(
+                shape = RoundedCornerShape(KairoRadii.Card),
+                baseColor = HiFiColors.Surface,
+                accentTint = if (lfm.authenticated && lfm.enabled) HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying,
+                borderColor = if (lfm.authenticated && lfm.enabled) HiFiColors.AccentBitPerfect.copy(alpha = 0.4f) else HiFiColors.BorderSubtle
+            )
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -3875,22 +4035,22 @@ private fun LastFmScrobblerCard(uiState: PlayerUiState, controller: PlayerContro
             OutlinedTextField(value = password, onValueChange = { password = it }, placeholder = { Text(AppI18n.tr("lastfm_pass_hint"), fontSize = 12.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Button(
                 onClick = { controller.authenticateLastFm(apiKey.trim(), apiSecret.trim(), username.trim(), password) },
-                colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying),
-                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying, contentColor = HiFiColors.AccentOnFill),
+                shape = RoundedCornerShape(KairoRadii.Control),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(AppI18n.tr("lastfm_connect"), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                Text(AppI18n.tr("lastfm_connect"), fontFamily = KairoMonoFont, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// Mini-Reproductor flotante "Glass" + Tab Bar inferior estilo Apple Music
+// Mini-Reproductor flotante KAIRO + Barra de navegación inferior
 // ════════════════════════════════════════════════════════════════════════════
 
 @Composable
-private fun FloatingAppleMusicMiniPlayer(
+private fun KairoFloatingMiniPlayer(
     uiState: PlayerUiState,
     controller: PlayerController,
     parallaxState: State<Offset>,
@@ -3965,7 +4125,7 @@ private fun FloatingAppleMusicMiniPlayer(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 3.dp)
             .graphicsLayer {
                 if (miniPScale > 0f) {
                     val p = parallaxState.value
@@ -3988,7 +4148,7 @@ private fun FloatingAppleMusicMiniPlayer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = if (!isLiveRadio && design.miniShowSeekbar) 2.dp else 8.dp),
+                    .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = if (!isLiveRadio && design.miniShowSeekbar) 2.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AnimatedContent(
@@ -3999,7 +4159,7 @@ private fun FloatingAppleMusicMiniPlayer(
                     if (isLiveRadio) {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(42.dp)
                                 .clip(RoundedCornerShape(KairoRadii.Artwork))
                                 .background(HiFiColors.SurfaceElevated)
                                 .border(1.dp, HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Artwork)),
@@ -4024,7 +4184,7 @@ private fun FloatingAppleMusicMiniPlayer(
                             contentDescription = title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(42.dp)
                                 .clip(RoundedCornerShape(KairoRadii.Artwork))
                                 .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(KairoRadii.Artwork))
                         )
@@ -4032,7 +4192,7 @@ private fun FloatingAppleMusicMiniPlayer(
                         TrackArtwork(
                             track = track,
                             controller = controller,
-                            size = 44.dp,
+                            size = 42.dp,
                             cornerRadius = KairoRadii.Artwork,
                             decodePx = 128,
                             showObi = false
@@ -4237,7 +4397,7 @@ private fun MiniPlayerProgressBar(
 }
 
 @Composable
-private fun BottomAppleTabBar(
+private fun KairoBottomNavBar(
     activeTab: LibraryTab,
     isDacConnected: Boolean,
     isEqEnabled: Boolean,
@@ -4269,9 +4429,9 @@ private fun BottomAppleTabBar(
                 horizontal = when {
                     isDocked -> 0.dp
                     isNarrowNav -> 8.dp
-                    else -> 16.dp
+                    else -> 14.dp
                 },
-                vertical = if (isDocked) 0.dp else 8.dp
+                vertical = if (isDocked) 0.dp else 5.dp
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -4295,17 +4455,11 @@ private fun BottomAppleTabBar(
                         useLiveBackdropBlur = true
                     )
                 )
-                .padding(horizontal = if (isNarrowNav) 4.dp else 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .padding(horizontal = if (isNarrowNav) 4.dp else 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             LibraryTab.entries.forEach { tab ->
                 val selected = tab == activeTab
-                val showLabel = when (design.navLabelMode) {
-                    "always" -> true
-                    "icons_only" -> false
-                    else -> selected
-                }
                 val pillBg by animateColorAsState(
                     if (selected) HiFiColors.AccentNowPlaying.copy(alpha = 0.18f) else Color.Transparent,
                     tween(200),
@@ -4329,60 +4483,130 @@ private fun BottomAppleTabBar(
                     ),
                     label = "navIconScale"
                 )
-                val hPad by animateDpAsState(
-                    targetValue = when {
-                        selected && showLabel -> if (isNarrowNav) 10.dp else 14.dp
-                        isNarrowNav -> 8.dp
-                        else -> 11.dp
-                    },
-                    animationSpec = tween(200),
-                    label = "navHPad"
-                )
+                val slotShape = if (design.cornerRadiusDp <= 4f) RoundedCornerShape(KairoRadii.Control) else CircleShape
 
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(pillBg)
-                        .clickable { onSelectTab(tab) }
-                        .padding(horizontal = hPad, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Box(contentAlignment = Alignment.TopEnd) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.shortLabel,
-                            tint = iconTint,
-                            modifier = Modifier.size(22.dp).scale(iconScale)
-                        )
-                        if (!selected && tab == LibraryTab.AUDIO && (isDacConnected || isEqEnabled)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isDacConnected) HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying)
-                            )
-                        }
-                    }
-                    AnimatedVisibility(
-                        visible = showLabel,
-                        enter = fadeIn(tween(180)) + expandHorizontally(
-                            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
-                        ),
-                        exit = fadeOut(tween(110)) + shrinkHorizontally(tween(150))
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Spacer(modifier = Modifier.width(6.dp))
+                when (design.navLabelMode) {
+                    "always" -> {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(slotShape)
+                                .background(pillBg)
+                                .clickable { onSelectTab(tab) }
+                                .padding(horizontal = 2.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.shortLabel,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(20.dp).scale(iconScale)
+                                )
+                                if (!selected && tab == LibraryTab.AUDIO && (isDacConnected || isEqEnabled)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isDacConnected) HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = tab.shortLabel,
                                 color = if (selected) HiFiColors.AccentNowPlaying else HiFiColors.TextMuted,
-                                fontFamily = KairoActiveFont,
-                                fontSize = if (design.navLabelMode == "always") 10.sp else 12.sp,
+                                fontFamily = KairoUiFont,
+                                fontSize = 9.5.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                    }
+
+                    "icons_only" -> {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(slotShape)
+                                .background(pillBg)
+                                .clickable { onSelectTab(tab) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.shortLabel,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(22.dp).scale(iconScale)
+                                )
+                                if (!selected && tab == LibraryTab.AUDIO && (isDacConnected || isEqEnabled)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isDacConnected) HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    else -> {
+                        // active_only: ancho equitativo ponderado para evitar aplastar el 5to destino
+                        Row(
+                            modifier = Modifier
+                                .weight(if (selected) 1.55f else 1f)
+                                .heightIn(min = 48.dp)
+                                .clip(slotShape)
+                                .background(pillBg)
+                                .clickable { onSelectTab(tab) }
+                                .padding(horizontal = if (isNarrowNav) 4.dp else 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.shortLabel,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(21.dp).scale(iconScale)
+                                )
+                                if (!selected && tab == LibraryTab.AUDIO && (isDacConnected || isEqEnabled)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isDacConnected) HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying)
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(
+                                visible = selected,
+                                enter = fadeIn(tween(180)) + expandHorizontally(
+                                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+                                ),
+                                exit = fadeOut(tween(110)) + shrinkHorizontally(tween(150))
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = tab.shortLabel,
+                                        color = HiFiColors.AccentNowPlaying,
+                                        fontFamily = KairoUiFont,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }

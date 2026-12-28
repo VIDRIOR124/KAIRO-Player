@@ -241,9 +241,9 @@ fun QualityBadge(badge: AudioQualityBadge, modifier: Modifier = Modifier) {
     if (badge == AudioQualityBadge.STD) return
 
     val (label, color) = when (badge) {
-        AudioQualityBadge.DSD -> "DSD" to HiFiColors.AccentDsd
-        AudioQualityBadge.HR  -> "HR"  to HiFiColors.BadgeHr
-        AudioQualityBadge.SQ  -> "SQ"  to HiFiColors.BadgeSq
+        AudioQualityBadge.DSD -> "◆ DSD" to HiFiColors.AccentDsd
+        AudioQualityBadge.HR  -> "▲ HR"  to HiFiColors.BadgeHr
+        AudioQualityBadge.SQ  -> "● SQ"  to HiFiColors.BadgeSq
         AudioQualityBadge.STD -> return
     }
 
@@ -257,7 +257,7 @@ fun QualityBadge(badge: AudioQualityBadge, modifier: Modifier = Modifier) {
         Text(
             text = label,
             color = color,
-            fontSize = 9.sp,
+            fontSize = 8.5.sp,
             lineHeight = 11.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace

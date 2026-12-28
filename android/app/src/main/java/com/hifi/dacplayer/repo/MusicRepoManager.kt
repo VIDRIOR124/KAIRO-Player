@@ -319,7 +319,7 @@ class MusicRepoManager(private val context: Context) {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "KAIROPlayer/0.6.16")
+                setRequestProperty("User-Agent", "KAIROPlayer/0.6.17")
                 if (!track.authHeader.isNullOrBlank()) {
                     setRequestProperty("Authorization", track.authHeader)
                 }

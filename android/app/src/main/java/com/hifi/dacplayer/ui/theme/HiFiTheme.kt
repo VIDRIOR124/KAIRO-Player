@@ -21,8 +21,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hifi.dacplayer.R
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cbrt
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 val KairoSansFont = FontFamily(
     Font(R.font.ibm_plex_sans_regular, FontWeight.Normal),
@@ -119,35 +125,39 @@ fun kairoFontScaleFor(id: String): Float = when (id) {
     else -> 1.0f
 }
 
+fun kairoUiFontFamilyFor(id: String): FontFamily = when (id) {
+    "geometric" -> KairoGeometricFont
+    "mono" -> KairoMonoFont
+    else -> KairoSansFont
+}
+
 val KairoActiveFont: FontFamily
     get() = kairoFontFamilyFor(KairoDesignStore.config.fontFamilyId)
+
+val KairoUiFont: FontFamily
+    get() = kairoUiFontFamilyFor(KairoDesignStore.config.fontFamilyId)
 
 val KairoFontScale: Float
     get() = kairoFontScaleFor(KairoDesignStore.config.fontFamilyId)
 
 fun buildKairoTypography(fontFamilyId: String): Typography {
-    val bodyFont = kairoFontFamilyFor(fontFamilyId)
-    val labelMonoFont = when (fontFamilyId) {
-        "pixel" -> KairoPixelFont
-        "arcade" -> KairoArcadeFont
-        "crt" -> KairoCrtFont
-        "cyber" -> KairoCyberFont
-        else -> KairoMonoFont
-    }
-    val s = kairoFontScaleFor(fontFamilyId)
-    val ls = s.coerceIn(0.74f, 1.08f)
+    // Invariante tipográfico: fuentes display/retro solo en titulares grandes; UI, listas y telemetría siempre legibles
+    val displayFont = kairoFontFamilyFor(fontFamilyId)
+    val uiFont = kairoUiFontFamilyFor(fontFamilyId)
+    val ds = kairoFontScaleFor(fontFamilyId)
+    val us = if (fontFamilyId == "mono") 0.93f else 1.0f
     return Typography(
-        displaySmall = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.Bold, fontSize = (26f * s).sp, lineHeight = (32f * s).sp),
-        headlineSmall = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.Bold, fontSize = (22f * s).sp, lineHeight = (28f * s).sp),
-        titleLarge = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.Bold, fontSize = (20f * s).sp, lineHeight = (26f * s).sp),
-        titleMedium = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = (15f * s).sp, lineHeight = (20f * s).sp),
-        titleSmall = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = (13f * s).sp, lineHeight = (18f * s).sp),
-        bodyLarge = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.Normal, fontSize = (14f * s).sp, lineHeight = (20f * s).sp),
-        bodyMedium = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.Normal, fontSize = (13f * s).sp, lineHeight = (18f * s).sp),
-        bodySmall = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.Normal, fontSize = (12f * s).sp, lineHeight = (16f * s).sp),
-        labelLarge = TextStyle(fontFamily = bodyFont, fontWeight = FontWeight.SemiBold, fontSize = (12.5f * s).sp, lineHeight = (16f * s).sp),
-        labelMedium = TextStyle(fontFamily = labelMonoFont, fontWeight = FontWeight.Medium, fontSize = (11f * ls).sp, lineHeight = (14f * ls).sp, fontFeatureSettings = "tnum"),
-        labelSmall = TextStyle(fontFamily = labelMonoFont, fontWeight = FontWeight.Medium, fontSize = (10.5f * ls).sp, lineHeight = (13f * ls).sp, fontFeatureSettings = "tnum")
+        displaySmall = TextStyle(fontFamily = displayFont, fontWeight = FontWeight.Bold, fontSize = (26f * ds).sp, lineHeight = (32f * ds).sp),
+        headlineSmall = TextStyle(fontFamily = displayFont, fontWeight = FontWeight.Bold, fontSize = (22f * ds).sp, lineHeight = (28f * ds).sp),
+        titleLarge = TextStyle(fontFamily = displayFont, fontWeight = FontWeight.Bold, fontSize = (20f * ds).sp, lineHeight = (26f * ds).sp),
+        titleMedium = TextStyle(fontFamily = uiFont, fontWeight = FontWeight.SemiBold, fontSize = (15f * us).sp, lineHeight = (20f * us).sp),
+        titleSmall = TextStyle(fontFamily = uiFont, fontWeight = FontWeight.SemiBold, fontSize = (13f * us).sp, lineHeight = (18f * us).sp),
+        bodyLarge = TextStyle(fontFamily = uiFont, fontWeight = FontWeight.Normal, fontSize = (14f * us).sp, lineHeight = (20f * us).sp),
+        bodyMedium = TextStyle(fontFamily = uiFont, fontWeight = FontWeight.Normal, fontSize = (13f * us).sp, lineHeight = (18f * us).sp),
+        bodySmall = TextStyle(fontFamily = uiFont, fontWeight = FontWeight.Normal, fontSize = (12f * us).sp, lineHeight = (16f * us).sp),
+        labelLarge = TextStyle(fontFamily = uiFont, fontWeight = FontWeight.SemiBold, fontSize = (12.5f * us).sp, lineHeight = (16f * us).sp),
+        labelMedium = TextStyle(fontFamily = KairoMonoFont, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp, fontFeatureSettings = "tnum"),
+        labelSmall = TextStyle(fontFamily = KairoMonoFont, fontWeight = FontWeight.Medium, fontSize = 10.5.sp, lineHeight = 13.sp, fontFeatureSettings = "tnum")
     )
 }
 
@@ -189,6 +199,7 @@ data class KairoDesignConfig(
     val npArtworkStyle: String = "rounded",         // rounded | square | glow | circle
     val npPlayStyle: String = "morphing_pill",      // morphing_pill | circle | block | minimal_icon
     val npBlurIntensity: Float = 0.85f,             // 0f..1f
+    val glassTintLevel: Float = 0.50f,              // 0f (Claro) .. 1f (Tintado alto contraste)
     val listDensity: String = "comfortable",        // compact | comfortable | spacious
     val showQualityBadges: Boolean = true,
     val showPlayingEqBars: Boolean = true,
@@ -197,7 +208,8 @@ data class KairoDesignConfig(
     val useMonoTypography: Boolean
         get() = fontFamilyId == "mono" || fontFamilyId == "pixel" || fontFamilyId == "arcade" || fontFamilyId == "crt"
     val accentColor: Color get() = Color(accentArgb.toInt())
-    val onAccentColor: Color get() = if (accentColor.luminance() > 0.32f) Color(0xFF0D0E11) else Color(0xFFF8F8FA)
+    // Cruce exacto WCAG entre #0D0E11 y #F8F8FA es Y = 0.1821 (corte en 0.185f)
+    val onAccentColor: Color get() = if (accentColor.luminance() > 0.185f) Color(0xFF0D0E11) else Color(0xFFF8F8FA)
 }
 
 object KairoDesignStore {
@@ -247,6 +259,7 @@ object KairoDesignStore {
             npArtworkStyle = sp.getString("np_artwork_style", "rounded") ?: "rounded",
             npPlayStyle = sp.getString("np_play_style", "morphing_pill") ?: "morphing_pill",
             npBlurIntensity = sp.getFloat("np_blur_intensity", 0.85f).coerceIn(0f, 1f),
+            glassTintLevel = sp.getFloat("glass_tint_level", 0.50f).coerceIn(0f, 1f),
             listDensity = sp.getString("list_density", "comfortable") ?: "comfortable",
             showQualityBadges = sp.getBoolean("show_quality_badges", true),
             showPlayingEqBars = sp.getBoolean("show_playing_eq_bars", true),
@@ -259,6 +272,7 @@ object KairoDesignStore {
             it.copy(
                 cornerRadiusDp = it.cornerRadiusDp.coerceIn(0f, 24f),
                 npBlurIntensity = it.npBlurIntensity.coerceIn(0f, 1f),
+                glassTintLevel = it.glassTintLevel.coerceIn(0f, 1f),
                 npParallaxStrength = it.npParallaxStrength.coerceIn(0.20f, 1.40f),
                 npSeekbarThicknessDp = it.npSeekbarThicknessDp.coerceIn(2f, 10f),
                 npArtworkScale = it.npArtworkScale.coerceIn(0.80f, 1.25f),
@@ -274,6 +288,15 @@ object KairoDesignStore {
     fun applyPreset(context: Context, presetId: String) {
         val cur = config
         val next = when (presetId) {
+            // ── Mundo Maestro Oficial ──
+            "kairo_studio" -> cur.copy(
+                presetId = "kairo_studio", surfaceTheme = "obsidian", surfaceMaterial = "normal", accentArgb = 0xFFF26B3AL,
+                cornerRadiusDp = 6f, borderStrength = "subtle", fontFamilyId = "sans",
+                navBarStyle = "capsule", navLabelMode = "active_only",
+                npLayoutStyle = "immersive_bleed", npSeekbarStyle = "smooth_pill", npIconPack = "rounded", npBackgroundStyle = "blur_vivid",
+                npArtworkStyle = "rounded", npPlayStyle = "morphing_pill", npBlurIntensity = 0.85f, glassTintLevel = 0.50f,
+                listDensity = "comfortable", showQualityBadges = true, showPlayingEqBars = true, animationsMode = "expressive"
+            )
             // ── Moderno (5) ──
             "expressive" -> cur.copy(
                 presetId = "expressive", surfaceTheme = "obsidian", accentArgb = 0xFFF26B3AL,
@@ -594,6 +617,7 @@ object KairoDesignStore {
             .putString("np_artwork_style", c.npArtworkStyle)
             .putString("np_play_style", c.npPlayStyle)
             .putFloat("np_blur_intensity", c.npBlurIntensity)
+            .putFloat("glass_tint_level", c.glassTintLevel)
             .putString("list_density", c.listDensity)
             .putBoolean("show_quality_badges", c.showQualityBadges)
             .putBoolean("show_playing_eq_bars", c.showPlayingEqBars)
@@ -738,21 +762,26 @@ object HiFiColors {
             }
         }
 
-    // Jerarquía de texto calibrada WCAG AA+ / APCA
+    // Jerarquía de texto calibrada WCAG 2.2 AA+ / APCA Lc >= 60 sobre superficies elevadas
     val TextPrimary      = Color(0xFFF1EFEA)
-    val TextSecondary    = Color(0xFFB0B4BF)
-    val TextMuted        = Color(0xFF8E93A0)
+    val TextSecondary    = Color(0xFFC2C6D1)
+    val TextMuted        = Color(0xFF9CA2B0)
 
-    // Acento base + tinta automática WCAG sobre rellenos
+    // Acento base + tinta automática WCAG (umbral exacto Y = 0.185 entre #0D0E11 y #F8F8FA)
     val DefaultAccent: Color get() = KairoDesignStore.config.accentColor
     val AccentOnFill: Color
-        get() = if (AccentNowPlaying.luminance() > 0.32f) Color(0xFF0D0E11) else Color(0xFFF8F8FA)
+        get() = if (AccentNowPlaying.luminance() > 0.185f) Color(0xFF0D0E11) else Color(0xFFF8F8FA)
 
     @Volatile var dynamicAccentEnabled: Boolean = false
         private set
     private val _dynamicAccent = mutableStateOf<Color?>(null)
     val AccentNowPlaying: Color
         get() = if (dynamicAccentEnabled) (_dynamicAccent.value ?: DefaultAccent) else DefaultAccent
+
+    // Luminancia relativa media [0..1] de la portada/favicon activo para scrim adaptativo de cristal
+    private val _activeArtworkLuminance = mutableStateOf(0.08f)
+    val activeArtworkLuminance: Float
+        get() = _activeArtworkLuminance.value
 
     // Semántica LED de audio audiófilo (zona protegida)
     val AccentBitPerfect = Color(0xFF38C976)
@@ -762,6 +791,13 @@ object HiFiColors {
     val BadgeSq          = Color(0xFFCF86E6)
     val AccentWarning    = Color(0xFFF26B3A)
     val AccentError      = Color(0xFFC92A2A)
+    val AccentErrorInk   = Color(0xFFFF7A7A) // Texto/icono de error legible (L* >= 70 sobre oscuro)
+
+    fun contrastRatio(fg: Color, bg: Color): Float {
+        val l1 = max(fg.luminance(), bg.luminance())
+        val l2 = min(fg.luminance(), bg.luminance())
+        return (l1 + 0.05f) / (l2 + 0.05f)
+    }
 
     fun setDynamicAccentEnabled(enabled: Boolean) {
         dynamicAccentEnabled = enabled
@@ -770,23 +806,48 @@ object HiFiColors {
 
     fun resetDynamicAccent() {
         _dynamicAccent.value = null
+        _activeArtworkLuminance.value = 0.08f
+    }
+
+    private fun srgbToLinear(v: Float): Float =
+        if (v <= 0.04045f) v / 12.92f else ((v + 0.055f) / 1.055f).pow(2.4f)
+
+    private fun linearToSrgb(v: Float): Float {
+        val c = v.coerceIn(0f, 1f)
+        return if (c <= 0.0031308f) c * 12.92f else 1.055f * c.pow(1f / 2.4f) - 0.055f
+    }
+
+    private fun oklchToLinearSrgb(L: Float, C: Float, hRad: Double): FloatArray {
+        val a = (C * cos(hRad)).toFloat()
+        val b = (C * sin(hRad)).toFloat()
+        val l_ = L + 0.3963377774f * a + 0.2158037573f * b
+        val m_ = L - 0.1055613458f * a - 0.0638541728f * b
+        val s_ = L - 0.0894841775f * a - 1.2914855480f * b
+        val l = l_ * l_ * l_
+        val m = m_ * m_ * m_
+        val s = s_ * s_ * s_
+        return floatArrayOf(
+            +4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s,
+            -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s,
+            -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s
+        )
     }
 
     fun updateDynamicAccentFromBitmap(bmp: Bitmap?) {
-        if (!dynamicAccentEnabled) {
-            _dynamicAccent.value = null
-            return
-        }
         if (bmp == null || bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) {
+            _activeArtworkLuminance.value = 0.08f
             _dynamicAccent.value = null
             return
         }
         val scaled = try {
             Bitmap.createScaledBitmap(bmp, 20, 20, true)
         } catch (_: Throwable) {
+            _activeArtworkLuminance.value = 0.08f
             _dynamicAccent.value = null
             return
         }
+        var sumLum = 0.0
+        var count = 0
         var bestScore = -1f
         var bestR = 242
         var bestG = 107
@@ -797,10 +858,17 @@ object HiFiColors {
                 val r = (px shr 16) and 0xFF
                 val g = (px shr 8) and 0xFF
                 val b = px and 0xFF
+                val rl = srgbToLinear(r / 255f)
+                val gl = srgbToLinear(g / 255f)
+                val bl = srgbToLinear(b / 255f)
+                val yLin = 0.2126f * rl + 0.7152f * gl + 0.0722f * bl
+                sumLum += yLin.toDouble()
+                count++
+
                 val mx = max(r, max(g, b))
                 val mn = min(r, min(g, b))
-                val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
                 val sat = if (mx > 0) (mx - mn).toFloat() / mx.toFloat() else 0f
+                val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
                 val score = sat * 1.65f + (1f - abs(lum - 0.50f)) * 0.9f
                 if (lum in 0.14f..0.86f && score > bestScore) {
                     bestScore = score
@@ -809,23 +877,50 @@ object HiFiColors {
             }
         }
         if (scaled !== bmp) scaled.recycle()
-        if (bestScore < 0.42f) {
+
+        // Actualizar luminancia siempre (incluso con Dynamic Accent apagado) para blindar liquid_glass / glossy_2000s
+        if (count > 0) {
+            _activeArtworkLuminance.value = (sumLum / count.toDouble()).toFloat().coerceIn(0f, 1f)
+        }
+
+        if (!dynamicAccentEnabled || bestScore < 0.38f) {
             _dynamicAccent.value = null
             return
         }
-        val hsv = FloatArray(3)
-        android.graphics.Color.RGBToHSV(bestR, bestG, bestB, hsv)
-        var hue = hsv[0]
-        hue = when {
-            hue >= 345f || hue <= 18f -> 26f
-            hue in 38f..64f -> if (hue < 51f) 32f else 72f
-            hue in 95f..168f -> if (hue < 132f) 84f else 182f
-            else -> hue
+
+        // Conversión sRGB lineal -> OKLab -> OKLCH (banda perceptual uniforme L = 0.76, C <= 0.14)
+        val rl = srgbToLinear(bestR / 255f)
+        val gl = srgbToLinear(bestG / 255f)
+        val bl = srgbToLinear(bestB / 255f)
+        val l = cbrt((0.4122214708f * rl + 0.5363325363f * gl + 0.0514459929f * bl).toDouble()).toFloat()
+        val m = cbrt((0.2119034982f * rl + 0.6806995451f * gl + 0.1073969566f * bl).toDouble()).toFloat()
+        val s = cbrt((0.0883024619f * rl + 0.2817188376f * gl + 0.6299787005f * bl).toDouble()).toFloat()
+        val okA = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s
+        val okB = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s
+        var hDeg = ((Math.toDegrees(atan2(okB.toDouble(), okA.toDouble())).toFloat()) + 360f) % 360f
+
+        // Zonas de exclusión semántica + seguridad frente a deuteranopía (LIVE, DSD dorado/lima, Bit-Perfect verde)
+        hDeg = when {
+            hDeg in 15f..38f -> if (hDeg < 27f) 355f else 42f
+            hDeg in 72f..122f -> if (hDeg < 97f) 64f else 182f
+            hDeg in 122f..168f -> 182f
+            else -> hDeg
         }
-        hsv[0] = hue
-        hsv[1] = hsv[1].coerceIn(0.45f, 0.72f)
-        hsv[2] = hsv[2].coerceIn(0.84f, 0.94f)
-        _dynamicAccent.value = Color(android.graphics.Color.HSVToColor(hsv))
+
+        val targetL = 0.76f
+        val hRad = Math.toRadians(hDeg.toDouble())
+        var lo = 0f
+        var hi = 0.14f
+        repeat(10) {
+            val mid = (lo + hi) * 0.5f
+            val rgb = oklchToLinearSrgb(targetL, mid, hRad)
+            if (rgb[0] in 0f..1f && rgb[1] in 0f..1f && rgb[2] in 0f..1f) lo = mid else hi = mid
+        }
+        val lin = oklchToLinearSrgb(targetL, lo, hRad)
+        val rOut = (linearToSrgb(lin[0]) * 255f).roundToInt().coerceIn(0, 255)
+        val gOut = (linearToSrgb(lin[1]) * 255f).roundToInt().coerceIn(0, 255)
+        val bOut = (linearToSrgb(lin[2]) * 255f).roundToInt().coerceIn(0, 255)
+        _dynamicAccent.value = Color(rOut, gOut, bOut)
     }
 
     @Suppress("unused")

@@ -1,6 +1,8 @@
 package com.hifi.dacplayer.ui
 
 import android.graphics.Bitmap
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -38,6 +40,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -621,6 +624,12 @@ private fun InteractiveRadioTunerDial(
     onScrubCancel: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
+    val confirmHapticCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        HapticFeedbackConstants.CONFIRM
+    } else {
+        HapticFeedbackConstants.VIRTUAL_KEY
+    }
     val maxIdx = (stationsCount - 1).coerceAtLeast(1)
     val restFraction = if (stationsCount > 1) (activeIndex.toFloat() / maxIdx.toFloat()).coerceIn(0f, 1f) else 0.5f
     val targetFraction = if (isScrubbing) scrubFraction else restFraction
@@ -643,7 +652,9 @@ private fun InteractiveRadioTunerDial(
     LaunchedEffect(previewIndex, isScrubbing) {
         if (isScrubbing && previewIndex != lastHapticIdx) {
             lastHapticIdx = previewIndex
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (!view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
         } else if (!isScrubbing) {
             lastHapticIdx = activeIndex
         }
@@ -670,9 +681,9 @@ private fun InteractiveRadioTunerDial(
                 text = if (isScrubbing) {
                     previewName
                 } else if (stationsCount > 1) {
-                    "Desliza o toca el dial"
+                    AppI18n.tr("radio_dial_hint")
                 } else {
-                    "Sintonizador en vivo"
+                    AppI18n.tr("radio_tuner_live")
                 },
                 color = if (isScrubbing) HiFiColors.TextPrimary else HiFiColors.TextMuted,
                 fontFamily = KairoMonoFont,
@@ -702,7 +713,9 @@ private fun InteractiveRadioTunerDial(
                         val span = (size.width - pad * 2f).coerceAtLeast(1f)
                         val frac = ((offset.x - pad) / span).coerceIn(0f, 1f)
                         val idx = (frac * (latestCount - 1)).roundToInt().coerceIn(0, latestCount - 1)
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (!view.performHapticFeedback(confirmHapticCode)) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
                         latestOnCommit(idx)
                     }
                 }
@@ -730,6 +743,9 @@ private fun InteractiveRadioTunerDial(
                                 return@detectHorizontalDragGestures
                             }
                             val idx = (currentFrac * (latestCount - 1)).roundToInt().coerceIn(0, latestCount - 1)
+                            if (!view.performHapticFeedback(confirmHapticCode)) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
                             latestOnCommit(idx)
                         },
                         onDragCancel = { latestOnCancel() }

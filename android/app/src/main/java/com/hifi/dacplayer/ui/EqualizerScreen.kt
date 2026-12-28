@@ -76,6 +76,7 @@ import com.hifi.dacplayer.audio.freqToLogFraction
 import com.hifi.dacplayer.audio.logFractionToFreq
 import com.hifi.dacplayer.dsp.AutoEqRepository
 import com.hifi.dacplayer.ui.theme.HiFiColors
+import com.hifi.dacplayer.ui.theme.KairoRadii
 import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -163,14 +164,16 @@ fun EqualizerScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Header con Switch Maestro: BIT-PERFECT BYPASS <-> 64-BIT DSP EQ
-        Card(
-            colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
-            border = BorderStroke(
-                1.dp,
-                if (!eq.enabled || isDsdBypassed) HiFiColors.AccentBitPerfect.copy(alpha = 0.45f)
-                else HiFiColors.AccentNowPlaying.copy(alpha = 0.55f)
-            ),
-            shape = RoundedCornerShape(16.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .kairoMaterialSurface(
+                    shape = RoundedCornerShape(KairoRadii.Card),
+                    baseColor = HiFiColors.Surface,
+                    accentTint = if (!eq.enabled || isDsdBypassed) HiFiColors.AccentBitPerfect else HiFiColors.AccentNowPlaying,
+                    borderColor = if (!eq.enabled || isDsdBypassed) HiFiColors.AccentBitPerfect.copy(alpha = 0.45f)
+                    else HiFiColors.AccentNowPlaying.copy(alpha = 0.55f)
+                )
         ) {
             Row(
                 modifier = Modifier
@@ -224,10 +227,15 @@ fun EqualizerScreen(
         AutoEqHeadphoneFinderCard(uiState = uiState, controller = controller)
 
         // 1c. Gapless & ReplayGain (Off = Bit-Perfect)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
-            border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-            shape = RoundedCornerShape(16.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .kairoMaterialSurface(
+                    shape = RoundedCornerShape(KairoRadii.Card),
+                    baseColor = HiFiColors.Surface,
+                    accentTint = HiFiColors.AccentNowPlaying,
+                    borderColor = HiFiColors.BorderSubtle
+                )
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -267,36 +275,6 @@ fun EqualizerScreen(
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold
                             )
-                        }
-                    }
-                }
-                // Selector de idioma extensible (ES / EN / PT / FR)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(AppI18n.tr("lang_title"), color = HiFiColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AppLanguage.entries.forEach { lang ->
-                            val active = AppI18n.currentLang == lang
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(CircleShape)
-                                    .background(if (active) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated)
-                                    .clickable { AppI18n.setLanguage(context, lang) }
-                                    .padding(vertical = 7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = lang.label,
-                                    color = if (active) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
                         }
                     }
                 }
@@ -431,10 +409,15 @@ fun EqualizerScreen(
         }
 
         // 4. Preamp Global Anti-Clipping
-        Card(
-            colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
-            border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-            shape = RoundedCornerShape(16.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .kairoMaterialSurface(
+                    shape = RoundedCornerShape(KairoRadii.Card),
+                    baseColor = HiFiColors.Surface,
+                    accentTint = HiFiColors.AccentNowPlaying,
+                    borderColor = HiFiColors.BorderSubtle
+                )
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(
@@ -520,10 +503,15 @@ fun EqualizerScreen(
         }
 
         // 6. Editor Paramétrico Fino de la Banda Seleccionada
-        Card(
-            colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
-            border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-            shape = RoundedCornerShape(12.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .kairoMaterialSurface(
+                    shape = RoundedCornerShape(KairoRadii.Card),
+                    baseColor = HiFiColors.Surface,
+                    accentTint = HiFiColors.AccentNowPlaying,
+                    borderColor = HiFiColors.BorderSubtle
+                )
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -747,10 +735,15 @@ private fun FrequencyResponseGraph(
         else -> HiFiColors.AccentNowPlaying
     }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
-        border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-        shape = RoundedCornerShape(6.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .kairoMaterialSurface(
+                shape = RoundedCornerShape(KairoRadii.Card),
+                baseColor = HiFiColors.Surface,
+                accentTint = curveColor,
+                borderColor = HiFiColors.BorderSubtle
+            )
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Canvas(
@@ -904,10 +897,15 @@ private fun AutoEqHeadphoneFinderCard(
         }
     }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = HiFiColors.Surface),
-        border = BorderStroke(1.dp, HiFiColors.BorderSubtle),
-        shape = RoundedCornerShape(4.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .kairoMaterialSurface(
+                shape = RoundedCornerShape(KairoRadii.Card),
+                baseColor = HiFiColors.Surface,
+                accentTint = HiFiColors.AccentNowPlaying,
+                borderColor = HiFiColors.BorderSubtle
+            )
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
