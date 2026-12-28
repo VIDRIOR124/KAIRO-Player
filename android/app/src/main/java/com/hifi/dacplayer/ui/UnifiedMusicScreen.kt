@@ -1075,8 +1075,15 @@ private fun UnifiedEntryRow(
                 showObi = false
             )
             is UnifiedEntry.Telegram -> {
-                val cov = remember(entry.item.audio.fileId, entry.item.audio.coverThumbPath, entry.item.audio.localPath) {
-                    TelegramTdClient.resolveCoverBitmap(entry.item.audio)
+                val cov by produceState<android.graphics.Bitmap?>(
+                    initialValue = TelegramTdClient.getCachedCoverBitmap(entry.item.audio.fileId),
+                    key1 = entry.item.audio.fileId,
+                    key2 = entry.item.audio.coverThumbPath,
+                    key3 = entry.item.audio.localPath
+                ) {
+                    if (value == null) {
+                        value = TelegramTdClient.loadCoverBitmap(entry.item.audio, 180)
+                    }
                 }
                 Box(
                     modifier = Modifier
@@ -1085,8 +1092,9 @@ private fun UnifiedEntryRow(
                         .background(entry.badgeColor.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (cov != null) {
-                        Image(bitmap = cov.asImageBitmap(), contentDescription = entry.title, contentScale = ContentScale.Crop, filterQuality = FilterQuality.High, modifier = Modifier.fillMaxSize())
+                    val bmp = cov
+                    if (bmp != null) {
+                        Image(bitmap = bmp.asImageBitmap(), contentDescription = entry.title, contentScale = ContentScale.Crop, filterQuality = FilterQuality.High, modifier = Modifier.fillMaxSize())
                     } else {
                         Icon(Icons.Rounded.PlayArrow, null, tint = entry.badgeColor, modifier = Modifier.size(20.dp))
                     }

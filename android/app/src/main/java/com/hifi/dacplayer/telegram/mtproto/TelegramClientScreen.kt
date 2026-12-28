@@ -784,8 +784,15 @@ private fun TelegramMiniChatView(
                         val localMatch = remember(localIndex, audio.title, audio.performer, audio.fileName) {
                             localIndex.findMatch(audio.title, audio.performer, audio.fileName)
                         }
-                        val coverBmp = remember(audio.fileId, audio.coverThumbPath, audio.localPath) {
-                            TelegramTdClient.resolveCoverBitmap(audio)
+                        val coverBmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(
+                            initialValue = TelegramTdClient.getCachedCoverBitmap(audio.fileId),
+                            key1 = audio.fileId,
+                            key2 = audio.coverThumbPath,
+                            key3 = audio.localPath
+                        ) {
+                            if (value == null) {
+                                value = TelegramTdClient.loadCoverBitmap(audio, 180)
+                            }
                         }
                         Column(
                             modifier = Modifier
@@ -829,9 +836,10 @@ private fun TelegramMiniChatView(
                                         .background(badgeColor.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (coverBmp != null) {
+                                    val bmp = coverBmp
+                                    if (bmp != null) {
                                         Image(
-                                            bitmap = coverBmp.asImageBitmap(),
+                                            bitmap = bmp.asImageBitmap(),
                                             contentDescription = audio.title,
                                             contentScale = ContentScale.Crop,
                                             filterQuality = FilterQuality.High,
@@ -1126,8 +1134,15 @@ private fun TgAudioCard(
     val durStr = if (audio.durationSec > 0) String.format(Locale.US, "%d:%02d", audio.durationSec / 60, audio.durationSec % 60) else ""
     val meta = listOf(audio.extension, sizeMb, durStr).filter { it.isNotBlank() }.joinToString(" · ")
     val isHiRes = audio.extension in setOf("FLAC", "WAV", "DSF", "DFF", "ALAC", "WV", "APE", "AIFF")
-    val coverBmp = remember(audio.fileId, audio.coverThumbPath, audio.localPath) {
-        TelegramTdClient.resolveCoverBitmap(audio)
+    val coverBmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(
+        initialValue = TelegramTdClient.getCachedCoverBitmap(audio.fileId),
+        key1 = audio.fileId,
+        key2 = audio.coverThumbPath,
+        key3 = audio.localPath
+    ) {
+        if (value == null) {
+            value = TelegramTdClient.loadCoverBitmap(audio, 256)
+        }
     }
 
     Column(
@@ -1158,9 +1173,10 @@ private fun TgAudioCard(
                     .background((if (isHiRes) HiFiColors.AccentDsd else HiFiColors.AccentNowPlaying).copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
-                if (coverBmp != null) {
+                val bmp = coverBmp
+                if (bmp != null) {
                     Image(
-                        bitmap = coverBmp.asImageBitmap(),
+                        bitmap = bmp.asImageBitmap(),
                         contentDescription = audio.title,
                         contentScale = ContentScale.Crop,
                         filterQuality = FilterQuality.High,

@@ -180,7 +180,12 @@ class HiFiPlaybackService : MediaBrowserServiceCompat() {
                 val positionMs = intent?.getLongExtra(EXTRA_POSITION_MS, 0L) ?: 0L
                 val durationMs = intent?.getLongExtra(EXTRA_DURATION_MS, 0L) ?: 0L
 
-                acquireWakeLock()
+                // WakeLock solo mientras hay reproducción activa (nunca retenido en pausa)
+                if (isPlaying) {
+                    acquireWakeLock()
+                } else {
+                    releaseWakeLock()
+                }
                 updateMediaSession(
                     title = title,
                     artist = artist,
@@ -591,14 +596,19 @@ class HiFiPlaybackService : MediaBrowserServiceCompat() {
     }
 
     private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val existing = wakeLock
+        if (existing != null && existing.isHeld) {
+            // Renueva con timeout acotado de 45 min para evitar WakeLocks huérfanos
+            existing.acquire(45 * 60 * 1000L)
+            return
+        }
         wakeLock = pm.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK,
             "HiFiDACPlayer::UsbIsoAudioLock"
         ).apply {
             setReferenceCounted(false)
-            acquire(6 * 60 * 60 * 1000L) // Timeout de seguridad de 6 horas
+            acquire(45 * 60 * 1000L)
         }
     }
 

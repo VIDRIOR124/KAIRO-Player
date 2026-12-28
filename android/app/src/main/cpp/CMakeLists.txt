@@ -92,8 +92,11 @@ target_include_directories(hifi_native PRIVATE
 # ─────────────────────────────────────────────────────────────────
 # Compile definitions
 # ─────────────────────────────────────────────────────────────────
+if(NOT ANDROID_ABI MATCHES "x86")
+    target_compile_definitions(hifi_native PRIVATE NO_SSE2=1)
+endif()
+
 target_compile_definitions(hifi_native PRIVATE
-    NO_SSE2=1
     # Habilitar logs detallados solo en debug
     $<$<CONFIG:Debug>:HIFI_DEBUG=1>
     $<$<CONFIG:Release>:HIFI_DEBUG=0>
@@ -108,16 +111,30 @@ target_compile_options(hifi_native PRIVATE
     -Wpedantic
     -Wno-unused-parameter
     -Wno-invalid-utf8
+    -fvisibility=hidden
+    -fvisibility-inlines-hidden
+    -ffunction-sections
+    -fdata-sections
     $<$<CONFIG:Release>:-O3>
-    $<$<CONFIG:Release>:-flto>
+    $<$<CONFIG:Release>:-flto=thin>
     $<$<CONFIG:Release>:-DNDEBUG>
+    $<$<CONFIG:Release>:-fno-math-errno>
+    $<$<CONFIG:Release>:-fno-trapping-math>
     $<$<CONFIG:RelWithDebInfo>:-O3>
-    $<$<CONFIG:RelWithDebInfo>:-flto>
+    $<$<CONFIG:RelWithDebInfo>:-flto=thin>
     $<$<CONFIG:RelWithDebInfo>:-DNDEBUG>
     $<$<CONFIG:RelWithDebInfo>:-fno-math-errno>
     $<$<CONFIG:RelWithDebInfo>:-fno-trapping-math>
     $<$<CONFIG:Debug>:-O0>
     $<$<CONFIG:Debug>:-g>
+)
+
+target_link_options(hifi_native PRIVATE
+    -Wl,--gc-sections
+    -Wl,-z,max-page-size=16384
+    -Wl,-z,common-page-size=16384
+    $<$<CONFIG:Release>:-flto=thin>
+    $<$<CONFIG:RelWithDebInfo>:-flto=thin>
 )
 
 # ─────────────────────────────────────────────────────────────────

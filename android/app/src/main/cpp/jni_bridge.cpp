@@ -433,6 +433,40 @@ Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeGetEngineStatsJson(
     return env->NewStringUTF(json.c_str());
 }
 
+/**
+ * Rellena un LongArray(17) pre-alocado sin generar std::string ni JSONObject.
+ */
+JNIEXPORT jboolean JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeFillEngineStats(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jlongArray out_arr)
+{
+    if (!out_arr || env->GetArrayLength(out_arr) < 17) return JNI_FALSE;
+    const auto st = g_session.engine.get_stats();
+    jlong vals[17] = {
+        st.running ? 1LL : 0LL,
+        st.test_tone_active ? 1LL : 0LL,
+        st.is_dop ? 1LL : 0LL,
+        st.is_dsd_raw ? 1LL : 0LL,
+        static_cast<jlong>(st.target_sample_rate),
+        static_cast<jlong>(st.feedback_rate_hz),
+        static_cast<jlong>(st.source_bit_depth),
+        static_cast<jlong>(st.dac_bit_resolution),
+        static_cast<jlong>(st.dac_subslot_bytes),
+        static_cast<jlong>(st.channels),
+        static_cast<jlong>(st.active_interface),
+        static_cast<jlong>(st.active_alt_setting),
+        static_cast<jlong>(st.endpoint_address),
+        static_cast<jlong>(st.buffer_fill_ratio * 1000000.0f),
+        static_cast<jlong>(st.frames_transmitted),
+        static_cast<jlong>(st.urbs_completed),
+        static_cast<jlong>(st.underrun_events)
+    };
+    env->SetLongArrayRegion(out_arr, 0, 17, vals);
+    return JNI_TRUE;
+}
+
 // ═══════════════════════════════════════════════════════════════════════
 // Fase 4 — Decodificador DSD (.dsf / .dff) + Empaquetador DoP v1.1
 // ═══════════════════════════════════════════════════════════════════════
@@ -1212,6 +1246,20 @@ Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeFlacPcmGetInfo(
     };
     env->SetDoubleArrayRegion(arr, 0, 6, vals);
     return arr;
+}
+
+/**
+ * Consulta cero-asignaciones de la posición actual en segundos para el hilo RT FLAC.
+ */
+JNIEXPORT jdouble JNICALL
+Java_com_hifi_dacplayer_nativeaudio_NativeUsbBridge_nativeFlacPcmGetPositionSec(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle)
+{
+    auto* h = reinterpret_cast<FlacPcmDecoderHandle*>(handle);
+    if (!h) return 0.0;
+    std::lock_guard<std::mutex> lk(h->mutex);
+    const double sr = (h->src_rate > 0) ? static_cast<double>(h->src_rate) : 44100.0;
+    return static_cast<double>(h->frames_read) / sr;
 }
 
 JNIEXPORT void JNICALL

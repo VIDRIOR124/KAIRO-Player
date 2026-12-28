@@ -548,10 +548,8 @@ class SystemAudioPlayer(private val context: Context) {
                     val written = res.track.write(outDirectBuf, bytesToWrite, AudioTrack.WRITE_BLOCKING)
                     if (written < 0) break
                     totalFramesWritten += frames.toLong()
-                    val live = NativeUsbBridge.flacPcmGetInfo(h)
-                    if (live.size >= 6) {
-                        flacPositionSeconds = live[5]
-                    }
+                    // Lectura primitiva cero-asignaciones (evita DoubleArray(6) en cada chunk RT)
+                    flacPositionSeconds = NativeUsbBridge.flacPcmGetPositionSec(h)
                 }
             } catch (e: Exception) {
                 DiagnosticLog.e(TAG, "Native FLAC decode loop error for $displayName", e)
@@ -1073,7 +1071,7 @@ class SystemAudioPlayer(private val context: Context) {
         val posted = handler.post {
             try {
                 val httpFactory = DefaultHttpDataSource.Factory()
-                    .setUserAgent("KAIROPlayer/0.6.17")
+                    .setUserAgent("KAIROPlayer/0.6.18")
                     .setAllowCrossProtocolRedirects(true)
                     .setConnectTimeoutMs(10_000)
                     .setReadTimeoutMs(15_000)
@@ -1082,6 +1080,7 @@ class SystemAudioPlayer(private val context: Context) {
                 val player = ExoPlayer.Builder(context)
                     .setLooper(handler.looper)
                     .setMediaSourceFactory(mediaSourceFactory)
+                    .setWakeMode(C.WAKE_MODE_NETWORK)
                     .setAudioAttributes(
                         Media3AudioAttributes.Builder()
                             .setUsage(C.USAGE_MEDIA)
@@ -1197,7 +1196,7 @@ class SystemAudioPlayer(private val context: Context) {
                 )
                 if (isRemote) {
                     if (useHeaders) {
-                        mp.setDataSource(context, uri, mapOf("User-Agent" to "KAIROPlayer/0.6.17"))
+                        mp.setDataSource(context, uri, mapOf("User-Agent" to "KAIROPlayer/0.6.18"))
                     } else {
                         mp.setDataSource(uri.toString())
                     }

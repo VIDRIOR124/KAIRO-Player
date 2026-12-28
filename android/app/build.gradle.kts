@@ -21,8 +21,8 @@ android {
         applicationId = "com.hifi.dacplayer"
         minSdk = 26     // Android 8.0 — USB Host APIs stable
         targetSdk = 35
-        versionCode = 31
-        versionName = "0.6.17-alpha"
+        versionCode = 32
+        versionName = "0.6.18-alpha"
         base.archivesName.set("KAIROPlayer")
         buildConfigField("int", "TELEGRAM_API_ID", tgApiId.toString())
         buildConfigField("String", "TELEGRAM_API_HASH", "\"$tgApiHash\"")
@@ -31,8 +31,9 @@ android {
             cmake {
                 cppFlags("-std=c++20", "-fno-exceptions", "-fno-rtti")
                 arguments(
-                    "-DANDROID_STL=c++_shared",
-                    "-DANDROID_TOOLCHAIN=clang"
+                    "-DANDROID_STL=c++_static",
+                    "-DANDROID_TOOLCHAIN=clang",
+                    "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
                 )
             }
         }
@@ -58,6 +59,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = false
+            // Excluye ABIs sin librería propia libhifi_native.so (recorta 38.79 MB del APK universal)
+            excludes += listOf("lib/x86/**", "lib/armeabi-v7a/**")
         }
     }
 
@@ -112,6 +115,7 @@ dependencies {
 
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.activity:activity-compose:1.9.3")
 

@@ -6,8 +6,7 @@
 -keepclasseswithmembernames class * {
     native <methods>;
 }
-# TDLib MTProto JNI bindings
+# TDLib MTProto JNI bindings (findClass upcalls require keeping TdApi.*)
 -keep class org.drinkless.tdlib.** { *; }
 -keepclassmembers class org.drinkless.tdlib.** { *; }
 -dontwarn org.drinkless.tdlib.**
--keep class io.github.tdlibandroid.ktx.** { *; }

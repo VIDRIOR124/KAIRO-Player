@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -60,6 +61,7 @@ val LocalKairoParallax = staticCompositionLocalOf<State<Offset>> { mutableStateO
 class KairoBackdropState(val sourceLayer: GraphicsLayer) {
     var sourceWindowPos by mutableStateOf(Offset.Zero)
     var hasRecorded by mutableStateOf(false)
+    @Volatile var recordVersion: Int = 0
 }
 
 val LocalKairoBackdrop = staticCompositionLocalOf<KairoBackdropState?> { null }
@@ -90,6 +92,7 @@ fun Modifier.kairoBackdropSource(
                 this@drawWithContent.drawContent()
             }
             state.hasRecorded = true
+            state.recordVersion++
             drawLayer(state.sourceLayer)
         }
 }
@@ -158,8 +161,8 @@ fun rememberDeviceParallax(enabled: Boolean = true): State<Offset> {
                 smoothY += (targetY - smoothY) * 0.22f
 
                 val cur = parallaxState.value
-                if (kotlin.math.abs(smoothX - cur.x) > 0.004f ||
-                    kotlin.math.abs(smoothY - cur.y) > 0.004f
+                if (kotlin.math.abs(smoothX - cur.x) > 0.012f ||
+                    kotlin.math.abs(smoothY - cur.y) > 0.012f
                 ) {
                     parallaxState.value = Offset(smoothX, smoothY)
                 }
@@ -238,6 +241,7 @@ fun Modifier.kairoMaterialSurface(
         backdropState != null
     val blurLayer = if (canLiveBlur) rememberGraphicsLayer() else null
     var overlayPos by remember { mutableStateOf(Offset.Zero) }
+    val blurCache = remember { intArrayOf(-1, 0, 0, 0, 0) } // [version, x, y, w, h]
 
     val positionedMod = if (canLiveBlur) {
         this.onGloballyPositioned { coords ->
@@ -260,8 +264,8 @@ fun Modifier.kairoMaterialSurface(
                 blurLayer != null &&
                 backdropState != null &&
                 backdropState.hasRecorded &&
-                w >= 2f &&
-                h >= 2f
+                w >= 4f &&
+                h >= 4f
             ) {
                 val blurDp = when (material) {
                     "liquid_glass" -> 22.dp
@@ -271,22 +275,35 @@ fun Modifier.kairoMaterialSurface(
                     "holo_prism" -> 20.dp
                     else -> 0.dp
                 }
-                val blurPx = blurDp.toPx()
-                if (blurPx > 0.5f) {
+                // Downsampling 1/4: 16× menos píxeles difuminados en GPU sin perder calidad visual en radios 16–26 dp
+                val ds = 0.25f
+                val rw = (w * ds).toInt().coerceAtLeast(1)
+                val rh = (h * ds).toInt().coerceAtLeast(1)
+                val ox = overlayPos.x.toInt()
+                val oy = overlayPos.y.toInt()
+                val curVer = backdropState.recordVersion
+                // Regraba solo cuando cambia contenido, tamaño o posición (desacoplado del sensor parallax)
+                if (blurCache[0] != curVer || blurCache[1] != ox || blurCache[2] != oy ||
+                    blurCache[3] != rw || blurCache[4] != rh
+                ) {
+                    val blurPx = (blurDp.toPx() * ds).coerceAtLeast(1f)
                     blurLayer.renderEffect = BlurEffect(blurPx, blurPx, TileMode.Clamp)
-                }
-                val dx = backdropState.sourceWindowPos.x - overlayPos.x
-                val dy = backdropState.sourceWindowPos.y - overlayPos.y
-                val rw = w.toInt().coerceAtLeast(1)
-                val rh = h.toInt().coerceAtLeast(1)
-                blurLayer.record(size = IntSize(rw, rh)) {
-                    // Base oscura sutil para evitar bordes vacíos del clamp
-                    drawRect(HiFiColors.Background)
-                    translate(left = dx, top = dy) {
-                        drawLayer(backdropState.sourceLayer)
+                    val dx = backdropState.sourceWindowPos.x - overlayPos.x
+                    val dy = backdropState.sourceWindowPos.y - overlayPos.y
+                    blurLayer.record(size = IntSize(rw, rh)) {
+                        scale(scaleX = ds, scaleY = ds, pivot = Offset.Zero) {
+                            drawRect(HiFiColors.Background)
+                            translate(left = dx, top = dy) {
+                                drawLayer(backdropState.sourceLayer)
+                            }
+                        }
                     }
+                    blurCache[0] = curVer; blurCache[1] = ox; blurCache[2] = oy
+                    blurCache[3] = rw; blurCache[4] = rh
                 }
-                drawLayer(blurLayer)
+                scale(scaleX = 1f / ds, scaleY = 1f / ds, pivot = Offset.Zero) {
+                    drawLayer(blurLayer)
+                }
                 true
             } else {
                 false
@@ -550,9 +567,11 @@ fun Modifier.kairoTopHeaderBlur(
     featherBottomDp: Dp = 14.dp
 ): Modifier {
     val backdropState = LocalKairoBackdrop.current
-    val canLiveBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropState != null
+    val isGlassActive = KairoDesignStore.config.surfaceMaterial != "normal"
+    val canLiveBlur = isGlassActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropState != null
     val blurLayer = if (canLiveBlur) rememberGraphicsLayer() else null
     var overlayPos by remember { mutableStateOf(Offset.Zero) }
+    val blurCache = remember { intArrayOf(-1, 0, 0, 0, 0) }
     val bgCol = HiFiColors.Background
 
     val posMod = if (canLiveBlur) {
@@ -577,42 +596,46 @@ fun Modifier.kairoTopHeaderBlur(
             backdropState != null &&
             backdropState.hasRecorded
         ) {
-            val blurPx = 22.dp.toPx()
-            blurLayer.renderEffect = BlurEffect(blurPx, blurPx, TileMode.Clamp)
-            val dx = backdropState.sourceWindowPos.x - overlayPos.x
-            val dy = backdropState.sourceWindowPos.y - overlayPos.y
-            blurLayer.record(size = IntSize(w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1))) {
-                drawRect(bgCol)
-                translate(left = dx, top = dy) {
-                    drawLayer(backdropState.sourceLayer)
+            // Downsampling 1/4 sin saveLayer 1:1 en el canvas principal (16× menos tráfico GPU)
+            val ds = 0.25f
+            val rw = (w * ds).toInt().coerceAtLeast(1)
+            val rh = (h * ds).toInt().coerceAtLeast(1)
+            val ox = overlayPos.x.toInt()
+            val oy = overlayPos.y.toInt()
+            val curVer = backdropState.recordVersion
+            if (blurCache[0] != curVer || blurCache[1] != ox || blurCache[2] != oy ||
+                blurCache[3] != rw || blurCache[4] != rh
+            ) {
+                val blurPx = (20.dp.toPx() * ds).coerceAtLeast(1f)
+                blurLayer.renderEffect = BlurEffect(blurPx, blurPx, TileMode.Clamp)
+                val dx = backdropState.sourceWindowPos.x - overlayPos.x
+                val dy = backdropState.sourceWindowPos.y - overlayPos.y
+                blurLayer.record(size = IntSize(rw, rh)) {
+                    scale(scaleX = ds, scaleY = ds, pivot = Offset.Zero) {
+                        drawRect(bgCol)
+                        translate(left = dx, top = dy) {
+                            drawLayer(backdropState.sourceLayer)
+                        }
+                    }
                 }
+                blurCache[0] = curVer; blurCache[1] = ox; blurCache[2] = oy
+                blurCache[3] = rw; blurCache[4] = rh
             }
-            drawContext.canvas.saveLayer(
-                androidx.compose.ui.geometry.Rect(0f, 0f, w, h),
-                androidx.compose.ui.graphics.Paint()
-            )
-            drawLayer(blurLayer)
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0.00f to Color.Black,
-                    fadeStart to Color.Black,
-                    fadeMid to Color(0x99000000),
-                    1.00f to Color.Transparent
-                ),
-                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
-            )
-            drawContext.canvas.restore()
+            scale(scaleX = 1f / ds, scaleY = 1f / ds, pivot = Offset.Zero) {
+                drawLayer(blurLayer)
+            }
             true
         } else {
             false
         }
 
+        // Degradado suave que funde el borde inferior hacia transparente (sin corte brusco ni saveLayer DstIn)
         drawRect(
             brush = Brush.verticalGradient(
-                0.00f to bgCol.copy(alpha = if (drewLiveBlur) 0.62f else 0.95f),
-                fadeStart to bgCol.copy(alpha = if (drewLiveBlur) 0.42f else 0.84f),
-                fadeMid to bgCol.copy(alpha = if (drewLiveBlur) 0.16f else 0.44f),
-                1.00f to Color.Transparent
+                0.00f to bgCol.copy(alpha = if (drewLiveBlur) 0.56f else 0.96f),
+                fadeStart to bgCol.copy(alpha = if (drewLiveBlur) 0.36f else 0.88f),
+                fadeMid to bgCol.copy(alpha = if (drewLiveBlur) 0.52f else 0.48f),
+                1.00f to if (drewLiveBlur) bgCol.copy(alpha = 0.0f) else Color.Transparent
             )
         )
     }

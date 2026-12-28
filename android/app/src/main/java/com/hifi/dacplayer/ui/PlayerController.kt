@@ -3,6 +3,8 @@ package com.hifi.dacplayer.ui
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -337,30 +339,57 @@ class PlayerController(
         showToast(if (next) "Studio / Bit-Perfect Lock activado" else "Studio Lock desactivado")
     }
 
+    // Acumuladores en RAM para evitar 3,600 reescrituras XML/hora de SharedPreferences (IO-1)
+    private val pendingBpSec = java.util.concurrent.atomic.AtomicLong(0L)
+    private val pendingDspSec = java.util.concurrent.atomic.AtomicLong(0L)
+    private val pendingRadioSec = java.util.concurrent.atomic.AtomicLong(0L)
+    private val pendingDsdSec = java.util.concurrent.atomic.AtomicLong(0L)
+    private val pendingHrSec = java.util.concurrent.atomic.AtomicLong(0L)
+    private val pendingSqSec = java.util.concurrent.atomic.AtomicLong(0L)
+    private val pendingTotalTicks = java.util.concurrent.atomic.AtomicInteger(0)
+
+    fun flushListeningArchive() {
+        val bp = pendingBpSec.getAndSet(0L)
+        val dsp = pendingDspSec.getAndSet(0L)
+        val rad = pendingRadioSec.getAndSet(0L)
+        val dsd = pendingDsdSec.getAndSet(0L)
+        val hr = pendingHrSec.getAndSet(0L)
+        val sq = pendingSqSec.getAndSet(0L)
+        pendingTotalTicks.set(0)
+        if (bp == 0L && dsp == 0L && rad == 0L && dsd == 0L && hr == 0L && sq == 0L) return
+        val ed = volumePrefs.edit()
+        if (bp > 0L) ed.putLong("arch_bp_sec", volumePrefs.getLong("arch_bp_sec", 0L) + bp)
+        if (dsp > 0L) ed.putLong("arch_dsp_sec", volumePrefs.getLong("arch_dsp_sec", 0L) + dsp)
+        if (rad > 0L) ed.putLong("arch_radio_sec", volumePrefs.getLong("arch_radio_sec", 0L) + rad)
+        if (dsd > 0L) ed.putLong("arch_dsd_sec", volumePrefs.getLong("arch_dsd_sec", 0L) + dsd)
+        if (hr > 0L) ed.putLong("arch_hr_sec", volumePrefs.getLong("arch_hr_sec", 0L) + hr)
+        if (sq > 0L) ed.putLong("arch_sq_sec", volumePrefs.getLong("arch_sq_sec", 0L) + sq)
+        ed.apply()
+    }
+
     fun recordListeningTick() {
         val st = _uiState.value
         if (!st.isAnythingPlaying) return
         val bp = st.isDacConnected && (!st.eqState.enabled || st.dsdStatus.isActive)
-        val ed = volumePrefs.edit()
-        val key = if (bp) "arch_bp_sec" else "arch_dsp_sec"
-        ed.putLong(key, volumePrefs.getLong(key, 0L) + 1L)
-        val fmtKey = when {
-            st.isLiveRadio -> "arch_radio_sec"
-            st.dsdStatus.isActive -> "arch_dsd_sec"
-            st.currentTrack?.badge == AudioQualityBadge.HR -> "arch_hr_sec"
-            else -> "arch_sq_sec"
+        if (bp) pendingBpSec.incrementAndGet() else pendingDspSec.incrementAndGet()
+        when {
+            st.isLiveRadio -> pendingRadioSec.incrementAndGet()
+            st.dsdStatus.isActive -> pendingDsdSec.incrementAndGet()
+            st.currentTrack?.badge == AudioQualityBadge.HR -> pendingHrSec.incrementAndGet()
+            else -> pendingSqSec.incrementAndGet()
         }
-        ed.putLong(fmtKey, volumePrefs.getLong(fmtKey, 0L) + 1L)
-        ed.apply()
+        if (pendingTotalTicks.incrementAndGet() >= 60) {
+            flushListeningArchive()
+        }
     }
 
     fun loadListeningArchive(): Map<String, Long> = mapOf(
-        "bitPerfect" to volumePrefs.getLong("arch_bp_sec", 0L),
-        "dsp" to volumePrefs.getLong("arch_dsp_sec", 0L),
-        "dsd" to volumePrefs.getLong("arch_dsd_sec", 0L),
-        "hires" to volumePrefs.getLong("arch_hr_sec", 0L),
-        "sq" to volumePrefs.getLong("arch_sq_sec", 0L),
-        "radio" to volumePrefs.getLong("arch_radio_sec", 0L)
+        "bitPerfect" to (volumePrefs.getLong("arch_bp_sec", 0L) + pendingBpSec.get()),
+        "dsp" to (volumePrefs.getLong("arch_dsp_sec", 0L) + pendingDspSec.get()),
+        "dsd" to (volumePrefs.getLong("arch_dsd_sec", 0L) + pendingDsdSec.get()),
+        "hires" to (volumePrefs.getLong("arch_hr_sec", 0L) + pendingHrSec.get()),
+        "sq" to (volumePrefs.getLong("arch_sq_sec", 0L) + pendingSqSec.get()),
+        "radio" to (volumePrefs.getLong("arch_radio_sec", 0L) + pendingRadioSec.get())
     )
 
     fun pairFromQrUri(rawUri: String): Boolean {
@@ -443,20 +472,65 @@ class PlayerController(
     private var cachedLocalArtTrackId: String? = null
     @Volatile
     private var cachedLocalArtJpeg: ByteArray? = null
+    @Volatile private var isUiForeground: Boolean = true
     private val remoteTrackArtCacheMaxKb: Int =
-        ((Runtime.getRuntime().maxMemory() / 1024L) / 8L).toInt().coerceIn(8192, 24576)
+        ((Runtime.getRuntime().maxMemory() / 1024L) / 16L).toInt().coerceIn(4096, 8192)
     private val remoteTrackArtCache = object : android.util.LruCache<String, Bitmap>(remoteTrackArtCacheMaxKb) {
         override fun sizeOf(key: String, value: Bitmap): Int =
             (value.allocationByteCount / 1024).coerceAtLeast(1)
     }
 
-    fun onTrimMemory(level: Int) {
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
-            remoteTrackArtCache.evictAll()
-        } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            remoteTrackArtCache.trimToSize(remoteTrackArtCacheMaxKb / 2)
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            refreshSystemOutputAsync()
         }
-        libraryManager.trimArtworkMemory(level)
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            refreshSystemOutputAsync()
+        }
+    }
+
+    private fun refreshSystemOutputAsync() {
+        scope.launch(Dispatchers.IO) {
+            val sysOut = systemPlayer.detectActiveOutput()
+            if (sysOut != _uiState.value.systemOutput) {
+                _uiState.update { it.copy(systemOutput = sysOut) }
+            }
+        }
+    }
+
+    fun onAppForegrounded() {
+        isUiForeground = true
+        connectService.setForegroundActive(true)
+        refreshSystemOutputAsync()
+    }
+
+    fun onAppBackgrounded() {
+        isUiForeground = false
+        connectService.setForegroundActive(false)
+        flushListeningArchive()
+        // Android 14+ no envía TRIM_MEMORY_BACKGROUND con FGS activo: evacuar cachés al ocultarse la UI
+        evictNonEssentialBitmaps(evictAll = true)
+    }
+
+    private fun evictNonEssentialBitmaps(evictAll: Boolean) {
+        if (evictAll) {
+            remoteTrackArtCache.evictAll()
+            remoteCoverUrlCache.evictAll()
+        } else {
+            remoteTrackArtCache.trimToSize(remoteTrackArtCacheMaxKb / 2)
+            remoteCoverUrlCache.trimToSize(remoteCoverUrlCache.maxSize() / 2)
+        }
+        radioRepo.trimMemory(evictAll)
+        com.hifi.dacplayer.telegram.mtproto.TelegramTdClient.trimMemory(evictAll)
+        libraryManager.trimArtworkMemory(
+            if (evictAll) android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN else 0
+        )
+    }
+
+    fun onTrimMemory(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            evictNonEssentialBitmaps(evictAll = true)
+        }
     }
 
     private val connectService: HiFiConnectService = HiFiConnectService(
@@ -605,6 +679,10 @@ class PlayerController(
                     st.copy(connectPeers = peers, activeRemotePeer = active)
                 }
             }
+        }
+        runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            am?.registerAudioDeviceCallback(audioDeviceCallback, null)
         }
         loadLibraryFromCacheOrScan()
         if (_uiState.value.repositories.isNotEmpty()) {
@@ -1086,7 +1164,11 @@ class PlayerController(
         }
     }
 
-    private val remoteCoverUrlCache = android.util.LruCache<String, Bitmap>(36)
+    // Caché en KiB (máx 6 MiB) por allocationByteCount real
+    private val remoteCoverUrlCache = object : android.util.LruCache<String, Bitmap>(6 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            (value.allocationByteCount / 1024).coerceAtLeast(1)
+    }
 
     fun getCachedRemoteCoverUrl(url: String?): Bitmap? {
         if (url.isNullOrBlank()) return null
@@ -1101,7 +1183,7 @@ class PlayerController(
                 connectTimeout = 7000
                 readTimeout = 8000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "KAIROPlayer/0.6.17")
+                setRequestProperty("User-Agent", "KAIROPlayer/0.6.18")
             }
             try {
                 if (conn.responseCode !in 200..299) return@withContext null
@@ -2473,6 +2555,7 @@ class PlayerController(
         val state = _uiState.value
         val curPos = _playbackPositionSec.value
         if (paused) {
+            flushListeningArchive()
             pausedAtMs = System.currentTimeMillis()
             state.currentTrack?.let { trk ->
                 saveLongTrackPosition(trk.id, curPos, state.dsdStatus.durationSeconds)
@@ -2659,6 +2742,7 @@ class PlayerController(
     }
 
     fun stopPlayback() {
+        flushListeningArchive()
         playJob?.cancel()
         lyricsJob?.cancel()
         scope.launch {
@@ -2845,6 +2929,11 @@ class PlayerController(
     }
 
     fun release() {
+        flushListeningArchive()
+        runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            am?.unregisterAudioDeviceCallback(audioDeviceCallback)
+        }
         com.hifi.dacplayer.connect.OfflineDirectConnectManager.release()
         com.hifi.dacplayer.telegram.mtproto.TelegramTdClient.shutdown()
         com.hifi.dacplayer.telegram.TelegramBotManager.detach()
@@ -3865,16 +3954,17 @@ class PlayerController(
             var tickCount = 0
             while (isActive) {
                 val cur = _uiState.value
-                // Consultar AudioManager IPC en IO solo cada ~3 segundos para no bloquear el hilo principal
-                val sysOut = if (tickCount % 6 == 0) {
-                    withContext(Dispatchers.IO) { systemPlayer.detectActiveOutput() }
-                } else {
-                    cur.systemOutput
+                val fg = isUiForeground
+
+                // En segundo plano sin reproducción ni peer activo, dormir largo (0 IPC / 0 JNI)
+                if (!fg && !cur.isAnythingPlaying && cur.activeRemotePeer == null) {
+                    delay(2500L)
+                    continue
                 }
                 tickCount++
 
                 if (cur.isDacConnected && !cur.usingSystemOutput) {
-                    if (cur.isAnythingPlaying || cur.currentTrack != null) {
+                    if (cur.isAnythingPlaying || (fg && cur.currentTrack != null)) {
                         val stats = withContext(Dispatchers.IO) {
                             NativeUsbBridge.getEngineStats()
                         } ?: AudioEngineStats()
@@ -3887,34 +3977,30 @@ class PlayerController(
 
                         val stableStats = stats.stableForUi()
                         val stableDsd = dsd.stableForUi()
-                        if (sysOut != cur.systemOutput || stableStats != cur.engineStats || stableDsd != cur.dsdStatus) {
+                        if (stableStats != cur.engineStats || stableDsd != cur.dsdStatus) {
                             _uiState.update {
-                                it.copy(systemOutput = sysOut, engineStats = stableStats, dsdStatus = stableDsd)
+                                it.copy(engineStats = stableStats, dsdStatus = stableDsd)
                             }
                         }
 
                         if (dsd.state == "ENDED" && !autoAdvancing && !handledQueueEnd) {
                             handleTrackEnded()
                         }
-                    } else if (sysOut != cur.systemOutput) {
-                        _uiState.update { it.copy(systemOutput = sysOut) }
                     }
-                } else if (cur.usingSystemOutput) {
+                } else if (cur.usingSystemOutput && (cur.isAnythingPlaying || fg)) {
                     val sysStatus = systemPlayer.getStatus()
                     _playbackPositionSec.value = sysStatus.positionSeconds
                     val stableDsd = if (cur.isLiveRadio) sysStatus.copy(container = "EN VIVO").stableForUi() else sysStatus.stableForUi()
-                    if (sysOut != cur.systemOutput || stableDsd != cur.dsdStatus) {
+                    if (stableDsd != cur.dsdStatus) {
                         _uiState.update {
-                            it.copy(systemOutput = sysOut, dsdStatus = stableDsd)
+                            it.copy(dsdStatus = stableDsd)
                         }
                     }
                     if (!cur.isLiveRadio && sysStatus.state == "ENDED" && !autoAdvancing && !handledQueueEnd) {
                         handleTrackEnded()
                     }
-                } else if (sysOut != cur.systemOutput) {
-                    _uiState.update { it.copy(systemOutput = sysOut) }
                 }
-                if (_uiState.value.activeRemotePeer != null) {
+                if (_uiState.value.activeRemotePeer != null && (fg || _uiState.value.remoteSnapshot?.isPlaying == true)) {
                     pollActiveRemotePeer()
                     val rSnap = _uiState.value.remoteSnapshot
                     if (tickCount % 3 == 0 && rSnap != null) {
@@ -3928,7 +4014,7 @@ class PlayerController(
                         )
                     }
                 }
-                // Sleep Timer countdown & auto-save long track position
+                // Sleep Timer countdown & auto-save long track position (~30s en vez de 5.4s)
                 if (sleepTimerEndMs > 0L) {
                     val remMs = sleepTimerEndMs - System.currentTimeMillis()
                     if (remMs <= 0L) {
@@ -3943,7 +4029,7 @@ class PlayerController(
                         }
                     }
                 }
-                if (tickCount % 12 == 0) {
+                if (tickCount % 66 == 0) {
                     val stNow = _uiState.value
                     val tNow = stNow.currentTrack
                     if (tNow != null && stNow.dsdStatus.isPlaying) {

@@ -108,7 +108,9 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -282,26 +284,15 @@ fun NowPlayingBackgroundLayer(
                 }
                 smoothBass = smoothBass * 0.72f + bassSum * 0.28f
                 smoothMid = smoothMid * 0.76f + midSum * 0.24f
-                driftPhase += 0.032f + smoothBass * 0.068f
+                driftPhase += 0.036f + smoothBass * 0.072f
                 if (driftPhase > 628f) driftPhase -= 628f
-                delay(34L)
+                delay(40L)
             }
         }
     }
 
-    val reactiveScale = if (design.npBlurReactive && isPlaying) {
-        1.34f + smoothBass * 0.18f + sin(driftPhase * 0.65f) * 0.035f
-    } else 1.38f
-    val reactiveShiftX = if (design.npBlurReactive && isPlaying) {
-        cos(driftPhase * 0.85f) * (12f + smoothMid * 18f)
-    } else 0f
-    val reactiveShiftY = if (design.npBlurReactive && isPlaying) {
-        sin(driftPhase * 0.68f) * (10f + smoothBass * 16f)
-    } else 0f
-    val reactiveRot = if (design.npBlurReactive && isPlaying) {
-        sin(driftPhase * 0.45f) * (2.6f + smoothBass * 3.8f)
-    } else 0f
     val pScale = if (design.npParallaxEnabled) design.npParallaxStrength else 0f
+    val reactiveOn = design.npBlurReactive && isPlaying
 
     Box(
         modifier = modifier
@@ -314,54 +305,64 @@ fun NowPlayingBackgroundLayer(
         when (design.npBackgroundStyle) {
             "blur", "blur_vivid" -> {
                 val isVivid = design.npBackgroundStyle == "blur_vivid"
-                val blurDp = ((if (isVivid) 0.70f else 0.88f) * design.npBlurIntensity.coerceAtLeast(0.28f) * 95f).coerceIn(18f, 95f).dp
-                Crossfade(
-                    targetState = artBitmap,
-                    animationSpec = tween(650),
-                    label = "ambientArt"
-                ) { bmp ->
-                    if (bmp != null) {
-                        val supportsNativeBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                        val imgBmp = if (supportsNativeBlur) {
-                            remember(bmp) { bmp.asImageBitmap() }
-                        } else {
-                            val compatRadius = ((if (isVivid) 6 else 10) * design.npBlurIntensity.coerceAtLeast(0.35f))
-                                .toInt()
-                                .coerceIn(3, 14)
-                            remember(bmp, compatRadius) { blurBitmapCompat(bmp, compatRadius).asImageBitmap() }
+                // Pre-difuminado único en Dispatchers.Default (~72×72 px, ~20 KB VRAM) al cambiar pista:
+                // 0 pases de blur GPU y 0 recomposiciones por segundo manteniendo el movimiento reactivo.
+                val compatRadius = ((if (isVivid) 8 else 12) * design.npBlurIntensity.coerceAtLeast(0.35f))
+                    .toInt()
+                    .coerceIn(4, 14)
+                val preBlurred by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+                    initialValue = null,
+                    key1 = artBitmap,
+                    key2 = compatRadius
+                ) {
+                    value = if (artBitmap != null) {
+                        withContext(Dispatchers.Default) {
+                            blurBitmapCompat(artBitmap, compatRadius).asImageBitmap()
                         }
+                    } else null
+                }
+                val imgBmp = preBlurred
+                if (imgBmp != null) {
+                    Crossfade(
+                        targetState = imgBmp,
+                        animationSpec = tween(550),
+                        label = "ambientArt"
+                    ) { curBmp ->
                         Image(
-                            bitmap = imgBmp,
+                            bitmap = curBmp,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            filterQuality = if (supportsNativeBlur) FilterQuality.Low else FilterQuality.Medium,
+                            filterQuality = FilterQuality.High,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
+                                    // Lectura diferida dentro de la fase de Dibujo: cero recomposiciones @ 25-30 Hz
+                                    val b = smoothBass
+                                    val m = smoothMid
+                                    val ph = driftPhase
+                                    val rScale = if (reactiveOn) {
+                                        1.34f + b * 0.18f + sin(ph * 0.65f) * 0.035f
+                                    } else 1.38f
+                                    val rShiftX = if (reactiveOn) cos(ph * 0.85f) * (12f + m * 18f) else 0f
+                                    val rShiftY = if (reactiveOn) sin(ph * 0.68f) * (10f + b * 16f) else 0f
+                                    val rRot = if (reactiveOn) sin(ph * 0.45f) * (2.6f + b * 3.8f) else 0f
                                     val p = parallaxState.value
-                                    scaleX = reactiveScale + (0.045f * pScale)
-                                    scaleY = reactiveScale + (0.045f * pScale)
-                                    translationX = p.x * 22.dp.toPx() * pScale + reactiveShiftX.dp.toPx()
-                                    translationY = p.y * 15.dp.toPx() * pScale + reactiveShiftY.dp.toPx()
-                                    rotationZ = reactiveRot
+                                    scaleX = rScale + (0.045f * pScale)
+                                    scaleY = rScale + (0.045f * pScale)
+                                    translationX = p.x * 22.dp.toPx() * pScale + rShiftX.dp.toPx()
+                                    translationY = p.y * 15.dp.toPx() * pScale + rShiftY.dp.toPx()
+                                    rotationZ = rRot
                                 }
-                                .then(
-                                    if (supportsNativeBlur) {
-                                        Modifier.blur(blurDp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(listOf(bgTop.copy(alpha = 0.72f), bgMid.copy(alpha = 0.50f), Color(0xFF0A0B0E)))
-                                )
                         )
                     }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(listOf(bgTop.copy(alpha = 0.72f), bgMid.copy(alpha = 0.50f), Color(0xFF0A0B0E)))
+                            )
+                    )
                 }
                 if (design.npBlurReactive && isPlaying) {
                     Canvas(modifier = Modifier.fillMaxSize()) {

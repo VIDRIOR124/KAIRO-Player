@@ -113,6 +113,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -433,7 +434,7 @@ fun NowPlayingScreen(
     val isPlayingNow = if (isRemote) snap?.isPlaying == true else dsd.isPlaying
 
     var showAppearanceSheet by remember { mutableStateOf(false) }
-    val localPosSec by controller.playbackPositionSec.collectAsState()
+    val localPosSec by controller.playbackPositionSec.collectAsStateWithLifecycle()
     val duration = if (isRemote) max((snap?.durationMs ?: 0L) / 1000.0, 0.0) else max(dsd.durationSeconds, 0.0)
     val rawPos = if (isRemote) (snap?.positionMs ?: 0L) / 1000.0 else localPosSec
     var isDragging by remember { mutableStateOf(false) }
@@ -1406,18 +1407,19 @@ fun NowPlayingScreen(
             Spacer(modifier = Modifier.height(14.dp))
 
             // Scrubber redondeado o indicador EN VIVO (oculta seek bar y tiempos en Radio en vivo)
-            val livePulseInf = rememberInfiniteTransition(label = "npLivePulse")
-            val livePulseAlpha by livePulseInf.animateFloat(
-                initialValue = 0.35f, targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse),
-                label = "npLiveAlpha"
-            )
             AnimatedContent(
                 targetState = isLiveRadio,
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
                 label = "seekOrLive"
             ) { live ->
                 if (live) {
+                    // Solo agenda el Choreographer cuando realmente suena radio en vivo (GPU-7)
+                    val livePulseInf = rememberInfiniteTransition(label = "npLivePulse")
+                    val livePulseAlpha by livePulseInf.animateFloat(
+                        initialValue = 0.35f, targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse),
+                        label = "npLiveAlpha"
+                    )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2821,20 +2823,10 @@ private fun AppleMusicLyricsPanel(
                                         scaleX = lineScale
                                         scaleY = lineScale
                                         transformOrigin = TransformOrigin(0f, 0.5f)
-                                        alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                            lineAlpha
-                                        } else {
-                                            (lineAlpha * 0.85f).coerceIn(0.18f, 1f)
-                                        }
+                                        // Evita Modifier.blur + capas offscreen por línea inactiva @ 60-120 Hz (GPU-5)
+                                        alpha = (lineAlpha * (1f - (lineBlur.value / 14f).coerceIn(0f, 0.42f))).coerceIn(0.18f, 1f)
                                         translationY = lineOffsetY
                                     }
-                                    .then(
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                            Modifier.blur(radius = lineBlur, edgeTreatment = BlurredEdgeTreatment.Unbounded)
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
                                     .padding(vertical = 2.dp)
                             )
                         }
@@ -3081,44 +3073,30 @@ private fun AmbientWaveformLayer(
         Brush.horizontalGradient(listOf(Color.Transparent, glow1.copy(alpha = 0.38f), glow2.copy(alpha = 0.475f), glow1.copy(alpha = 0.38f), Color.Transparent))
     }
 
+    // Un solo bucle a 30 FPS (muestreo de onda cada 2 frames = 66 ms) + halo sin blur pantalla completa (GPU-4)
     LaunchedEffect(isPlaying, lifecycleOwner) {
         if (!isPlaying) {
             targetBins.fill(0f)
             hasLiveSignal = false
             return@LaunchedEffect
         }
+        var sampleToggle = 0
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
-                hasLiveSignal = controller.sampleLiveWaveform(targetBins)
-                kotlinx.coroutines.delay(55L)
-            }
-        }
-    }
-
-    LaunchedEffect(isPlaying, lifecycleOwner) {
-        if (!isPlaying) return@LaunchedEffect
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                kotlinx.coroutines.delay(33L) // ~30 FPS suave, pausado en segundo plano
+                if ((sampleToggle++ and 1) == 0) {
+                    hasLiveSignal = controller.sampleLiveWaveform(targetBins)
+                }
                 for (i in 0 until 64) {
                     smoothBins[i] += (targetBins[i] - smoothBins[i]) * 0.30f
                 }
                 frameTick += 0.095f
                 if (frameTick > 628.318f) frameTick -= 628.318f
+                kotlinx.coroutines.delay(33L)
             }
         }
     }
 
-    val supportsNativeBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    Canvas(
-        modifier = modifier.then(
-            if (supportsNativeBlur) {
-                Modifier.blur(14.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
-            } else {
-                Modifier
-            }
-        )
-    ) {
+    Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         val pts = 64
@@ -3165,19 +3143,17 @@ private fun AmbientWaveformLayer(
             fillPath.close()
 
             drawPath(path = fillPath, brush = brush)
-            if (!supportsNativeBlur) {
-                // Halo suave de 2 pasadas en Android 8–11 donde Modifier.blur no aplica
-                drawPath(
-                    path = linePath,
-                    color = glow1.copy(alpha = (alphaStroke * 0.22f).coerceIn(0f, 1f)),
-                    style = Stroke(width = strokePx * 3.8f)
-                )
-                drawPath(
-                    path = linePath,
-                    color = glow2.copy(alpha = (alphaStroke * 0.42f).coerceIn(0f, 1f)),
-                    style = Stroke(width = strokePx * 2.0f)
-                )
-            }
+            // Halo suave de 2 trazos aditivos sin pase offscreen de blur pantalla completa
+            drawPath(
+                path = linePath,
+                color = glow1.copy(alpha = (alphaStroke * 0.22f).coerceIn(0f, 1f)),
+                style = Stroke(width = strokePx * 3.8f)
+            )
+            drawPath(
+                path = linePath,
+                color = glow2.copy(alpha = (alphaStroke * 0.42f).coerceIn(0f, 1f)),
+                style = Stroke(width = strokePx * 2.0f)
+            )
             drawPath(
                 path = linePath,
                 color = glow1.copy(alpha = alphaStroke),

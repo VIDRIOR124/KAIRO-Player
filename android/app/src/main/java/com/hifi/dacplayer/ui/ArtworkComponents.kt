@@ -27,8 +27,8 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -106,7 +106,7 @@ fun TrackArtwork(
         // Auténtica banda Obi japonesa Showa (1970s) — 3 modos: masters (DSD/HR), all (DSD/HR/SQ), off
         val canShowObi = showObi && !isCircle && size >= 84.dp && track != null && track.badge != AudioQualityBadge.STD
         if (canShowObi) {
-            val obiMode by controller.obiMode.collectAsState()
+            val obiMode by controller.obiMode.collectAsStateWithLifecycle()
             val showForBadge = when (obiMode) {
                 "all" -> true
                 "masters" -> track!!.badge == AudioQualityBadge.DSD || track.badge == AudioQualityBadge.HR

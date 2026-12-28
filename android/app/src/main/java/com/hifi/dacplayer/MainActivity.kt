@@ -140,6 +140,20 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (::playerController.isInitialized) {
+            playerController.onAppForegrounded()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (::playerController.isInitialized) {
+            playerController.onAppBackgrounded()
+        }
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (::playerController.isInitialized) {

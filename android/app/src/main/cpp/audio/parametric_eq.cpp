@@ -11,6 +11,9 @@
 #if defined(__x86_64__) || defined(_M_X64) || defined(__SSE__)
 #include <xmmintrin.h>
 #endif
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 namespace hifi::audio {
 
@@ -314,18 +317,80 @@ void ParametricEq64::process_to_s32(
     const double alpha         = slot.ramp_alpha;
     const size_t active_count  = slot.active_count;
 
-    for (size_t f = 0; f < frame_count; ++f) {
-        if (preamp_current_ != target_preamp) {
-            preamp_current_ += alpha * (target_preamp - preamp_current_);
-            if (std::abs(target_preamp - preamp_current_) < 1e-6) {
-                preamp_current_ = target_preamp;
-            }
+    size_t f = 0;
+    // Tramo 1: rampa de suavizado de preamp (solo mientras difiere del objetivo)
+    while (f < frame_count && preamp_current_ != target_preamp) {
+        preamp_current_ += alpha * (target_preamp - preamp_current_);
+        if (std::abs(target_preamp - preamp_current_) < 1e-6) {
+            preamp_current_ = target_preamp;
         }
         const double preamp = preamp_current_;
 
         for (uint8_t ch = 0; ch < ch_clamped; ++ch) {
             const uint8_t* s = src_pcm_le + ((f * ch_clamped + ch) * src_bytes_per_sample);
             double x = read_sample_normalized(s, src_bytes_per_sample) * preamp;
+
+            for (size_t i = 0; i < active_count; ++i) {
+                const auto& c = slot.active_coeffs[i];
+                auto& st = states_[slot.active_band_idx[i]][ch];
+                const double v3 = x - st.ic2eq;
+                const double v1 = c.a1 * st.ic1eq + c.a2 * v3;
+                const double v2 = st.ic2eq + c.a2 * st.ic1eq + c.a3 * v3;
+                st.ic1eq = 2.0 * v1 - st.ic1eq;
+                st.ic2eq = 2.0 * v2 - st.ic2eq;
+                x = c.m0 * x + c.m1 * v1 + c.m2 * v2;
+            }
+
+            dst_s32[f * ch_clamped + ch] = clamp_double_to_s32(x);
+        }
+        ++f;
+    }
+
+    // Tramo 2: estado estacionario sin rama por muestra (NEON float64x2_t para estéreo en AArch64)
+#if defined(__aarch64__)
+    if (ch_clamped == 2 && f < frame_count) {
+        const float64x2_t v_preamp = vdupq_n_f64(preamp_current_);
+        const float64x2_t v_two    = vdupq_n_f64(2.0);
+        for (; f < frame_count; ++f) {
+            const uint8_t* s0 = src_pcm_le + ((f * 2) * src_bytes_per_sample);
+            const uint8_t* s1 = s0 + src_bytes_per_sample;
+            const double in_lr[2] = {
+                read_sample_normalized(s0, src_bytes_per_sample),
+                read_sample_normalized(s1, src_bytes_per_sample)
+            };
+            float64x2_t vx = vmulq_f64(vld1q_f64(in_lr), v_preamp);
+
+            for (size_t i = 0; i < active_count; ++i) {
+                const auto& c = slot.active_coeffs[i];
+                const size_t b = slot.active_band_idx[i];
+                double ic1_arr[2] = { states_[b][0].ic1eq, states_[b][1].ic1eq };
+                double ic2_arr[2] = { states_[b][0].ic2eq, states_[b][1].ic2eq };
+                const float64x2_t vic1 = vld1q_f64(ic1_arr);
+                const float64x2_t vic2 = vld1q_f64(ic2_arr);
+                const float64x2_t v3 = vsubq_f64(vx, vic2);
+                const float64x2_t v1 = vfmaq_f64(vmulq_f64(vdupq_n_f64(c.a1), vic1), vdupq_n_f64(c.a2), v3);
+                const float64x2_t v2 = vfmaq_f64(vfmaq_f64(vic2, vdupq_n_f64(c.a2), vic1), vdupq_n_f64(c.a3), v3);
+                vst1q_f64(ic1_arr, vsubq_f64(vmulq_f64(v_two, v1), vic1));
+                vst1q_f64(ic2_arr, vsubq_f64(vmulq_f64(v_two, v2), vic2));
+                states_[b][0].ic1eq = ic1_arr[0];
+                states_[b][1].ic1eq = ic1_arr[1];
+                states_[b][0].ic2eq = ic2_arr[0];
+                states_[b][1].ic2eq = ic2_arr[1];
+                vx = vfmaq_f64(vfmaq_f64(vmulq_f64(vdupq_n_f64(c.m0), vx), vdupq_n_f64(c.m1), v1), vdupq_n_f64(c.m2), v2);
+            }
+
+            double out_lr[2];
+            vst1q_f64(out_lr, vx);
+            dst_s32[f * 2]     = clamp_double_to_s32(out_lr[0]);
+            dst_s32[f * 2 + 1] = clamp_double_to_s32(out_lr[1]);
+        }
+    }
+#endif
+    const double preamp_steady = preamp_current_;
+    for (; f < frame_count; ++f) {
+        for (uint8_t ch = 0; ch < ch_clamped; ++ch) {
+            const uint8_t* s = src_pcm_le + ((f * ch_clamped + ch) * src_bytes_per_sample);
+            double x = read_sample_normalized(s, src_bytes_per_sample) * preamp_steady;
 
             for (size_t i = 0; i < active_count; ++i) {
                 const auto& c = slot.active_coeffs[i];
@@ -381,18 +446,79 @@ void ParametricEq64::process_float(
     const double alpha         = slot.ramp_alpha;
     const size_t active_count  = slot.active_count;
 
-    for (size_t f = 0; f < frame_count; ++f) {
-        if (preamp_current_ != target_preamp) {
-            preamp_current_ += alpha * (target_preamp - preamp_current_);
-            if (std::abs(target_preamp - preamp_current_) < 1e-6) {
-                preamp_current_ = target_preamp;
-            }
+    size_t f = 0;
+    // Tramo 1: rampa de suavizado de preamp
+    while (f < frame_count && preamp_current_ != target_preamp) {
+        preamp_current_ += alpha * (target_preamp - preamp_current_);
+        if (std::abs(target_preamp - preamp_current_) < 1e-6) {
+            preamp_current_ = target_preamp;
         }
         const double preamp = preamp_current_;
 
         for (uint8_t ch = 0; ch < ch_clamped; ++ch) {
             const size_t idx = f * channels + ch;
             double x = static_cast<double>(interleaved_pcm[idx]) * preamp;
+
+            for (size_t i = 0; i < active_count; ++i) {
+                const auto& c = slot.active_coeffs[i];
+                auto& st = states_[slot.active_band_idx[i]][ch];
+                const double v3 = x - st.ic2eq;
+                const double v1 = c.a1 * st.ic1eq + c.a2 * v3;
+                const double v2 = st.ic2eq + c.a2 * st.ic1eq + c.a3 * v3;
+                st.ic1eq = 2.0 * v1 - st.ic1eq;
+                st.ic2eq = 2.0 * v2 - st.ic2eq;
+                x = c.m0 * x + c.m1 * v1 + c.m2 * v2;
+            }
+
+            interleaved_pcm[idx] = static_cast<float>(soft_limit_peak(x));
+        }
+        ++f;
+    }
+
+    // Tramo 2: estado estacionario sin rama por muestra (NEON float64x2_t para estéreo en AArch64)
+#if defined(__aarch64__)
+    if (ch_clamped == 2 && channels == 2 && f < frame_count) {
+        const float64x2_t v_preamp = vdupq_n_f64(preamp_current_);
+        const float64x2_t v_two    = vdupq_n_f64(2.0);
+        for (; f < frame_count; ++f) {
+            const size_t base = f * 2;
+            const double in_lr[2] = {
+                static_cast<double>(interleaved_pcm[base]),
+                static_cast<double>(interleaved_pcm[base + 1])
+            };
+            float64x2_t vx = vmulq_f64(vld1q_f64(in_lr), v_preamp);
+
+            for (size_t i = 0; i < active_count; ++i) {
+                const auto& c = slot.active_coeffs[i];
+                const size_t b = slot.active_band_idx[i];
+                double ic1_arr[2] = { states_[b][0].ic1eq, states_[b][1].ic1eq };
+                double ic2_arr[2] = { states_[b][0].ic2eq, states_[b][1].ic2eq };
+                const float64x2_t vic1 = vld1q_f64(ic1_arr);
+                const float64x2_t vic2 = vld1q_f64(ic2_arr);
+                const float64x2_t v3 = vsubq_f64(vx, vic2);
+                const float64x2_t v1 = vfmaq_f64(vmulq_f64(vdupq_n_f64(c.a1), vic1), vdupq_n_f64(c.a2), v3);
+                const float64x2_t v2 = vfmaq_f64(vfmaq_f64(vic2, vdupq_n_f64(c.a2), vic1), vdupq_n_f64(c.a3), v3);
+                vst1q_f64(ic1_arr, vsubq_f64(vmulq_f64(v_two, v1), vic1));
+                vst1q_f64(ic2_arr, vsubq_f64(vmulq_f64(v_two, v2), vic2));
+                states_[b][0].ic1eq = ic1_arr[0];
+                states_[b][1].ic1eq = ic1_arr[1];
+                states_[b][0].ic2eq = ic2_arr[0];
+                states_[b][1].ic2eq = ic2_arr[1];
+                vx = vfmaq_f64(vfmaq_f64(vmulq_f64(vdupq_n_f64(c.m0), vx), vdupq_n_f64(c.m1), v1), vdupq_n_f64(c.m2), v2);
+            }
+
+            double out_lr[2];
+            vst1q_f64(out_lr, vx);
+            interleaved_pcm[base]     = static_cast<float>(soft_limit_peak(out_lr[0]));
+            interleaved_pcm[base + 1] = static_cast<float>(soft_limit_peak(out_lr[1]));
+        }
+    }
+#endif
+    const double preamp_steady = preamp_current_;
+    for (; f < frame_count; ++f) {
+        for (uint8_t ch = 0; ch < ch_clamped; ++ch) {
+            const size_t idx = f * channels + ch;
+            double x = static_cast<double>(interleaved_pcm[idx]) * preamp_steady;
 
             for (size_t i = 0; i < active_count; ++i) {
                 const auto& c = slot.active_coeffs[i];

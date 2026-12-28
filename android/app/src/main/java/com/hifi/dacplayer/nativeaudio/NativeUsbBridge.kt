@@ -368,33 +368,32 @@ object NativeUsbBridge {
         return nativeStartTestTone(sampleRate, bitDepth, frequencyHz)
     }
 
+    private val statsScratch = LongArray(17)
+    private external fun nativeFillEngineStats(outArr: LongArray): Boolean
+
     fun getEngineStats(): AudioEngineStats? {
         if (!libraryLoaded) return null
-        val json = nativeGetEngineStatsJson() ?: return null
-        return try {
-            val obj = JSONObject(json)
-            AudioEngineStats(
-                running = obj.optBoolean("running"),
-                testToneActive = obj.optBoolean("testToneActive"),
-                isDop = obj.optBoolean("isDop"),
-                isDsdRaw = obj.optBoolean("isDsdRaw"),
-                targetSampleRate = obj.optInt("targetSampleRate"),
-                feedbackRateHz = obj.optInt("feedbackRateHz"),
-                sourceBitDepth = obj.optInt("sourceBitDepth"),
-                dacBitResolution = obj.optInt("dacBitResolution"),
-                dacSubslotBytes = obj.optInt("dacSubslotBytes"),
-                channels = obj.optInt("channels"),
-                activeInterface = obj.optInt("activeInterface"),
-                activeAltSetting = obj.optInt("activeAltSetting"),
-                endpointAddress = obj.optInt("endpointAddress"),
-                bufferFillRatio = obj.optDouble("bufferFillRatio", 0.0).toFloat(),
-                framesTransmitted = obj.optLong("framesTransmitted"),
-                urbsCompleted = obj.optLong("urbsCompleted"),
-                underrunEvents = obj.optLong("underrunEvents")
+        synchronized(statsScratch) {
+            if (!nativeFillEngineStats(statsScratch)) return null
+            return AudioEngineStats(
+                running = statsScratch[0] != 0L,
+                testToneActive = statsScratch[1] != 0L,
+                isDop = statsScratch[2] != 0L,
+                isDsdRaw = statsScratch[3] != 0L,
+                targetSampleRate = statsScratch[4].toInt(),
+                feedbackRateHz = statsScratch[5].toInt(),
+                sourceBitDepth = statsScratch[6].toInt(),
+                dacBitResolution = statsScratch[7].toInt(),
+                dacSubslotBytes = statsScratch[8].toInt(),
+                channels = statsScratch[9].toInt(),
+                activeInterface = statsScratch[10].toInt(),
+                activeAltSetting = statsScratch[11].toInt(),
+                endpointAddress = statsScratch[12].toInt(),
+                bufferFillRatio = (statsScratch[13] / 1_000_000f).coerceIn(0f, 1f),
+                framesTransmitted = statsScratch[14],
+                urbsCompleted = statsScratch[15],
+                underrunEvents = statsScratch[16]
             )
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to parse engine stats JSON", e)
-            null
         }
     }
 
@@ -639,6 +638,7 @@ object NativeUsbBridge {
     // ── Decodificador nativo FLAC -> PCM Float/16-bit (dr_flac + Resampler + EQ) ──
     private external fun nativeFlacPcmOpen(fd: Int): Long
     private external fun nativeFlacPcmGetInfo(handle: Long): DoubleArray
+    private external fun nativeFlacPcmGetPositionSec(handle: Long): Double
     private external fun nativeFlacPcmSetOutputRate(handle: Long, targetRate: Int)
     private external fun nativeFlacPcmReadDirect(
         handle: Long,
@@ -658,6 +658,11 @@ object NativeUsbBridge {
     fun flacPcmGetInfo(handle: Long): DoubleArray {
         if (!libraryLoaded || handle == 0L) return DoubleArray(6)
         return nativeFlacPcmGetInfo(handle)
+    }
+
+    fun flacPcmGetPositionSec(handle: Long): Double {
+        if (!libraryLoaded || handle == 0L) return 0.0
+        return nativeFlacPcmGetPositionSec(handle)
     }
 
     fun flacPcmSetOutputRate(handle: Long, targetRate: Int) {

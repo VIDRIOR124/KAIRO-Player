@@ -95,19 +95,59 @@ object TelegramTdClient {
     private var tdClient: TdClient? = null
     private var updatesJob: Job? = null
     private val pendingPlayCallbacks = mutableMapOf<Int, (File) -> Unit>()
-    private val coverBitmapCache = LruCache<Int, Bitmap>(48)
+    // Caché en KiB (máx 4 MiB) por allocationByteCount real — evita bombas de RAM nativa con portadas Hi-Res
+    private val coverBitmapCache = object : LruCache<Int, Bitmap>(4 * 1024) {
+        override fun sizeOf(key: Int, value: Bitmap): Int =
+            (value.allocationByteCount / 1024).coerceAtLeast(1)
+    }
 
-    fun resolveCoverBitmap(audio: TgAudioAttachment): Bitmap? {
+    fun trimMemory(evictAll: Boolean) {
+        if (evictAll) coverBitmapCache.evictAll()
+        else coverBitmapCache.trimToSize(coverBitmapCache.maxSize() / 2)
+    }
+
+    fun getCachedCoverBitmap(fileId: Int): Bitmap? = coverBitmapCache.get(fileId)
+
+    suspend fun loadCoverBitmap(audio: TgAudioAttachment, maxDimPx: Int = 256): Bitmap? =
+        withContext(Dispatchers.IO) { resolveCoverBitmap(audio, maxDimPx) }
+
+    private fun decodeBoundedFile(path: String, maxDimPx: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxDimPx) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeFile(path, opts)
+    }
+
+    private fun decodeBoundedBytes(bytes: ByteArray, maxDimPx: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxDimPx) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
+    fun resolveCoverBitmap(audio: TgAudioAttachment, maxDimPx: Int = 256): Bitmap? {
         coverBitmapCache.get(audio.fileId)?.let { return it }
         var bmp: Bitmap? = null
         if (audio.coverThumbPath.isNotBlank()) {
             val f = File(audio.coverThumbPath)
             if (f.exists() && f.length() > 64L) {
-                bmp = runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
+                bmp = runCatching { decodeBoundedFile(f.absolutePath, maxDimPx) }.getOrNull()
             }
         }
         if (bmp == null && audio.miniThumbBytes != null && audio.miniThumbBytes.isNotEmpty()) {
-            bmp = runCatching { BitmapFactory.decodeByteArray(audio.miniThumbBytes, 0, audio.miniThumbBytes.size) }.getOrNull()
+            bmp = runCatching { decodeBoundedBytes(audio.miniThumbBytes, maxDimPx) }.getOrNull()
         }
         if (bmp == null && audio.localPath.isNotBlank()) {
             val af = File(audio.localPath)
@@ -116,7 +156,7 @@ object TelegramTdClient {
                 bmp = runCatching {
                     mmr.setDataSource(af.absolutePath)
                     val pic = mmr.embeddedPicture
-                    if (pic != null && pic.isNotEmpty()) BitmapFactory.decodeByteArray(pic, 0, pic.size) else null
+                    if (pic != null && pic.isNotEmpty()) decodeBoundedBytes(pic, maxDimPx) else null
                 }.getOrNull()
                 runCatching { mmr.release() }
             }
@@ -277,6 +317,29 @@ object TelegramTdClient {
                     statusText = "Sesión iniciada"
                     errorMessage = null
                     appContext?.let { refreshCacheSize(it) }
+                    // Optimización de almacenamiento y menos escrituras flash en TDLib (tope 512 MiB, inmunidad 1 h)
+                    tdClient?.let { c ->
+                        scope.launch {
+                            runCatching { c.send(TdApi.SetOption("use_storage_optimizer", TdApi.OptionValueBoolean(true))) }
+                            runCatching { c.send(TdApi.SetOption("disable_persistent_network_statistics", TdApi.OptionValueBoolean(true))) }
+                            runCatching { c.send(TdApi.SetOption("disable_time_adjustment_protection", TdApi.OptionValueBoolean(true))) }
+                            runCatching {
+                                c.send(
+                                    TdApi.OptimizeStorage(
+                                        512L * 1024L * 1024L,
+                                        365 * 24 * 3600,
+                                        100000,
+                                        3600,
+                                        null,
+                                        null,
+                                        null,
+                                        false,
+                                        0
+                                    )
+                                )
+                            }
+                        }
+                    }
                 }
                 is TdApi.AuthorizationStateLoggingOut -> {
                     authPhase = TdAuthPhase.LOGGING_OUT

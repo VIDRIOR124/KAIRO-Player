@@ -151,6 +151,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -239,7 +240,7 @@ fun HiFiPlayerScreen(
     onPickMusicFolder: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val uiState by controller.uiState.collectAsState()
+    val uiState by controller.uiState.collectAsStateWithLifecycle()
     val appCtx = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { AppI18n.init(appCtx) }
     var activeTab by remember { mutableStateOf(LibraryTab.SONGS) }
@@ -486,7 +487,8 @@ fun HiFiPlayerScreen(
                         .fillMaxSize()
                         .kairoBackdropSource(
                             state = backdropState,
-                            active = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                            active = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                                design.surfaceMaterial != "normal"
                         )
                         .nestedScroll(headerScrollConnection)
                 ) {
@@ -3286,7 +3288,7 @@ private fun DacHardwareTabContent(
     controller: PlayerController
 ) {
     val conn = uiState.connectionState
-    val stats by controller.liveEngineStats.collectAsState()
+    val stats by controller.liveEngineStats.collectAsStateWithLifecycle()
 
     val dacMetrics = rememberKairoWindowMetrics()
     val topInset = LocalKairoTopBarInset.current
@@ -4086,7 +4088,7 @@ private fun KairoFloatingMiniPlayer(
         uiState.isDacConnected -> "USB DAC Ready"
         else -> uiState.systemOutput.deviceName
     }
-    val localPosSec by controller.playbackPositionSec.collectAsState()
+    val localPosSec by controller.playbackPositionSec.collectAsStateWithLifecycle()
     val liveProgress = when {
         isRemote -> if ((snap?.durationMs ?: 0L) > 0L) ((snap?.positionMs ?: 0L).toFloat() / snap!!.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
         dsd.durationSeconds > 0.0 -> (localPosSec / dsd.durationSeconds).toFloat().coerceIn(0f, 1f)
@@ -4104,12 +4106,15 @@ private fun KairoFloatingMiniPlayer(
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "miniPlayCorner"
     )
-    val pulseInf = rememberInfiniteTransition(label = "miniLivePulse")
-    val liveDotAlpha by pulseInf.animateFloat(
-        initialValue = 0.4f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse),
-        label = "miniLiveAlpha"
-    )
+    // Solo agenda el Choreographer cuando realmente suena radio en vivo (GPU-7)
+    val liveDotAlpha = if (isLiveRadio) {
+        val pulseInf = rememberInfiniteTransition(label = "miniLivePulse")
+        pulseInf.animateFloat(
+            initialValue = 0.4f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse),
+            label = "miniLiveAlpha"
+        ).value
+    } else 1f
     val radioFavUrl = if (isLiveRadio) uiState.activeRadioStation?.favicon.orEmpty() else ""
     val radioFavicon by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(
         initialValue = if (radioFavUrl.isNotBlank()) controller.getCachedRadioFavicon(radioFavUrl) else null,
@@ -4340,7 +4345,7 @@ private fun MiniPlayerProgressBar(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val localPosSec by controller.playbackPositionSec.collectAsState()
+    val localPosSec by controller.playbackPositionSec.collectAsStateWithLifecycle()
     val totalDurSec = if (isRemote) (remoteDurMs / 1000.0).coerceAtLeast(0.0) else localDurationSec.coerceAtLeast(0.0)
     val liveProgress = if (isRemote) {
         if (remoteDurMs > 0L) (remotePosMs.toFloat() / remoteDurMs.toFloat()).coerceIn(0f, 1f) else 0f

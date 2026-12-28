@@ -451,6 +451,8 @@ class HiFiConnectService(
 
     @Volatile
     private var running = false
+    @Volatile
+    private var foregroundActive = true
     private var serverSocket: ServerSocket? = null
     private var udpSocket: DatagramSocket? = null
     private var multicastLock: WifiManager.MulticastLock? = null
@@ -458,7 +460,20 @@ class HiFiConnectService(
     private var nsdRegListener: NsdManager.RegistrationListener? = null
     private var nsdDiscListener: NsdManager.DiscoveryListener? = null
     private var nsdServiceName: String = ""
+    private var nsdExecutor: java.util.concurrent.ExecutorService? = null
     private val nsdInfoCallbacks = ConcurrentHashMap<String, Any>()
+
+    fun setForegroundActive(active: Boolean) {
+        foregroundActive = active
+    }
+
+    private fun ensureNsdExecutor(): java.util.concurrent.ExecutorService {
+        val cur = nsdExecutor
+        if (cur != null && !cur.isShutdown) return cur
+        return java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "KairoNsdCallback").apply { isDaemon = true }
+        }.also { nsdExecutor = it }
+    }
 
     fun defaultDeviceName(): String {
         val m = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
@@ -488,6 +503,8 @@ class HiFiConnectService(
     fun stop() {
         running = false
         stopMdns()
+        runCatching { nsdExecutor?.shutdownNow() }
+        nsdExecutor = null
         runCatching { serverSocket?.close() }
         runCatching { udpSocket?.close() }
         runCatching {
@@ -552,7 +569,7 @@ class HiFiConnectService(
             }
             nsdInfoCallbacks[key] = cb
             runCatching {
-                mgr.registerServiceInfoCallback(found, java.util.concurrent.Executors.newSingleThreadExecutor(), cb)
+                mgr.registerServiceInfoCallback(found, ensureNsdExecutor(), cb)
             }
         } else {
             @Suppress("DEPRECATION")
@@ -796,6 +813,24 @@ class HiFiConnectService(
             val sock = runCatching { DatagramSocket().apply { broadcast = true } }.getOrNull() ?: return@launch
             try {
                 while (running) {
+                    val now = System.currentTimeMillis()
+                    var changed = false
+                    val it = peersMap.entries.iterator()
+                    while (it.hasNext()) {
+                        val entry = it.next()
+                        if ((now - entry.value.lastSeenMs) > PEER_TIMEOUT_MS) {
+                            it.remove()
+                            changed = true
+                        }
+                    }
+                    if (changed) publishPeers()
+
+                    // En segundo plano no emitimos ráfagas UDP para dejar dormir el radio Wi-Fi
+                    if (!foregroundActive) {
+                        delay(20_000L)
+                        continue
+                    }
+
                     runCatching {
                         val st = hostBridge.buildStateJson()
                         val beacon = JSONObject().apply {
@@ -826,18 +861,7 @@ class HiFiConnectService(
                         }
                     }
 
-                    val now = System.currentTimeMillis()
-                    var changed = false
-                    val it = peersMap.entries.iterator()
-                    while (it.hasNext()) {
-                        val entry = it.next()
-                        if ((now - entry.value.lastSeenMs) > PEER_TIMEOUT_MS) {
-                            it.remove()
-                            changed = true
-                        }
-                    }
-                    if (changed) publishPeers()
-                    delay(5000L)
+                    delay(if (peersMap.isEmpty()) 12_000L else 6_000L)
                 }
             } finally {
                 runCatching { sock.close() }
@@ -912,15 +936,25 @@ class HiFiConnectService(
 
     private fun handleHttpClient(socket: Socket) {
         socket.use { sock ->
-            sock.soTimeout = 5000
+            sock.soTimeout = 15_000
             val input = BufferedInputStream(sock.getInputStream())
             val out = sock.getOutputStream()
+            var reqCount = 0
 
+            while (running && reqCount < 200) {
+                val closeAfter = !handleSingleHttpRequest(sock, input, out)
+                reqCount++
+                if (closeAfter) return
+            }
+        }
+    }
+
+    private fun handleSingleHttpRequest(sock: Socket, input: BufferedInputStream, out: OutputStream): Boolean {
             val headerBytes = ByteArrayOutputStream()
             var prev3 = 0; var prev2 = 0; var prev1 = 0
             while (headerBytes.size() < 16384) {
-                val b = input.read()
-                if (b == -1) return
+                val b = try { input.read() } catch (_: java.net.SocketTimeoutException) { return false }
+                if (b == -1) return false
                 headerBytes.write(b)
                 if (prev3 == '\r'.code && prev2 == '\n'.code && prev1 == '\r'.code && b == '\n'.code) break
                 prev3 = prev2; prev2 = prev1; prev1 = b
@@ -928,16 +962,18 @@ class HiFiConnectService(
 
             val headerText = headerBytes.toString("UTF-8")
             val lines = headerText.split("\r\n")
-            val reqLine = lines.firstOrNull()?.split(" ") ?: return
-            if (reqLine.size < 2) return
+            val reqLine = lines.firstOrNull()?.split(" ") ?: return false
+            if (reqLine.size < 2) return false
             val method = reqLine[0].uppercase()
             val fullPath = reqLine[1]
+            val httpVersion = reqLine.getOrNull(2).orEmpty().uppercase()
             val path = fullPath.substringBefore('?')
             val queryStr = fullPath.substringAfter('?', "")
 
             var contentLength = 0
             var reqToken = ""
             var reqRange = ""
+            var connHdr = ""
             lines.drop(1).forEach { l ->
                 val idx = l.indexOf(':')
                 if (idx > 0) {
@@ -949,8 +985,15 @@ class HiFiConnectService(
                         reqToken = v
                     } else if (k.equals("Range", ignoreCase = true)) {
                         reqRange = v
+                    } else if (k.equals("Connection", ignoreCase = true)) {
+                        connHdr = v
                     }
                 }
+            }
+            val keepAlive = if (connHdr.isNotBlank()) {
+                !connHdr.equals("close", ignoreCase = true)
+            } else {
+                httpVersion.contains("1.1")
             }
             if (reqToken.isBlank()) reqToken = parseQueryParams(queryStr)["token"].orEmpty()
 
@@ -999,16 +1042,17 @@ class HiFiConnectService(
                         put("deviceId", localDeviceId)
                         put("deviceName", hostBridge.getDeviceName())
                     }
-                    sendResponse(out, 200, "application/json; charset=utf-8", resp.toString().toByteArray(Charsets.UTF_8))
+                    sendResponse(out, 200, "application/json; charset=utf-8", resp.toString().toByteArray(Charsets.UTF_8), keepAlive)
                 } else {
-                    sendResponse(out, 403, "application/json; charset=utf-8", """{"ok":false,"error":"PIN incorrecto"}""".toByteArray(Charsets.UTF_8))
+                    sendResponse(out, 403, "application/json; charset=utf-8", """{"ok":false,"error":"PIN incorrecto"}""".toByteArray(Charsets.UTF_8), false)
+                    return false
                 }
-                return
+                return keepAlive
             }
 
             if (path != "/api/state" && !isValidIncomingToken(reqToken)) {
-                sendResponse(out, 401, "application/json; charset=utf-8", """{"ok":false,"error":"PAIRING_REQUIRED"}""".toByteArray(Charsets.UTF_8))
-                return
+                sendResponse(out, 401, "application/json; charset=utf-8", """{"ok":false,"error":"PAIRING_REQUIRED"}""".toByteArray(Charsets.UTF_8), keepAlive)
+                return keepAlive
             }
 
             when {
@@ -1019,32 +1063,36 @@ class HiFiConnectService(
                         put("platform", "ANDROID")
                         put("requiresPairing", !isValidIncomingToken(reqToken))
                     }
-                    sendResponse(out, 200, "application/json; charset=utf-8", json.toString().toByteArray(Charsets.UTF_8))
+                    sendResponse(out, 200, "application/json; charset=utf-8", json.toString().toByteArray(Charsets.UTF_8), keepAlive)
+                    return keepAlive
                 }
                 method == "GET" && path == "/api/artwork" -> {
                     val bytes = hostBridge.getCurrentArtworkJpeg()
                     if (bytes != null && bytes.isNotEmpty()) {
-                        sendResponse(out, 200, "image/jpeg", bytes)
+                        sendResponse(out, 200, "image/jpeg", bytes, keepAlive)
                     } else {
-                        sendResponse(out, 404, "text/plain", ByteArray(0))
+                        sendResponse(out, 404, "text/plain", ByteArray(0), keepAlive)
                     }
+                    return keepAlive
                 }
                 method == "GET" && path == "/api/track-art" -> {
                     val params = parseQueryParams(queryStr)
                     val tid = params["id"].orEmpty()
                     val bytes = if (tid.isNotBlank()) hostBridge.getTrackArtworkJpeg(tid) else null
                     if (bytes != null && bytes.isNotEmpty()) {
-                        sendResponse(out, 200, "image/jpeg", bytes)
+                        sendResponse(out, 200, "image/jpeg", bytes, keepAlive)
                     } else {
-                        sendResponse(out, 404, "text/plain", ByteArray(0))
+                        sendResponse(out, 404, "text/plain", ByteArray(0), keepAlive)
                     }
+                    return keepAlive
                 }
                 method == "GET" && path == "/api/library" -> {
                     val params = parseQueryParams(queryStr)
                     val q = params["q"].orEmpty()
                     val limit = params["limit"]?.toIntOrNull() ?: 150
                     val arr = hostBridge.buildLibraryJson(q, limit)
-                    sendResponse(out, 200, "application/json; charset=utf-8", arr.toString().toByteArray(Charsets.UTF_8))
+                    sendResponse(out, 200, "application/json; charset=utf-8", arr.toString().toByteArray(Charsets.UTF_8), keepAlive)
+                    return keepAlive
                 }
                 (method == "GET" || method == "HEAD") && path == "/api/stream" -> {
                     val params = parseQueryParams(queryStr)
@@ -1146,18 +1194,21 @@ class HiFiConnectService(
                             }
                         }
                     } else {
-                        sendResponse(out, 404, "text/plain", ByteArray(0))
+                        sendResponse(out, 404, "text/plain", ByteArray(0), false)
                     }
+                    return false
                 }
                 method == "GET" && path == "/api/sync/collections" -> {
                     val payload = hostBridge.buildSyncCollectionsJson()
-                    sendResponse(out, 200, "application/json; charset=utf-8", payload.toString().toByteArray(Charsets.UTF_8))
+                    sendResponse(out, 200, "application/json; charset=utf-8", payload.toString().toByteArray(Charsets.UTF_8), keepAlive)
+                    return keepAlive
                 }
                 method == "POST" && path == "/api/sync/collections" -> {
                     val merged = runCatching {
                         hostBridge.mergeSyncCollections(JSONObject(body.ifBlank { "{}" }))
                     }.getOrDefault(0)
-                    sendResponse(out, 200, "application/json", """{"ok":true,"merged":$merged}""".toByteArray(Charsets.UTF_8))
+                    sendResponse(out, 200, "application/json", """{"ok":true,"merged":$merged}""".toByteArray(Charsets.UTF_8), keepAlive)
+                    return keepAlive
                 }
                 method == "POST" && path == "/api/command" -> {
                     runCatching {
@@ -1167,19 +1218,28 @@ class HiFiConnectService(
                             hostBridge.handleRemoteCommand(action, payload)
                         }
                     }
-                    sendResponse(out, 200, "application/json", """{"ok":true}""".toByteArray(Charsets.UTF_8))
+                    sendResponse(out, 200, "application/json", """{"ok":true}""".toByteArray(Charsets.UTF_8), keepAlive)
+                    return keepAlive
                 }
-                else -> sendResponse(out, 404, "text/plain", "Not Found".toByteArray(Charsets.UTF_8))
+                else -> {
+                    sendResponse(out, 404, "text/plain", "Not Found".toByteArray(Charsets.UTF_8), keepAlive)
+                    return keepAlive
+                }
             }
-        }
     }
 
-    private fun sendResponse(out: OutputStream, status: Int, contentType: String, body: ByteArray) {
-        val statusText = if (status == 200) "OK" else "Not Found"
+    private fun sendResponse(out: OutputStream, status: Int, contentType: String, body: ByteArray, keepAlive: Boolean = false) {
+        val statusText = when (status) {
+            200 -> "OK"
+            401 -> "Unauthorized"
+            403 -> "Forbidden"
+            else -> "Not Found"
+        }
+        val connLine = if (keepAlive) "Connection: keep-alive\r\nKeep-Alive: timeout=15, max=200\r\n\r\n" else "Connection: close\r\n\r\n"
         val hdr = "HTTP/1.1 $status $statusText\r\n" +
             "Content-Type: $contentType\r\n" +
             "Content-Length: ${body.size}\r\n" +
-            "Connection: close\r\n\r\n"
+            connLine
         out.write(hdr.toByteArray(Charsets.US_ASCII))
         if (body.isNotEmpty()) out.write(body)
         out.flush()

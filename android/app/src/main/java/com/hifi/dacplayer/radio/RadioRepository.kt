@@ -34,7 +34,7 @@ class RadioRepository(context: Context) {
     companion object {
         private const val PREFS_NAME = "kairo_radio_prefs"
         private const val KEY_FAVORITES = "radio_favorites"
-        private const val USER_AGENT = "KAIROPlayer/0.6.17"
+        private const val USER_AGENT = "KAIROPlayer/0.6.18"
         private val MIRRORS = listOf(
             "https://de1.api.radio-browser.info",
             "https://fi1.api.radio-browser.info",
@@ -45,10 +45,13 @@ class RadioRepository(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val cache = ConcurrentHashMap<String, Pair<Long, List<RadioStation>>>()
-    private val faviconCache = object : LruCache<String, Bitmap>(
-        ((Runtime.getRuntime().maxMemory() / 1024L) / 24L).toInt().coerceIn(4 * 1024, 10 * 1024)
-    ) {
-        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    private val faviconCache = object : LruCache<String, Bitmap>(4 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.allocationByteCount / 1024).coerceAtLeast(1)
+    }
+
+    fun trimMemory(evictAll: Boolean) {
+        if (evictAll) faviconCache.evictAll()
+        else faviconCache.trimToSize(faviconCache.maxSize() / 2)
     }
 
     fun getFavorites(): List<RadioStation> {
@@ -88,7 +91,7 @@ class RadioRepository(context: Context) {
                     .put("isCustom", rs.isCustom)
             )
         }
-        prefs.edit().putString(KEY_FAVORITES, arr.toString()).commit()
+        prefs.edit().putString(KEY_FAVORITES, arr.toString()).apply()
     }
 
     fun toggleFavorite(station: RadioStation): Pair<Boolean, List<RadioStation>> {

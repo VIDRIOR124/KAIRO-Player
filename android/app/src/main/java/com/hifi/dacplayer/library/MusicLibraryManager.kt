@@ -63,18 +63,17 @@ class MusicLibraryManager(private val context: Context) {
     private val artworkSemaphore = Semaphore(4)
     private val missingArtworkIds = Collections.synchronizedSet(HashSet<String>())
 
-    // Caché en memoria adaptativo (16–32 MB) de thumbnails de portadas decodificadas
+    // Caché en memoria adaptativo (16–24 MiB) por allocationByteCount real
     private val artworkCache = object : LruCache<String, Bitmap>(
-        ((Runtime.getRuntime().maxMemory() / 1024L) / 8L).toInt().coerceIn(16 * 1024, 32 * 1024)
+        ((Runtime.getRuntime().maxMemory() / 1024L) / 10L).toInt().coerceIn(16 * 1024, 24 * 1024)
     ) {
-        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.allocationByteCount / 1024).coerceAtLeast(1)
     }
 
     fun trimArtworkMemory(level: Int) {
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+        // Android 14+ no envía TRIM_MEMORY_BACKGROUND mientras hay un FGS activo: evacuar en UI_HIDDEN
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             artworkCache.evictAll()
-        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            artworkCache.trimToSize(artworkCache.maxSize() / 2)
         }
     }
 

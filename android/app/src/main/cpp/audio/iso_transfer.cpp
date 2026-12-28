@@ -9,10 +9,13 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <dlfcn.h>
 #include <linux/usbdevice_fs.h>
 #include <pthread.h>
 #include <sys/ioctl.h>
 #include <sys/resource.h>
+#include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 
 namespace hifi::audio {
@@ -37,6 +40,59 @@ void elevate_realtime_thread_priority() {
     } else {
         LOGW("Could not set nice=-19 on USB ISO thread: %s", strerror(errno));
     }
+}
+
+// Guard RAII para ADPF (APerformanceHintSession, Android API 33+) resuelto en runtime con dlsym
+// para mantener compatibilidad limpia con minSdk = 26 sin enlazar símbolos nuevos.
+struct ScopedAdpfSession {
+    using GetManagerFn = void* (*)();
+    using CreateSessionFn = void* (*)(void*, const int32_t*, size_t, int64_t);
+    using ReportActualFn = int (*)(void*, int64_t);
+    using CloseSessionFn = void (*)(void*);
+
+    void* lib = nullptr;
+    void* session = nullptr;
+    ReportActualFn report_fn = nullptr;
+    CloseSessionFn close_fn = nullptr;
+
+    explicit ScopedAdpfSession(int64_t target_duration_ns) noexcept {
+        if (target_duration_ns <= 0) return;
+        lib = dlopen("libandroid.so", RTLD_NOW);
+        if (!lib) return;
+        auto get_mgr = reinterpret_cast<GetManagerFn>(dlsym(lib, "APerformanceHint_getManager"));
+        auto create  = reinterpret_cast<CreateSessionFn>(dlsym(lib, "APerformanceHint_createSession"));
+        report_fn    = reinterpret_cast<ReportActualFn>(dlsym(lib, "APerformanceHint_reportActualWorkDuration"));
+        close_fn     = reinterpret_cast<CloseSessionFn>(dlsym(lib, "APerformanceHint_closeSession"));
+        if (!get_mgr || !create || !report_fn || !close_fn) return;
+        void* mgr = get_mgr();
+        if (!mgr) return;
+        const int32_t tid = static_cast<int32_t>(syscall(SYS_gettid));
+        session = create(mgr, &tid, 1, target_duration_ns);
+        if (session) {
+            LOGI("ADPF APerformanceHintSession active (tid=%d, target=%lld ns)",
+                 tid, static_cast<long long>(target_duration_ns));
+        }
+    }
+
+    void report_work(int64_t actual_ns) const noexcept {
+        if (session && report_fn && actual_ns > 0) {
+            (void)report_fn(session, actual_ns);
+        }
+    }
+
+    ~ScopedAdpfSession() noexcept {
+        if (session && close_fn) close_fn(session);
+        if (lib) dlclose(lib);
+    }
+
+    ScopedAdpfSession(const ScopedAdpfSession&) = delete;
+    ScopedAdpfSession& operator=(const ScopedAdpfSession&) = delete;
+};
+
+static inline int64_t monotonic_ns() noexcept {
+    timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + static_cast<int64_t>(ts.tv_nsec);
 }
 
 } // anonymous namespace
@@ -463,6 +519,11 @@ void IsoTransferEngine::handle_feedback_urb(const UrbSlot& slot) noexcept {
 
 void IsoTransferEngine::iso_thread_loop() {
     elevate_realtime_thread_priority();
+    const int64_t urb_period_ns =
+        (1000000000LL * static_cast<int64_t>(kPacketsPerUrb)) /
+        static_cast<int64_t>(std::max<uint32_t>(1u, packets_per_sec_));
+    ScopedAdpfSession adpf(urb_period_ns);
+    uint32_t adpf_counter = 0;
     LOGI("USB Isochronous RT thread entered");
 
     while (running_.load(std::memory_order_acquire)) {
@@ -496,7 +557,13 @@ void IsoTransferEngine::iso_thread_loop() {
 
         if (slot->kind == UrbKind::AUDIO_OUT) {
             urbs_completed_.fetch_add(1, std::memory_order_relaxed);
-            if (!fill_and_submit_out_urb(*slot)) {
+            const bool sample_adpf = (adpf.session != nullptr) && ((++adpf_counter & 0x0Fu) == 0u);
+            const int64_t t0 = sample_adpf ? monotonic_ns() : 0;
+            const bool submitted = fill_and_submit_out_urb(*slot);
+            if (sample_adpf) {
+                adpf.report_work(monotonic_ns() - t0);
+            }
+            if (!submitted) {
                 LOGE("Failed to resubmit audio OUT URB, stopping ISO loop");
                 running_.store(false, std::memory_order_release);
                 break;
