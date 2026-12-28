@@ -146,6 +146,7 @@ fun EqualizerScreen(
     }
 
     val eqMetrics = rememberKairoWindowMetrics()
+    val topInset = LocalKairoTopBarInset.current
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
@@ -153,7 +154,12 @@ fun EqualizerScreen(
             .widthIn(max = eqMetrics.contentMaxWidth)
             .fillMaxHeight()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = if (eqMetrics.isNarrowPhone) 10.dp else 14.dp, vertical = 12.dp),
+            .padding(
+                start = if (eqMetrics.isNarrowPhone) 10.dp else 14.dp,
+                end = if (eqMetrics.isNarrowPhone) 10.dp else 14.dp,
+                top = topInset + 12.dp,
+                bottom = 12.dp
+            ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Header con Switch Maestro: BIT-PERFECT BYPASS <-> 64-BIT DSP EQ

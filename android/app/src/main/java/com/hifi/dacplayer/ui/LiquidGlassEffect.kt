@@ -63,6 +63,7 @@ class KairoBackdropState(val sourceLayer: GraphicsLayer) {
 }
 
 val LocalKairoBackdrop = staticCompositionLocalOf<KairoBackdropState?> { null }
+val LocalKairoTopBarInset = staticCompositionLocalOf { 0.dp }
 
 @Composable
 fun rememberKairoBackdropState(): KairoBackdropState {
@@ -520,6 +521,86 @@ fun Modifier.liquidGlassBackdrop(
 ): Modifier = composed {
     val hwShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius.coerceAtMost(6.dp)) }
     this.kairoMaterialSurface(shape = hwShape, baseColor = Color(0xFF16181D))
+}
+
+/**
+ * Desenfoque real en GPU para el encabezado superior flotante en todas las pestañas.
+ * En Android 12+ toma el contenido desplazable capturado por [kairoBackdropSource],
+ * le aplica [BlurEffect] y lo funde suavemente hacia transparente en la zona inferior
+ * (sin corte horizontal brusco) dejando los títulos y controles nítidos por encima.
+ * En Android 8–11 aplica un degradado atmosférico esmerilado suave sin corte abrupto.
+ */
+@Composable
+fun Modifier.kairoTopHeaderBlur(
+    featherBottomDp: Dp = 20.dp
+): Modifier {
+    val backdropState = LocalKairoBackdrop.current
+    val canLiveBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropState != null
+    val blurLayer = if (canLiveBlur) rememberGraphicsLayer() else null
+    var overlayPos by remember { mutableStateOf(Offset.Zero) }
+    val bgCol = HiFiColors.Background
+
+    val posMod = if (canLiveBlur) {
+        this.onGloballyPositioned { coords ->
+            overlayPos = coords.positionInWindow()
+        }
+    } else {
+        this
+    }
+
+    return posMod.drawBehind {
+        val w = size.width
+        val h = size.height
+        if (w < 2f || h < 2f) return@drawBehind
+        val featherPx = featherBottomDp.toPx().coerceAtMost(h * 0.45f)
+        val fadeStart = ((h - featherPx) / h).coerceIn(0.45f, 0.88f)
+        val fadeMid = ((fadeStart + 1f) * 0.5f).coerceIn(fadeStart, 0.96f)
+
+        val drewLiveBlur = if (
+            canLiveBlur &&
+            blurLayer != null &&
+            backdropState != null &&
+            backdropState.hasRecorded
+        ) {
+            val blurPx = 22.dp.toPx()
+            blurLayer.renderEffect = BlurEffect(blurPx, blurPx, TileMode.Clamp)
+            val dx = backdropState.sourceWindowPos.x - overlayPos.x
+            val dy = backdropState.sourceWindowPos.y - overlayPos.y
+            blurLayer.record(size = IntSize(w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1))) {
+                drawRect(bgCol)
+                translate(left = dx, top = dy) {
+                    drawLayer(backdropState.sourceLayer)
+                }
+            }
+            drawContext.canvas.saveLayer(
+                androidx.compose.ui.geometry.Rect(0f, 0f, w, h),
+                androidx.compose.ui.graphics.Paint()
+            )
+            drawLayer(blurLayer)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.00f to Color.Black,
+                    fadeStart to Color.Black,
+                    fadeMid to Color(0x99000000),
+                    1.00f to Color.Transparent
+                ),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+            )
+            drawContext.canvas.restore()
+            true
+        } else {
+            false
+        }
+
+        drawRect(
+            brush = Brush.verticalGradient(
+                0.00f to bgCol.copy(alpha = if (drewLiveBlur) 0.62f else 0.95f),
+                fadeStart to bgCol.copy(alpha = if (drewLiveBlur) 0.42f else 0.84f),
+                fadeMid to bgCol.copy(alpha = if (drewLiveBlur) 0.16f else 0.44f),
+                1.00f to Color.Transparent
+            )
+        )
+    }
 }
 
 /**

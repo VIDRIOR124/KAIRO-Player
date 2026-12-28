@@ -202,6 +202,7 @@ fun DesignCustomizationScreen(
     }
 
     val designMetrics = rememberKairoWindowMetrics()
+    val topInset = LocalKairoTopBarInset.current
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
@@ -209,7 +210,12 @@ fun DesignCustomizationScreen(
             .widthIn(max = designMetrics.contentMaxWidth)
             .fillMaxHeight()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = if (designMetrics.isNarrowPhone) 12.dp else 16.dp, vertical = 10.dp),
+            .padding(
+                start = if (designMetrics.isNarrowPhone) 12.dp else 16.dp,
+                end = if (designMetrics.isNarrowPhone) 12.dp else 16.dp,
+                top = topInset + 10.dp,
+                bottom = 10.dp
+            ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1. Live Interactive Preview Card

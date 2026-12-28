@@ -125,10 +125,11 @@ fun RemoteLibraryScreen(
             .sortedBy { it.name.lowercase() }
     }
 
+    val topInset = LocalKairoTopBarInset.current
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(start = 14.dp, end = 14.dp, top = topInset + 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Header bar

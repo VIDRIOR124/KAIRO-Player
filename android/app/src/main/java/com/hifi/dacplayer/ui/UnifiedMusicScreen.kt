@@ -28,14 +28,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.ui.text.style.TextAlign
+import com.hifi.dacplayer.library.AudioQualityBadge
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -149,6 +156,19 @@ private sealed interface UnifiedEntry {
     }
 }
 
+private val EXPLORE_DISCOVERY_GENRES = listOf(
+    "" to "Tendencias",
+    "Electronic" to "Electrónica",
+    "Lo-Fi" to "Lo-Fi",
+    "Rock" to "Rock",
+    "Pop" to "Pop",
+    "Hip-Hop/Rap" to "Hip-Hop",
+    "Jazz" to "Jazz",
+    "Ambient" to "Ambient",
+    "Classical" to "Clásica",
+    "Indie" to "Indie"
+)
+
 private data class UnifiedAlbumCardData(
     val key: String,
     val title: String,
@@ -176,14 +196,42 @@ fun UnifiedMusicScreen(
 ) {
     LaunchedEffect(Unit) {
         controller.loadDiscoveryIfNeeded()
+        if (uiState.radioStations.isEmpty() && !uiState.radioLoading) {
+            controller.loadRadioStations()
+        }
     }
 
     val context = LocalContext.current
     val metrics = rememberKairoWindowMetrics()
+    val topInset = LocalKairoTopBarInset.current
     val localIndex = remember(uiState.libraryTracks) { LocalLibraryIndex(uiState.libraryTracks) }
     var query by remember { mutableStateOf("") }
     var activeSource by remember { mutableStateOf(UnifiedSource.ALL) }
     val tgAudios = TelegramTdClient.discoveredAudios
+
+    val hiResTracks = remember(uiState.libraryTracks) {
+        uiState.libraryTracks.filter {
+            it.badge == AudioQualityBadge.DSD || it.badge == AudioQualityBadge.HR
+        }
+    }
+    val favoriteTracks = remember(uiState.libraryTracks, uiState.favoriteTrackIds) {
+        uiState.libraryTracks.filter { it.id in uiState.favoriteTrackIds }
+    }
+    val recentTracks = remember(uiState.libraryTracks) {
+        uiState.libraryTracks.asReversed().distinctBy { it.album.ifBlank { it.id } }.take(12)
+    }
+    val topArtists = remember(uiState.libraryTracks) {
+        uiState.libraryTracks
+            .filter { it.artist.isNotBlank() && !it.artist.equals("Unknown", true) && !it.artist.equals("Desconocido", true) }
+            .groupBy { it.artist }
+            .entries
+            .sortedByDescending { it.value.size }
+            .take(12)
+            .map { (artist, list) -> Triple(artist, list.first(), list) }
+    }
+    val quickRadioStations = remember(uiState.radioFavorites, uiState.radioStations) {
+        (uiState.radioFavorites + uiState.radioStations).distinctBy { it.url }.take(10)
+    }
 
     val allEntries = remember(
         uiState.libraryTracks,
@@ -313,7 +361,7 @@ fun UnifiedMusicScreen(
             contentPadding = PaddingValues(
                 start = if (metrics.isNarrowPhone) 12.dp else 16.dp,
                 end = if (metrics.isNarrowPhone) 12.dp else 16.dp,
-                top = 6.dp,
+                top = topInset + 6.dp,
                 bottom = 172.dp
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -418,7 +466,73 @@ fun UnifiedMusicScreen(
             }
 
             if (activeSource == UnifiedSource.ALL && query.isBlank()) {
-                // Carrusel "Para Descubrir" (carga automática con portadas reales)
+                // 1. Mezclas rápidas 2×2 (Masters DSD/Hi-Res, Favoritas, Descubrir, Radio)
+                item(key = "u_quick_mixes") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("ACCESOS Y MEZCLAS RÁPIDAS", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ExploreQuickMixCard(
+                                title = "Masters DSD & HR",
+                                subtitle = if (hiResTracks.isNotEmpty()) "${hiResTracks.size} pistas Hi-Res" else "Explora FLAC",
+                                icon = Icons.Rounded.GraphicEq,
+                                accent = HiFiColors.AccentDsd,
+                                onClick = {
+                                    if (hiResTracks.isNotEmpty()) {
+                                        val shuf = hiResTracks.shuffled()
+                                        controller.playTrackFromList(shuf.first(), shuf)
+                                    } else {
+                                        onOpenNetworkSubTab(0)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            ExploreQuickMixCard(
+                                title = "Tus Favoritas",
+                                subtitle = if (favoriteTracks.isNotEmpty()) "${favoriteTracks.size} guardadas" else "Marca con ♥",
+                                icon = Icons.Rounded.Favorite,
+                                accent = HiFiColors.AccentNowPlaying,
+                                onClick = {
+                                    if (favoriteTracks.isNotEmpty()) {
+                                        val shuf = favoriteTracks.shuffled()
+                                        controller.playTrackFromList(shuf.first(), shuf)
+                                    } else if (uiState.libraryTracks.isNotEmpty()) {
+                                        val shuf = uiState.libraryTracks.shuffled()
+                                        controller.playTrackFromList(shuf.first(), shuf)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ExploreQuickMixCard(
+                                title = "Mix Descubrir",
+                                subtitle = if (uiState.discoveryTracks.isNotEmpty()) "${uiState.discoveryTracks.size} tendencias" else "Catálogo libre",
+                                icon = Icons.Rounded.Explore,
+                                accent = HiFiColors.AccentBitPerfect,
+                                onClick = {
+                                    val pick = uiState.discoveryTracks.randomOrNull()
+                                    if (pick != null) controller.playRemoteCatalogTrack(pick)
+                                    else onOpenNetworkSubTab(0)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            ExploreQuickMixCard(
+                                title = "Radio en Vivo",
+                                subtitle = if (quickRadioStations.isNotEmpty()) "${quickRadioStations.size} emisoras listas" else "Sintonizar",
+                                icon = Icons.Rounded.Radio,
+                                accent = HiFiColors.AccentError,
+                                onClick = {
+                                    val st = quickRadioStations.firstOrNull()
+                                    if (st != null) controller.playRadioStation(st)
+                                    else controller.loadRadioStations()
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                // 2. Carrusel "Para Descubrir" + selector rápido de géneros en vivo
                 item(key = "u_disc_hdr") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -434,6 +548,35 @@ fun UnifiedMusicScreen(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.clickable { onOpenNetworkSubTab(0) }
                         )
+                    }
+                }
+                item(key = "u_disc_genres") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        EXPLORE_DISCOVERY_GENRES.forEach { (genreKey, genreLabel) ->
+                            val sel = uiState.discoveryGenre.equals(genreKey, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (sel) HiFiColors.AccentBitPerfect else HiFiColors.SurfaceElevated)
+                                    .border(1.dp, if (sel) HiFiColors.AccentBitPerfect else HiFiColors.BorderSubtle, CircleShape)
+                                    .clickable { controller.loadDiscoveryCatalog(genre = genreKey) }
+                                    .padding(horizontal = 11.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = genreLabel,
+                                    color = if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
+                                    fontFamily = KairoActiveFont,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
                 item(key = "u_disc_row") {
@@ -465,6 +608,129 @@ fun UnifiedMusicScreen(
                     }
                 }
 
+                // 3. Masters DSD & Hi-Res de tu colección
+                if (hiResTracks.isNotEmpty()) {
+                    item(key = "u_hires_hdr") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("MASTERS DSD & HI-RES", color = HiFiColors.AccentDsd, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Reproducir (${hiResTracks.size})",
+                                color = HiFiColors.AccentDsd,
+                                fontFamily = KairoMonoFont,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    controller.playTrackFromList(hiResTracks.first(), hiResTracks)
+                                }
+                            )
+                        }
+                    }
+                    item(key = "u_hires_row") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(hiResTracks.distinctBy { it.album.ifBlank { it.id } }.take(12), key = { "u_hr_${it.id}" }) { trk ->
+                                UnifiedAlbumTile(
+                                    album = UnifiedAlbumCardData(
+                                        key = "hr_${trk.id}",
+                                        title = trk.title,
+                                        artist = trk.artist,
+                                        badge = if (trk.badge == AudioQualityBadge.DSD) "DSD" else "HR",
+                                        color = HiFiColors.AccentDsd,
+                                        localTrack = trk
+                                    ),
+                                    controller = controller,
+                                    onClick = { controller.playTrackFromList(trk, hiResTracks) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 4. Artistas destacados (avatares circulares)
+                if (topArtists.isNotEmpty()) {
+                    item(key = "u_art_hdr") {
+                        Text("ARTISTAS EN TU COLECCIÓN", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    item(key = "u_art_row") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(topArtists, key = { "u_ar_${it.first}" }) { (artistName, repTrack, artistTracks) ->
+                                Column(
+                                    modifier = Modifier
+                                        .width(84.dp)
+                                        .clip(RoundedCornerShape(KairoRadii.Card))
+                                        .clickable { controller.playTrackFromList(artistTracks.first(), artistTracks) }
+                                        .padding(vertical = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(70.dp)
+                                            .clip(CircleShape)
+                                            .border(1.5.dp, HiFiColors.AccentNowPlaying.copy(alpha = 0.45f), CircleShape)
+                                    ) {
+                                        TrackArtwork(
+                                            track = repTrack,
+                                            controller = controller,
+                                            size = 70.dp,
+                                            cornerRadius = 35.dp,
+                                            decodePx = 180,
+                                            showObi = false,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Text(
+                                        text = artistName,
+                                        color = HiFiColors.TextPrimary,
+                                        fontFamily = KairoActiveFont,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = "${artistTracks.size} pistas",
+                                        color = HiFiColors.TextMuted,
+                                        fontFamily = KairoMonoFont,
+                                        fontSize = 9.5.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 5. Recién agregadas
+                if (recentTracks.isNotEmpty()) {
+                    item(key = "u_rec_hdr") {
+                        Text("RECIÉN AGREGADAS", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    item(key = "u_rec_row") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(recentTracks, key = { "u_rec_${it.id}" }) { trk ->
+                                UnifiedAlbumTile(
+                                    album = UnifiedAlbumCardData(
+                                        key = "rec_${trk.id}",
+                                        title = trk.title,
+                                        artist = trk.artist,
+                                        badge = trk.extension.uppercase(Locale.ROOT).take(4).ifBlank { "LOCAL" },
+                                        color = HiFiColors.AccentPcm,
+                                        localTrack = trk
+                                    ),
+                                    controller = controller,
+                                    onClick = { controller.playTrackFromList(trk, recentTracks) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 6. Álbumes Destacados
                 if (featuredAlbums.isNotEmpty()) {
                     item(key = "u_alb_hdr") {
                         Text("ÁLBUMES DESTACADOS", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -487,13 +753,27 @@ fun UnifiedMusicScreen(
                     }
                 }
 
-                if (uiState.radioFavorites.isNotEmpty()) {
+                // 7. Radio en Vivo Destacada (favoritas + emisoras top con logo)
+                if (quickRadioStations.isNotEmpty()) {
                     item(key = "u_rad_hdr") {
-                        Text("RADIO FAVORITAS", color = HiFiColors.TextMuted, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (uiState.radioFavorites.isNotEmpty()) "RADIO FAVORITAS Y EN VIVO" else "EMISORAS EN VIVO",
+                            color = HiFiColors.TextMuted,
+                            fontFamily = KairoMonoFont,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                     item(key = "u_rad_row") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(uiState.radioFavorites, key = { "u_fav_r_${it.url}" }) { st ->
+                            items(quickRadioStations, key = { "u_fav_r_${it.url}" }) { st ->
+                                val favBmp by produceState<android.graphics.Bitmap?>(
+                                    initialValue = controller.getCachedRadioFavicon(st.favicon),
+                                    key1 = st.favicon
+                                ) {
+                                    val c = controller.getCachedRadioFavicon(st.favicon)
+                                    value = c ?: if (st.favicon.isNotBlank()) controller.loadRadioFavicon(st.favicon) else null
+                                }
                                 Row(
                                     modifier = Modifier
                                         .kairoMaterialSurface(RoundedCornerShape(KairoRadii.Control), HiFiColors.Surface, HiFiColors.AccentError, isControl = true)
@@ -502,8 +782,37 @@ fun UnifiedMusicScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Radio, null, tint = HiFiColors.AccentError, modifier = Modifier.size(16.dp))
-                                    Text(st.name, color = HiFiColors.TextPrimary, fontFamily = KairoActiveFont, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(HiFiColors.SurfaceElevated),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val b = favBmp
+                                        if (b != null) {
+                                            Image(
+                                                bitmap = b.asImageBitmap(),
+                                                contentDescription = st.name,
+                                                contentScale = ContentScale.Crop,
+                                                filterQuality = FilterQuality.Medium,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Icon(Icons.Rounded.Radio, null, tint = HiFiColors.AccentError, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    Column(modifier = Modifier.widthIn(max = 148.dp)) {
+                                        Text(st.name, color = HiFiColors.TextPrimary, fontFamily = KairoActiveFont, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = listOf(st.country, st.codec.uppercase(Locale.ROOT)).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "EN VIVO" },
+                                            color = HiFiColors.TextMuted,
+                                            fontFamily = KairoMonoFont,
+                                            fontSize = 9.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -603,6 +912,61 @@ fun UnifiedMusicScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ExploreQuickMixCard(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .kairoMaterialSurface(
+                shape = RoundedCornerShape(KairoRadii.Card),
+                baseColor = HiFiColors.Surface,
+                accentTint = accent,
+                elevated = true,
+                borderColor = accent.copy(alpha = 0.34f)
+            )
+            .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.16f), Color.Transparent)))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(accent.copy(alpha = 0.20f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, null, tint = accent, modifier = Modifier.size(18.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = HiFiColors.TextPrimary,
+                fontFamily = KairoActiveFont,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = HiFiColors.TextSecondary,
+                fontFamily = KairoMonoFont,
+                fontSize = 9.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

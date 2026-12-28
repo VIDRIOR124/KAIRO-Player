@@ -292,12 +292,14 @@ fun RepositoriesScreen(
     }
 
     val repoMetrics = rememberKairoWindowMetrics()
+    val topInset = LocalKairoTopBarInset.current
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = repoMetrics.contentMaxWidth)
                 .fillMaxHeight()
+                .padding(top = topInset)
         ) {
             // Selector superior con contraste sólido legible (no pierde brillo en Liquid Glass)
             Row(

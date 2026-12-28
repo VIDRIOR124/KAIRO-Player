@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,6 +51,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -85,11 +88,14 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderSpecial
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -145,6 +151,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -447,97 +454,26 @@ fun HiFiPlayerScreen(
                         .weight(1f)
                         .fillMaxHeight()
                 ) {
-                Column(
+                val design = KairoDesignStore.config
+                val statusTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                val hasSubTabs = !uiState.isBrowsingRemoteLibraryFullScreen &&
+                    (activeTab == LibraryTab.BROWSE || activeTab == LibraryTab.NETWORK || activeTab == LibraryTab.AUDIO)
+                val topContentInset = statusTopDp + 54.dp +
+                    (if (searchVisible) 66.dp else 0.dp) +
+                    (if (hasCrashLog) 48.dp else 0.dp) +
+                    (if (uiState.lastError != null) 44.dp else 0.dp) +
+                    (if (hasSubTabs) 50.dp else 0.dp)
+
+                // 1. Contenido principal a pantalla completa que pasa debajo del header con blur real
+                CompositionLocalProvider(LocalKairoTopBarInset provides topContentInset) {
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .kairoBackdropSource(
                             state = backdropState,
-                            active = activeDesign.surfaceMaterial != "normal" &&
-                                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                            active = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
                         )
-                        .statusBarsPadding()
                         .nestedScroll(headerScrollConnection)
-                ) {
-                val design = KairoDesignStore.config
-                // 1. Header colapsable al hacer scroll
-                TopLibraryBar(
-                    title = selectedCollection?.title ?: activeTab.title,
-                    isSubFilter = selectedCollection != null,
-                    collapsed = isHeaderCollapsed && !searchVisible && design.hideChromeOnScroll,
-                    uiState = uiState,
-                    connectActive = uiState.isControllingRemote,
-                    connectPeersCount = uiState.connectPeers.size,
-                    onOpenAudioDac = {
-                        showSignalInspector = true
-                    },
-                    onOpenDesign = {
-                        selectedCollection = null
-                        activeTab = LibraryTab.AUDIO
-                        audioSubTab = 2
-                    },
-                    onOpenConnect = { showConnectDialog = true },
-                    onClearSubFilter = { selectedCollection = null },
-                    onToggleSearch = {
-                        searchVisible = !searchVisible
-                        if (!searchVisible) searchQuery = ""
-                    },
-                    onAddFolder = onPickMusicFolder,
-                    onPickSingleFile = onPickSingleFile
-                )
-
-                // Buscador cápsula animado
-                AnimatedVisibility(
-                    visible = searchVisible,
-                    enter = fadeIn(tween(180)) + expandVertically(spring(stiffness = Spring.StiffnessMediumLow)),
-                    exit = fadeOut(tween(130)) + shrinkVertically(tween(150))
-                ) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text(AppI18n.tr("search_placeholder"), color = HiFiColors.TextMuted, fontSize = 14.sp) },
-                        singleLine = true,
-                        shape = CircleShape,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = HiFiColors.AccentNowPlaying,
-                            unfocusedBorderColor = HiFiColors.BorderSubtle,
-                            focusedContainerColor = HiFiColors.SurfaceElevated,
-                            unfocusedContainerColor = HiFiColors.SurfaceElevated,
-                            focusedTextColor = HiFiColors.TextPrimary,
-                            unfocusedTextColor = HiFiColors.TextPrimary
-                        ),
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Outlined.Close, contentDescription = "Clear", tint = HiFiColors.TextSecondary)
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                    )
-                }
-
-                // Banner si quedó un log de crash de la sesión anterior
-                if (hasCrashLog) {
-                    CrashLogBanner(
-                        onCleared = { hasCrashLog = false }
-                    )
-                }
-
-                // Banner de error si existe
-                if (uiState.lastError != null) {
-                    ErrorStrip(
-                        message = uiState.lastError!!,
-                        onDismiss = { controller.dismissError() }
-                    )
-                }
-
-                // 2. Contenido principal a pantalla completa
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
                 ) {
                     if (uiState.isBrowsingRemoteLibraryFullScreen) {
                         RemoteLibraryScreen(
@@ -580,138 +516,90 @@ fun HiFiPlayerScreen(
                                 )
                             }
                             LibraryTab.BROWSE -> {
-                                val hideSub = isHeaderCollapsed && KairoDesignStore.config.hideChromeOnScroll
-                                Column(modifier = Modifier.fillMaxSize()) {
-                                    AnimatedVisibility(
-                                        visible = !hideSub,
-                                        enter = fadeIn(tween(180)) + expandVertically(tween(180)),
-                                        exit = fadeOut(tween(120)) + shrinkVertically(tween(150))
-                                    ) {
-                                        KairoSubTabBar(
-                                            tabs = listOf("Todo", AppI18n.tr("subtab_explore"), AppI18n.tr("subtab_folders")),
-                                            selectedIndex = browseSubTab.coerceIn(0, 2),
-                                            onSelect = { browseSubTab = it }
-                                        )
-                                    }
-                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                        AnimatedContent(
-                                            targetState = browseSubTab.coerceIn(0, 2),
-                                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                                            label = "browseSubTransition"
-                                        ) { sub ->
-                                            when (sub) {
-                                                0 -> UnifiedMusicScreen(
-                                                    uiState = uiState,
-                                                    controller = controller,
-                                                    onOpenLocalAlbum = { albName ->
-                                                        selectedCollection = CollectionView.Album(albName)
-                                                        activeTab = LibraryTab.SONGS
-                                                    },
-                                                    onOpenNetworkSubTab = { netSub ->
-                                                        selectedCollection = null
-                                                        activeTab = LibraryTab.NETWORK
-                                                        networkSubTab = netSub
-                                                    }
-                                                )
-                                                1 -> BrowseTabContent(
-                                                    uiState = uiState,
-                                                    category = browseCategory,
-                                                    onSelectCategory = { browseCategory = it },
-                                                    controller = controller,
-                                                    onOpenCollection = { col ->
-                                                        selectedCollection = col
-                                                        activeTab = LibraryTab.SONGS
-                                                    },
-                                                    onRequestAddToPlaylist = { playlistTargetTrack = it },
-                                                    onAddFolder = onPickMusicFolder
-                                                )
-                                                else -> FoldersTabContent(
-                                                    uiState = uiState,
-                                                    controller = controller,
-                                                    onAddFolder = onPickMusicFolder,
-                                                    onRemoveFolder = { controller.removeMusicFolder(it) },
-                                                    onRescan = { controller.rescanLibrary() }
-                                                )
+                                AnimatedContent(
+                                    targetState = browseSubTab.coerceIn(0, 2),
+                                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                                    label = "browseSubTransition"
+                                ) { sub ->
+                                    when (sub) {
+                                        0 -> UnifiedMusicScreen(
+                                            uiState = uiState,
+                                            controller = controller,
+                                            onOpenLocalAlbum = { albName ->
+                                                selectedCollection = CollectionView.Album(albName)
+                                                activeTab = LibraryTab.SONGS
+                                            },
+                                            onOpenNetworkSubTab = { netSub ->
+                                                selectedCollection = null
+                                                activeTab = LibraryTab.NETWORK
+                                                networkSubTab = netSub
                                             }
-                                        }
+                                        )
+                                        1 -> BrowseTabContent(
+                                            uiState = uiState,
+                                            category = browseCategory,
+                                            onSelectCategory = { browseCategory = it },
+                                            controller = controller,
+                                            onOpenCollection = { col ->
+                                                selectedCollection = col
+                                                activeTab = LibraryTab.SONGS
+                                            },
+                                            onRequestAddToPlaylist = { playlistTargetTrack = it },
+                                            onAddFolder = onPickMusicFolder
+                                        )
+                                        else -> FoldersTabContent(
+                                            uiState = uiState,
+                                            controller = controller,
+                                            onAddFolder = onPickMusicFolder,
+                                            onRemoveFolder = { controller.removeMusicFolder(it) },
+                                            onRescan = { controller.rescanLibrary() }
+                                        )
                                     }
                                 }
                             }
                             LibraryTab.NETWORK -> {
-                                val hideSub = isHeaderCollapsed && KairoDesignStore.config.hideChromeOnScroll
-                                Column(modifier = Modifier.fillMaxSize()) {
-                                    AnimatedVisibility(
-                                        visible = !hideSub,
-                                        enter = fadeIn(tween(180)) + expandVertically(tween(180)),
-                                        exit = fadeOut(tween(120)) + shrinkVertically(tween(150))
-                                    ) {
-                                        KairoSubTabBar(
-                                            tabs = listOf(AppI18n.tr("subtab_repos"), AppI18n.tr("subtab_connect"), "Telegram"),
-                                            selectedIndex = networkSubTab.coerceIn(0, 2),
-                                            onSelect = { networkSubTab = it }
+                                AnimatedContent(
+                                    targetState = networkSubTab.coerceIn(0, 2),
+                                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                                    label = "networkSubTransition"
+                                ) { sub ->
+                                    when (sub) {
+                                        0 -> RepositoriesScreen(
+                                            uiState = uiState,
+                                            controller = controller,
+                                            onPickMusicFolder = onPickMusicFolder
                                         )
-                                    }
-                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                        AnimatedContent(
-                                            targetState = networkSubTab.coerceIn(0, 2),
-                                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                                            label = "networkSubTransition"
-                                        ) { sub ->
-                                            when (sub) {
-                                                0 -> RepositoriesScreen(
-                                                    uiState = uiState,
-                                                    controller = controller,
-                                                    onPickMusicFolder = onPickMusicFolder
-                                                )
-                                                1 -> NetworkConnectTabContent(
-                                                    uiState = uiState,
-                                                    controller = controller,
-                                                    onOpenConnectDialog = { showConnectDialog = true }
-                                                )
-                                                else -> com.hifi.dacplayer.telegram.mtproto.TelegramClientScreen(
-                                                    controller = controller
-                                                )
-                                            }
-                                        }
+                                        1 -> NetworkConnectTabContent(
+                                            uiState = uiState,
+                                            controller = controller,
+                                            onOpenConnectDialog = { showConnectDialog = true }
+                                        )
+                                        else -> com.hifi.dacplayer.telegram.mtproto.TelegramClientScreen(
+                                            controller = controller
+                                        )
                                     }
                                 }
                             }
                             LibraryTab.AUDIO -> {
-                                val hideSub = isHeaderCollapsed && KairoDesignStore.config.hideChromeOnScroll
-                                Column(modifier = Modifier.fillMaxSize()) {
-                                    AnimatedVisibility(
-                                        visible = !hideSub,
-                                        enter = fadeIn(tween(180)) + expandVertically(tween(180)),
-                                        exit = fadeOut(tween(120)) + shrinkVertically(tween(150))
-                                    ) {
-                                        KairoSubTabBar(
-                                            tabs = listOf(AppI18n.tr("subtab_dac"), AppI18n.tr("subtab_eq"), "Diseño"),
-                                            selectedIndex = audioSubTab.coerceIn(0, 2),
-                                            onSelect = { audioSubTab = it }
+                                AnimatedContent(
+                                    targetState = audioSubTab.coerceIn(0, 2),
+                                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                                    label = "audioSubTransition"
+                                ) { sub ->
+                                    when (sub) {
+                                        0 -> DacHardwareTabContent(
+                                            uiState = uiState,
+                                            controller = controller
                                         )
-                                    }
-                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                        AnimatedContent(
-                                            targetState = audioSubTab.coerceIn(0, 2),
-                                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                                            label = "audioSubTransition"
-                                        ) { sub ->
-                                            when (sub) {
-                                                0 -> DacHardwareTabContent(
-                                                    uiState = uiState,
-                                                    controller = controller
-                                                )
-                                                1 -> EqualizerScreen(
-                                                    uiState = uiState,
-                                                    controller = controller,
-                                                    modifier = Modifier.padding(bottom = 164.dp)
-                                                )
-                                                else -> DesignCustomizationScreen(
-                                                    uiState = uiState,
-                                                    controller = controller
-                                                )
-                                            }
-                                        }
+                                        1 -> EqualizerScreen(
+                                            uiState = uiState,
+                                            controller = controller,
+                                            modifier = Modifier.padding(bottom = 164.dp)
+                                        )
+                                        else -> DesignCustomizationScreen(
+                                            uiState = uiState,
+                                            controller = controller
+                                        )
                                     }
                                 }
                             }
@@ -719,7 +607,115 @@ fun HiFiPlayerScreen(
                     }
                     }
                 }
-            }
+                }
+
+                // 2. Header superior flotante con blur real GPU y desvanecimiento suave en todas las pestañas
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .kairoTopHeaderBlur(featherBottomDp = 22.dp)
+                        .statusBarsPadding()
+                        .padding(bottom = 14.dp)
+                ) {
+                    TopLibraryBar(
+                        title = selectedCollection?.title ?: activeTab.title,
+                        isSubFilter = selectedCollection != null,
+                        collapsed = isHeaderCollapsed && !searchVisible && design.hideChromeOnScroll,
+                        uiState = uiState,
+                        connectActive = uiState.isControllingRemote,
+                        connectPeersCount = uiState.connectPeers.size,
+                        onOpenAudioDac = {
+                            showSignalInspector = true
+                        },
+                        onOpenDesign = {
+                            selectedCollection = null
+                            activeTab = LibraryTab.AUDIO
+                            audioSubTab = 2
+                        },
+                        onOpenConnect = { showConnectDialog = true },
+                        onClearSubFilter = { selectedCollection = null },
+                        onToggleSearch = {
+                            searchVisible = !searchVisible
+                            if (!searchVisible) searchQuery = ""
+                        },
+                        onAddFolder = onPickMusicFolder,
+                        onPickSingleFile = onPickSingleFile
+                    )
+
+                    AnimatedVisibility(
+                        visible = searchVisible,
+                        enter = fadeIn(tween(180)) + expandVertically(spring(stiffness = Spring.StiffnessMediumLow)),
+                        exit = fadeOut(tween(130)) + shrinkVertically(tween(150))
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text(AppI18n.tr("search_placeholder"), color = HiFiColors.TextMuted, fontSize = 14.sp) },
+                            singleLine = true,
+                            shape = CircleShape,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = HiFiColors.AccentNowPlaying,
+                                unfocusedBorderColor = HiFiColors.BorderSubtle,
+                                focusedContainerColor = HiFiColors.SurfaceElevated,
+                                unfocusedContainerColor = HiFiColors.SurfaceElevated,
+                                focusedTextColor = HiFiColors.TextPrimary,
+                                unfocusedTextColor = HiFiColors.TextPrimary
+                            ),
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Outlined.Close, contentDescription = "Clear", tint = HiFiColors.TextSecondary)
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    if (hasCrashLog) {
+                        CrashLogBanner(
+                            onCleared = { hasCrashLog = false }
+                        )
+                    }
+
+                    if (uiState.lastError != null) {
+                        ErrorStrip(
+                            message = uiState.lastError!!,
+                            onDismiss = { controller.dismissError() }
+                        )
+                    }
+
+                    val hideSub = isHeaderCollapsed && design.hideChromeOnScroll
+                    if (hasSubTabs) {
+                        AnimatedVisibility(
+                            visible = !hideSub,
+                            enter = fadeIn(tween(180)) + expandVertically(tween(180)),
+                            exit = fadeOut(tween(120)) + shrinkVertically(tween(150))
+                        ) {
+                            when (activeTab) {
+                                LibraryTab.BROWSE -> KairoSubTabBar(
+                                    tabs = listOf("Todo", AppI18n.tr("subtab_explore"), AppI18n.tr("subtab_folders")),
+                                    selectedIndex = browseSubTab.coerceIn(0, 2),
+                                    onSelect = { browseSubTab = it }
+                                )
+                                LibraryTab.NETWORK -> KairoSubTabBar(
+                                    tabs = listOf(AppI18n.tr("subtab_repos"), AppI18n.tr("subtab_connect"), "Telegram"),
+                                    selectedIndex = networkSubTab.coerceIn(0, 2),
+                                    onSelect = { networkSubTab = it }
+                                )
+                                LibraryTab.AUDIO -> KairoSubTabBar(
+                                    tabs = listOf(AppI18n.tr("subtab_dac"), AppI18n.tr("subtab_eq"), "Diseño"),
+                                    selectedIndex = audioSubTab.coerceIn(0, 2),
+                                    onSelect = { audioSubTab = it }
+                                )
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
 
             // 3. Dock inferior Edge-to-Edge: Toast discreto + Cápsula Mini-Player flotante + Tab Bar
             Column(
@@ -1091,24 +1087,8 @@ private fun TopLibraryBar(
         animationSpec = tween(200),
         label = "headerBottomPad"
     )
-    val isNormalSurface = KairoDesignStore.config.surfaceMaterial == "normal"
-    val dividerAlpha by animateFloatAsState(
-        targetValue = if (collapsed && isNormalSurface) 0.7f else 0f,
-        animationSpec = tween(180),
-        label = "headerDividerAlpha"
-    )
-
     val topMetrics = rememberKairoWindowMetrics()
-    val topBarBgMod = when {
-        isNormalSurface -> Modifier.background(HiFiColors.Background)
-        collapsed -> Modifier.background(
-            Brush.verticalGradient(
-                listOf(HiFiColors.Background.copy(alpha = 0.22f), Color.Transparent)
-            )
-        )
-        else -> Modifier
-    }
-    Column(modifier = Modifier.fillMaxWidth().then(topBarBgMod)) {
+    Column(modifier = Modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1259,7 +1239,6 @@ private fun TopLibraryBar(
             )
         }
     }
-    HorizontalDivider(color = HiFiColors.BorderSubtle.copy(alpha = dividerAlpha), thickness = 1.dp)
     }
 }
 
@@ -1364,6 +1343,8 @@ private fun NetworkConnectTabContent(
     }
 
     val netMetrics = rememberKairoWindowMetrics()
+    val topInset = LocalKairoTopBarInset.current
+    val netHPad = if (netMetrics.isNarrowPhone) 12.dp else 16.dp
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
@@ -1371,7 +1352,7 @@ private fun NetworkConnectTabContent(
             .widthIn(max = netMetrics.contentMaxWidth)
             .fillMaxHeight()
             .verticalScroll(rememberScrollState())
-            .padding(if (netMetrics.isNarrowPhone) 12.dp else 16.dp),
+            .padding(start = netHPad, end = netHPad, top = topInset + 12.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Card(
@@ -1774,9 +1755,10 @@ private fun SongsTabContent(
         }
     }
 
+    val topInset = LocalKairoTopBarInset.current
     Column(modifier = Modifier.fillMaxSize()) {
         if (uiState.isScanningLibrary) {
-            songsHeader()
+            Box(modifier = Modifier.padding(top = topInset)) { songsHeader() }
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = HiFiColors.AccentNowPlaying)
@@ -1785,7 +1767,7 @@ private fun SongsTabContent(
                 }
             }
         } else if (tracks.isEmpty()) {
-            songsHeader()
+            Box(modifier = Modifier.padding(top = topInset)) { songsHeader() }
             EmptyLibraryPlaceholder(
                 onAddFolder = onAddFolder,
                 onPickSingleFile = onPickSingleFile
@@ -1793,7 +1775,7 @@ private fun SongsTabContent(
         } else if (isGridMode) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 156.dp),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 176.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topInset + 2.dp, bottom = 176.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.fillMaxSize()
@@ -1848,7 +1830,7 @@ private fun SongsTabContent(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 176.dp)
+                contentPadding = PaddingValues(top = topInset, bottom = 176.dp)
             ) {
                 item(key = "songs_top_controls") {
                     songsHeader()
@@ -2198,7 +2180,8 @@ private fun BrowseTabContent(
         )
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    val topInset = LocalKairoTopBarInset.current
+    Column(modifier = Modifier.fillMaxSize().padding(top = topInset)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2782,10 +2765,11 @@ private fun FoldersTabContent(
         }
     }
 
+    val topInset = LocalKairoTopBarInset.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .padding(start = 16.dp, end = 16.dp, top = topInset + 12.dp, bottom = 16.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -3281,6 +3265,8 @@ private fun DacHardwareTabContent(
     val stats by controller.liveEngineStats.collectAsState()
 
     val dacMetrics = rememberKairoWindowMetrics()
+    val topInset = LocalKairoTopBarInset.current
+    val dacHPad = if (dacMetrics.isNarrowPhone) 12.dp else 16.dp
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
@@ -3288,7 +3274,7 @@ private fun DacHardwareTabContent(
             .widthIn(max = dacMetrics.contentMaxWidth)
             .fillMaxHeight()
             .verticalScroll(rememberScrollState())
-            .padding(if (dacMetrics.isNarrowPhone) 12.dp else 16.dp),
+            .padding(start = dacHPad, end = dacHPad, top = topInset + 12.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Actualizaciones primero en DAC & EQ (GitHub Releases, SHA-256)
@@ -3743,48 +3729,83 @@ private fun LongListeningControlsCard(uiState: PlayerUiState, controller: Player
 @Composable
 private fun OnboardingTutorialDialog(onFinish: () -> Unit) {
     val steps = listOf(
-        Triple(AppI18n.tr("ob_step1_tag"), AppI18n.tr("ob_step1_title"), AppI18n.tr("ob_step1_desc")),
-        Triple(AppI18n.tr("ob_step2_tag"), AppI18n.tr("ob_step2_title"), AppI18n.tr("ob_step2_desc")),
-        Triple(AppI18n.tr("ob_step3_tag"), AppI18n.tr("ob_step3_title"), AppI18n.tr("ob_step3_desc")),
-        Triple(AppI18n.tr("ob_step4_tag"), AppI18n.tr("ob_step4_title"), AppI18n.tr("ob_step4_desc"))
+        Triple(AppI18n.tr("ob_step1_tag"), AppI18n.tr("ob_step1_title"), AppI18n.tr("ob_step1_desc")) to Icons.Rounded.GraphicEq,
+        Triple(AppI18n.tr("ob_step2_tag"), AppI18n.tr("ob_step2_title"), AppI18n.tr("ob_step2_desc")) to Icons.Rounded.LibraryMusic,
+        Triple(AppI18n.tr("ob_step3_tag"), AppI18n.tr("ob_step3_title"), AppI18n.tr("ob_step3_desc")) to Icons.Rounded.Radio,
+        Triple(AppI18n.tr("ob_step4_tag"), AppI18n.tr("ob_step4_title"), AppI18n.tr("ob_step4_desc")) to Icons.Rounded.Palette,
+        Triple(AppI18n.tr("ob_step5_tag"), AppI18n.tr("ob_step5_title"), AppI18n.tr("ob_step5_desc")) to Icons.Rounded.Devices,
+        Triple(AppI18n.tr("ob_step6_tag"), AppI18n.tr("ob_step6_title"), AppI18n.tr("ob_step6_desc")) to Icons.Rounded.Dns,
+        Triple(AppI18n.tr("ob_step7_tag"), AppI18n.tr("ob_step7_title"), AppI18n.tr("ob_step7_desc")) to Icons.Rounded.AutoAwesome
     )
-    var stepIndex by remember { mutableStateOf(0) }
-    val (tag, title, desc) = steps[stepIndex]
+    var stepIndex by remember { mutableIntStateOf(0) }
+    val (meta, stepIcon) = steps[stepIndex]
+    val (tag, title, desc) = meta
 
     AlertDialog(
         onDismissRequest = onFinish,
         containerColor = HiFiColors.SurfaceElevated,
+        shape = RoundedCornerShape(KairoRadii.Dialog),
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(tag, color = HiFiColors.AccentNowPlaying, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(tag, color = HiFiColors.AccentNowPlaying, fontFamily = KairoMonoFont, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text(
                         AppI18n.tr("common_skip"),
                         color = HiFiColors.TextSecondary,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = KairoMonoFont,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable { onFinish() }.padding(horizontal = 4.dp, vertical = 2.dp)
                     )
                 }
-                Text(title, color = HiFiColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(HiFiColors.AccentNowPlaying.copy(alpha = 0.18f))
+                            .border(1.dp, HiFiColors.AccentNowPlaying.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(stepIcon, contentDescription = null, tint = HiFiColors.AccentNowPlaying, modifier = Modifier.size(20.dp))
+                    }
+                    Text(
+                        text = title,
+                        color = HiFiColors.TextPrimary,
+                        fontFamily = KairoActiveFont,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 20.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
                 Text(desc, color = HiFiColors.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     steps.indices.forEach { i ->
                         Box(
                             modifier = Modifier
-                                .width(if (i == stepIndex) 18.dp else 6.dp)
+                                .width(if (i == stepIndex) 20.dp else 7.dp)
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(if (i == stepIndex) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle)
+                                .background(if (i == stepIndex) HiFiColors.AccentNowPlaying else HiFiColors.BorderStrong)
+                                .clickable { stepIndex = i }
                         )
                     }
                 }
@@ -3795,13 +3816,15 @@ private fun OnboardingTutorialDialog(onFinish: () -> Unit) {
                 onClick = {
                     if (stepIndex < steps.lastIndex) stepIndex++ else onFinish()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = HiFiColors.AccentNowPlaying,
+                    contentColor = HiFiColors.AccentOnFill
+                ),
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Text(
                     if (stepIndex == steps.lastIndex) AppI18n.tr("common_start") else AppI18n.tr("common_next"),
-                    color = Color.Black,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = KairoMonoFont,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -3810,7 +3833,7 @@ private fun OnboardingTutorialDialog(onFinish: () -> Unit) {
         dismissButton = {
             if (stepIndex > 0) {
                 TextButton(onClick = { stepIndex-- }) {
-                    Text(AppI18n.tr("common_back"), color = HiFiColors.TextSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    Text(AppI18n.tr("common_back"), color = HiFiColors.TextSecondary, fontFamily = KairoMonoFont, fontSize = 11.sp)
                 }
             }
         }

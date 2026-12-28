@@ -172,6 +172,7 @@ private fun TelegramSetupAndTargetsView(
     var editingUsername by remember { mutableStateOf<String?>(null) }
 
     val tgMetrics = rememberKairoWindowMetrics()
+    val topInset = com.hifi.dacplayer.ui.LocalKairoTopBarInset.current
     Box(modifier = modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
@@ -179,7 +180,12 @@ private fun TelegramSetupAndTargetsView(
             .widthIn(max = tgMetrics.contentMaxWidth)
             .fillMaxHeight()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = if (tgMetrics.isNarrowPhone) 12.dp else 16.dp, vertical = 10.dp),
+            .padding(
+                start = if (tgMetrics.isNarrowPhone) 12.dp else 16.dp,
+                end = if (tgMetrics.isNarrowPhone) 12.dp else 16.dp,
+                top = topInset + 10.dp,
+                bottom = 10.dp
+            ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         TelegramDisclaimerBanner()
@@ -608,13 +614,19 @@ private fun TelegramMiniChatView(
     }
 
     val chatMetrics = rememberKairoWindowMetrics()
+    val topInset = com.hifi.dacplayer.ui.LocalKairoTopBarInset.current
     Box(modifier = modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = chatMetrics.contentMaxWidth)
             .fillMaxHeight()
-            .padding(horizontal = if (chatMetrics.isNarrowPhone) 10.dp else 14.dp, vertical = 8.dp),
+            .padding(
+                start = if (chatMetrics.isNarrowPhone) 10.dp else 14.dp,
+                end = if (chatMetrics.isNarrowPhone) 10.dp else 14.dp,
+                top = topInset + 8.dp,
+                bottom = 8.dp
+            ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Header

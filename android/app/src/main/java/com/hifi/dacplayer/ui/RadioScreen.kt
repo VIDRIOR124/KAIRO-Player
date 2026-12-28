@@ -262,17 +262,18 @@ fun RadioScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = if (radioMetrics.isNarrowPhone) 10.dp else 14.dp, vertical = 4.dp)
+            .padding(horizontal = if (radioMetrics.isNarrowPhone) 10.dp else 14.dp)
     ) {
+        val topInset = LocalKairoTopBarInset.current
         if (uiState.radioLoading && uiState.radioStations.isEmpty()) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().padding(top = topInset + 4.dp)) {
                 radioTopControls()
                 Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = HiFiColors.AccentNowPlaying, strokeWidth = 2.5.dp)
                 }
             }
         } else if (uiState.radioStations.isEmpty()) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().padding(top = topInset + 4.dp)) {
                 radioTopControls()
                 Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -296,7 +297,7 @@ fun RadioScreen(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 176.dp)
+                contentPadding = PaddingValues(top = topInset + 4.dp, bottom = 176.dp)
             ) {
                 item(key = "radio_top_hero", span = { GridItemSpan(maxLineSpan) }) {
                     radioTopControls()
@@ -629,7 +630,6 @@ private fun InteractiveRadioTunerDial(
         label = "fmTunerNeedle"
     )
 
-    val freqMhz = 88.1f + animatedFraction * (107.9f - 88.1f)
     val accent = HiFiColors.AccentNowPlaying
     val tickColor = HiFiColors.BorderStrong
 
@@ -649,6 +649,7 @@ private fun InteractiveRadioTunerDial(
         }
     }
 
+    val shownIdx = if (isScrubbing) previewIndex else activeIndex
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -659,7 +660,7 @@ private fun InteractiveRadioTunerDial(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = String.format(java.util.Locale.US, "%.1f FM", freqMhz),
+                text = if (stationsCount > 0) "CH ${shownIdx + 1}/$stationsCount" else "SINTONIZADOR",
                 color = accent,
                 fontFamily = KairoMonoFont,
                 fontSize = 10.sp,
@@ -667,11 +668,11 @@ private fun InteractiveRadioTunerDial(
             )
             Text(
                 text = if (isScrubbing) {
-                    "CH ${previewIndex + 1}/$stationsCount · $previewName"
+                    previewName
                 } else if (stationsCount > 1) {
-                    "CH ${activeIndex + 1}/$stationsCount · Desliza el dial"
+                    "Desliza o toca el dial"
                 } else {
-                    "Sintonizador FM"
+                    "Sintonizador en vivo"
                 },
                 color = if (isScrubbing) HiFiColors.TextPrimary else HiFiColors.TextMuted,
                 fontFamily = KairoMonoFont,
