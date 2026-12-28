@@ -21,8 +21,8 @@ android {
         applicationId = "com.hifi.dacplayer"
         minSdk = 26     // Android 8.0 — USB Host APIs stable
         targetSdk = 35
-        versionCode = 34
-        versionName = "0.7.0-alpha"
+        versionCode = 35
+        versionName = "0.7.1-alpha"
         base.archivesName.set("KAIROPlayer")
         buildConfigField("int", "TELEGRAM_API_ID", tgApiId.toString())
         buildConfigField("String", "TELEGRAM_API_HASH", "\"$tgApiHash\"")
@@ -139,6 +139,10 @@ dependencies {
     // TDLib (MTProto) prebuilt multi-ABI AAR + Kotlin Coroutines wrapper
     implementation("io.github.tdlib-android:core:0.1.7")
     implementation("io.github.tdlib-android:ktx:0.1.7")
+
+    // Unit tests (Design System Guard)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 
     // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")

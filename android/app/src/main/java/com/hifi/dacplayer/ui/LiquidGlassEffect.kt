@@ -45,6 +45,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hifi.dacplayer.ui.theme.HiFiColors
 import com.hifi.dacplayer.ui.theme.KairoDesignStore
+import com.hifi.dacplayer.ui.theme.KairoGlassLevel
+import com.hifi.dacplayer.ui.theme.KairoGlassTokens
 
 /**
  * Estado compartido de inclinación del dispositivo para que todos los planos
@@ -237,9 +239,11 @@ fun Modifier.kairoMaterialSurface(
     }
     val parallaxState = LocalKairoParallax.current
     val backdropState = LocalKairoBackdrop.current
+    val effectiveGlass = KairoGlassTokens.rememberEffectiveGlassLevel()
+    val effectiveGlassSpec = KairoGlassTokens.specFor(effectiveGlass)
     val canLiveBlur = useLiveBackdropBlur &&
         isGlassSurface &&
-        gLevel != "flat" &&
+        effectiveGlass != KairoGlassLevel.Flat &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         backdropState != null
     val blurLayer = if (canLiveBlur) rememberGraphicsLayer() else null
@@ -271,8 +275,7 @@ fun Modifier.kairoMaterialSurface(
                 h >= 4f
             ) {
                 val blurDp = when {
-                    gLevel == "liquid" -> 24.dp
-                    gLevel == "frosted" -> 18.dp
+                    effectiveGlass == KairoGlassLevel.Liquid || effectiveGlass == KairoGlassLevel.Frosted -> effectiveGlassSpec.blurDp
                     material == "liquid_glass" -> 22.dp
                     material == "glossy_2000s" -> 18.dp
                     material == "frosted_acrylic" -> 26.dp

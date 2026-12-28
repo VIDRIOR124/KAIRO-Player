@@ -146,7 +146,14 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.rememberModalBottomSheetState
+import com.hifi.dacplayer.ui.components.CustomizableSection
+import com.hifi.dacplayer.ui.components.MiniPlayerCustomizerMenu
+import com.hifi.dacplayer.ui.components.MiniPlayerTechChipsRow
+import com.hifi.dacplayer.ui.theme.KairoHapticTokens
+import com.hifi.dacplayer.ui.theme.KairoIconView
+import com.hifi.dacplayer.ui.theme.KairoIcons
 import com.hifi.dacplayer.ui.theme.KairoMonoFont
+import com.hifi.dacplayer.ui.theme.KairoMotionTokens
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.SwipeToDismissBox
@@ -4117,7 +4124,31 @@ private fun KairoFloatingMiniPlayer(
         else -> 0f
     }
 
+    val view = androidx.compose.ui.platform.LocalView.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val design = KairoDesignStore.config
+    val miniCfg = design.miniPlayerSection
+    val isCompactLayout = miniCfg.layoutStyle == "compact"
+    val showChipsRow = !isCompactLayout && !isLiveRadio && !isRemote && (track != null || dsd.isActive) && (
+        miniCfg.layoutStyle == "telemetry" || miniCfg.showChipFormat || miniCfg.showChipBitDepth || miniCfg.showChipSampleRate || miniCfg.showChipDac
+    )
+    val formatChipText = when {
+        dsd.isActive && dsd.container.isNotBlank() -> dsd.container.uppercase(java.util.Locale.US)
+        track != null && track.extension.isNotBlank() -> track.extension.uppercase(java.util.Locale.US)
+        else -> null
+    }
+    val bitDepthChipText = when {
+        dsd.isActive && dsd.nativeDsd -> "1-bit"
+        dsd.isActive && dsd.pcmBitsPerSample > 0 -> "${dsd.pcmBitsPerSample}-bit"
+        else -> null
+    }
+    val sampleRateChipText = when {
+        dsd.isActive && dsd.nativeDsd && dsd.dsdLabel.isNotBlank() -> dsd.dsdLabel
+        dsd.isActive && dsd.pcmSampleRate > 0 -> Uac2Capabilities.formatSampleRate(dsd.pcmSampleRate)
+        track != null && track.sampleRate > 0 -> Uac2Capabilities.formatSampleRate(track.sampleRate)
+        else -> null
+    }
+    val dacChipText = if (uiState.isDacConnected && !uiState.usingSystemOutput) "USB DAC" else "INT"
     val pillShape = RoundedCornerShape(if (design.isStudio) KairoRadii.Card else 24.dp)
     val dynAccent = HiFiColors.AccentNowPlaying
     val playCorner by animateDpAsState(
@@ -4126,7 +4157,7 @@ private fun KairoFloatingMiniPlayer(
             design.npPlayStyle == "circle" -> 20.dp
             else -> if (isPlayingNow) 12.dp else 20.dp
         },
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        animationSpec = KairoMotionTokens.snappyDp(),
         label = "miniPlayCorner"
     )
     // Solo agenda el Choreographer cuando realmente suena radio en vivo (GPU-7)
@@ -4150,7 +4181,11 @@ private fun KairoFloatingMiniPlayer(
     }
 
     val miniPScale = if (design.npParallaxEnabled) design.npParallaxStrength else 0f
-    Box(
+    CustomizableSection(
+        sectionTitle = "Mini-Player",
+        sectionSubtitle = "Mantén presionado para personalizar en vivo",
+        onClick = onExpand,
+        onReset = { KairoDesignStore.resetMiniPlayerSection(ctx) },
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 3.dp)
@@ -4160,219 +4195,270 @@ private fun KairoFloatingMiniPlayer(
                     translationX = -p.x * 2.5.dp.toPx() * miniPScale
                     translationY = -p.y * 1.2.dp.toPx() * miniPScale
                 }
-            }
-            .shadow(14.dp, pillShape, clip = false)
-            .kairoMaterialSurface(
-                shape = pillShape,
-                baseColor = HiFiColors.MiniPlayerBg,
-                accentTint = dynAccent,
-                elevated = true,
-                borderColor = if (uiState.isDacConnected && !uiState.usingSystemOutput) HiFiColors.AccentBitPerfect.copy(alpha = 0.48f) else HiFiColors.BorderSubtle,
-                useLiveBackdropBlur = true
-            )
-            .clickable { onExpand() }
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = if (!isLiveRadio && design.miniShowSeekbar) 2.dp else 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AnimatedContent(
-                    targetState = if (isLiveRadio) "rad_${uiState.activeRadioStation?.uuid}" else if (isRemote) "rem_${snap?.title}" else (track?.id ?: "none"),
-                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
-                    label = "miniArtFade"
-                ) { _ ->
-                    if (isLiveRadio) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(KairoRadii.Artwork))
-                                .background(HiFiColors.SurfaceElevated)
-                                .border(1.dp, HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Artwork)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (radioFavicon != null) {
-                                val rImg = remember(radioFavicon) { radioFavicon!!.asImageBitmap() }
-                                Image(
-                                    bitmap = rImg,
-                                    contentDescription = title,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize().padding(3.dp)
-                                )
-                            } else {
-                                Icon(Icons.Rounded.Radio, contentDescription = null, tint = HiFiColors.AccentError, modifier = Modifier.size(22.dp))
-                            }
-                        }
-                    } else if (isRemote && uiState.remoteArtwork != null) {
-                        val remoteImg = remember(uiState.remoteArtwork) { uiState.remoteArtwork.asImageBitmap() }
-                        Image(
-                            bitmap = remoteImg,
-                            contentDescription = title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(KairoRadii.Artwork))
-                                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(KairoRadii.Artwork))
-                        )
-                    } else {
-                        TrackArtwork(
-                            track = track,
-                            controller = controller,
-                            size = 42.dp,
-                            cornerRadius = KairoRadii.Artwork,
-                            decodePx = 128,
-                            showObi = false
-                        )
-                    }
+            },
+        menuContent = { _ ->
+            MiniPlayerCustomizerMenu(
+                cfg = miniCfg,
+                onUpdate = { transform ->
+                    KairoDesignStore.updateMiniPlayerSection(ctx, transform)
                 }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                AnimatedContent(
-                    targetState = title to subtitle,
-                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) },
-                    modifier = Modifier.weight(1f),
-                    label = "miniTitleFade"
-                ) { (t, s) ->
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = t,
-                            color = HiFiColors.TextPrimary,
-                            fontFamily = KairoActiveFont,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            if (isLiveRadio) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .graphicsLayer { alpha = liveDotAlpha }
-                                        .clip(CircleShape)
-                                        .background(HiFiColors.AccentError)
-                                )
+            )
+        }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(14.dp, pillShape, clip = false)
+                .kairoMaterialSurface(
+                    shape = pillShape,
+                    baseColor = HiFiColors.MiniPlayerBg,
+                    accentTint = dynAccent,
+                    elevated = true,
+                    borderColor = if (uiState.isDacConnected && !uiState.usingSystemOutput) HiFiColors.AccentBitPerfect.copy(alpha = 0.48f) else HiFiColors.BorderSubtle,
+                    useLiveBackdropBlur = true
+                )
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 10.dp,
+                            end = 6.dp,
+                            top = if (isCompactLayout) 5.dp else 6.dp,
+                            bottom = if ((!isLiveRadio && miniCfg.showSeekbar) || showChipsRow) 2.dp else if (isCompactLayout) 5.dp else 6.dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AnimatedContent(
+                        targetState = if (isLiveRadio) "rad_${uiState.activeRadioStation?.uuid}" else if (isRemote) "rem_${snap?.title}" else (track?.id ?: "none"),
+                        transitionSpec = { fadeIn(KairoMotionTokens.FadeIn) togetherWith fadeOut(KairoMotionTokens.FadeOut) },
+                        label = "miniArtFade"
+                    ) { _ ->
+                        if (isLiveRadio) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (isCompactLayout) 38.dp else 42.dp)
+                                    .clip(RoundedCornerShape(KairoRadii.Artwork))
+                                    .background(HiFiColors.SurfaceElevated)
+                                    .border(1.dp, HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Artwork)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (radioFavicon != null) {
+                                    val rImg = remember(radioFavicon) { radioFavicon!!.asImageBitmap() }
+                                    Image(
+                                        bitmap = rImg,
+                                        contentDescription = title,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize().padding(3.dp)
+                                    )
+                                } else {
+                                    KairoIconView(icon = KairoIcons.Radio, tint = HiFiColors.AccentError, modifier = Modifier.size(22.dp))
+                                }
                             }
+                        } else if (isRemote && uiState.remoteArtwork != null) {
+                            val remoteImg = remember(uiState.remoteArtwork) { uiState.remoteArtwork.asImageBitmap() }
+                            Image(
+                                bitmap = remoteImg,
+                                contentDescription = title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(if (isCompactLayout) 38.dp else 42.dp)
+                                    .clip(RoundedCornerShape(KairoRadii.Artwork))
+                                    .border(1.dp, HiFiColors.BorderSubtle, RoundedCornerShape(KairoRadii.Artwork))
+                            )
+                        } else {
+                            TrackArtwork(
+                                track = track,
+                                controller = controller,
+                                size = if (isCompactLayout) 38.dp else 42.dp,
+                                cornerRadius = KairoRadii.Artwork,
+                                decodePx = 128,
+                                showObi = false
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    AnimatedContent(
+                        targetState = title to subtitle,
+                        transitionSpec = { fadeIn(KairoMotionTokens.FadeIn) togetherWith fadeOut(KairoMotionTokens.FadeOut) },
+                        modifier = Modifier.weight(1f),
+                        label = "miniTitleFade"
+                    ) { (t, s) ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = if (isLiveRadio) "EN VIVO · $s" else s,
-                                color = when {
-                                    isLiveRadio -> HiFiColors.TextSecondary
-                                    isRemote -> HiFiColors.AccentBitPerfect
-                                    else -> HiFiColors.TextSecondary
-                                },
-                                fontSize = 11.sp,
+                                text = t,
+                                color = HiFiColors.TextPrimary,
+                                fontFamily = KairoActiveFont,
+                                fontSize = if (isCompactLayout) 13.sp else 13.5.sp,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (isLiveRadio) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .graphicsLayer { alpha = liveDotAlpha }
+                                            .clip(CircleShape)
+                                            .background(HiFiColors.AccentError)
+                                    )
+                                }
+                                Text(
+                                    text = if (isLiveRadio) "EN VIVO · $s" else s,
+                                    color = when {
+                                        isLiveRadio -> HiFiColors.TextSecondary
+                                        isRemote -> HiFiColors.AccentBitPerfect
+                                        else -> HiFiColors.TextSecondary
+                                    },
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    // Asymmetric connected transport group (Prev | Wide Primary Play Pill | Next)
+                    val sideEnabledPrev = isLiveRadio || isRemote || uiState.hasPrevInQueue || uiState.sacdAlbum != null
+                    val sideEnabledNext = isLiveRadio || isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null
+                    val prevShape = if (design.isStudio) RoundedCornerShape(KairoRadii.Control) else RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp, topEnd = 7.dp, bottomEnd = 7.dp)
+                    val nextShape = if (design.isStudio) RoundedCornerShape(KairoRadii.Control) else RoundedCornerShape(topStart = 7.dp, bottomStart = 7.dp, topEnd = 18.dp, bottomEnd = 18.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (miniCfg.showPrevNext) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 32.dp, height = 36.dp)
+                                    .clip(prevShape)
+                                    .background(HiFiColors.SurfaceContainer)
+                                    .clickable(enabled = sideEnabledPrev) {
+                                        KairoHapticTokens.tick(view)
+                                        controller.skipPrevious()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                KairoIconView(
+                                    icon = KairoIcons.SkipPrevious,
+                                    tint = if (sideEnabledPrev) HiFiColors.TextPrimary else HiFiColors.TextMuted,
+                                    contentDescriptionOverride = if (isLiveRadio) "Estación anterior" else "Pista anterior",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .width(if (design.isStudio) 40.dp else 46.dp)
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(playCorner))
+                                .background(dynAccent)
+                                .clickable(enabled = isRemote || dsd.isActive || track != null) {
+                                    KairoHapticTokens.tick(view)
+                                    controller.togglePlayPause()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            KairoIconView(
+                                icon = if (isPlayingNow) KairoIcons.Pause else KairoIcons.Play,
+                                tint = HiFiColors.AccentOnFill,
+                                contentDescriptionOverride = "Reproducir o pausar",
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+
+                        if (miniCfg.showPrevNext) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 32.dp, height = 36.dp)
+                                    .clip(nextShape)
+                                    .background(HiFiColors.SurfaceContainer)
+                                    .clickable(enabled = sideEnabledNext) {
+                                        KairoHapticTokens.tick(view)
+                                        controller.skipNext()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                KairoIconView(
+                                    icon = KairoIcons.SkipNext,
+                                    tint = if (sideEnabledNext) HiFiColors.TextPrimary else HiFiColors.TextMuted,
+                                    contentDescriptionOverride = if (isLiveRadio) "Siguiente estación" else "Siguiente pista",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (miniCfg.showQueue) {
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    KairoHapticTokens.tick(view)
+                                    onOpenQueue()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            KairoIconView(
+                                icon = KairoIcons.Queue,
+                                tint = HiFiColors.TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
 
-                // Asymmetric connected transport group (Prev | Wide Primary Play Pill | Next)
-                val sideEnabledPrev = isLiveRadio || isRemote || uiState.hasPrevInQueue || uiState.sacdAlbum != null
-                val sideEnabledNext = isLiveRadio || isRemote || uiState.hasNextInQueue || uiState.sacdAlbum != null
-                val prevShape = if (design.isStudio) RoundedCornerShape(KairoRadii.Control) else RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp, topEnd = 7.dp, bottomEnd = 7.dp)
-                val nextShape = if (design.isStudio) RoundedCornerShape(KairoRadii.Control) else RoundedCornerShape(topStart = 7.dp, bottomStart = 7.dp, topEnd = 18.dp, bottomEnd = 18.dp)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                // Chips técnicos modulares configurables por pulsación larga
+                AnimatedVisibility(
+                    visible = showChipsRow && miniCfg.layoutStyle != "compact",
+                    enter = fadeIn(KairoMotionTokens.FadeIn) + expandVertically(KairoMotionTokens.snappySpec()),
+                    exit = fadeOut(KairoMotionTokens.FadeOut) + shrinkVertically(KairoMotionTokens.snappySpec())
                 ) {
-                    if (design.miniShowPrevNext) {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 32.dp, height = 36.dp)
-                                .clip(prevShape)
-                                .background(HiFiColors.SurfaceContainer)
-                                .clickable(enabled = sideEnabledPrev) { controller.skipPrevious() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SkipPrevious,
-                                contentDescription = if (isLiveRadio) "Estación anterior" else "Pista anterior",
-                                tint = if (sideEnabledPrev) HiFiColors.TextPrimary else HiFiColors.TextMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .width(if (design.isStudio) 40.dp else 46.dp)
-                            .height(38.dp)
-                            .clip(RoundedCornerShape(playCorner))
-                            .background(dynAccent)
-                            .clickable(enabled = isRemote || dsd.isActive || track != null) { controller.togglePlayPause() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isPlayingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = "Reproducir o pausar",
-                            tint = HiFiColors.AccentOnFill,
-                            modifier = Modifier.size(21.dp)
+                    MiniPlayerTechChipsRow(
+                        cfg = miniCfg,
+                        formatText = formatChipText,
+                        bitDepthText = bitDepthChipText,
+                        sampleRateText = sampleRateChipText,
+                        dacLabel = dacChipText,
+                        isDsd = dsd.isActive && dsd.nativeDsd,
+                        isBitPerfect = uiState.isDacConnected && !uiState.usingSystemOutput,
+                        modifier = Modifier.padding(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = 2.dp,
+                            bottom = if (!isLiveRadio && miniCfg.showSeekbar) 1.dp else 6.dp
                         )
-                    }
-
-                    if (design.miniShowPrevNext) {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 32.dp, height = 36.dp)
-                                .clip(nextShape)
-                                .background(HiFiColors.SurfaceContainer)
-                                .clickable(enabled = sideEnabledNext) { controller.skipNext() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SkipNext,
-                                contentDescription = if (isLiveRadio) "Siguiente estación" else "Siguiente pista",
-                                tint = if (sideEnabledNext) HiFiColors.TextPrimary else HiFiColors.TextMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                    )
                 }
 
-                if (design.miniShowQueue) {
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Box(
+                // Barra de progreso interactiva (toca o arrastra para adelantar/retroceder; oculta en Radio)
+                AnimatedVisibility(
+                    visible = !isLiveRadio && miniCfg.showSeekbar,
+                    enter = fadeIn(KairoMotionTokens.FadeIn) + expandVertically(KairoMotionTokens.snappySpec()),
+                    exit = fadeOut(KairoMotionTokens.FadeOut) + shrinkVertically(KairoMotionTokens.snappySpec())
+                ) {
+                    MiniPlayerProgressBar(
+                        controller = controller,
+                        isRemote = isRemote,
+                        remotePosMs = snap?.positionMs ?: 0L,
+                        remoteDurMs = snap?.durationMs ?: 0L,
+                        localDurationSec = dsd.durationSeconds,
+                        accentColor = if (isRemote) HiFiColors.AccentBitPerfect else dynAccent,
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable { onOpenQueue() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = "Cola de reproducción",
-                            tint = HiFiColors.TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 2.dp)
+                    )
                 }
-            }
-
-            // Barra de progreso interactiva (toca o arrastra para adelantar/retroceder; oculta en Radio)
-            AnimatedVisibility(
-                visible = !isLiveRadio && design.miniShowSeekbar,
-                enter = fadeIn(tween(180)) + expandVertically(tween(180)),
-                exit = fadeOut(tween(120)) + shrinkVertically(tween(140))
-            ) {
-                MiniPlayerProgressBar(
-                    controller = controller,
-                    isRemote = isRemote,
-                    remotePosMs = snap?.positionMs ?: 0L,
-                    remoteDurMs = snap?.durationMs ?: 0L,
-                    localDurationSec = dsd.durationSeconds,
-                    accentColor = if (isRemote) HiFiColors.AccentBitPerfect else dynAccent,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 2.dp)
-                )
             }
         }
     }

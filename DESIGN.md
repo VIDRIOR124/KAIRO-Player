@@ -28,3 +28,18 @@ Ninguna vista debe usar colores hexadecimales literales para superficies, bordes
 - **Rendimiento:** sostener `≥ 160 FPS` en monitor de 165 Hz (`--bench-waveform`), `0` warnings en `qt_diag.log` y `FrameAnimation` pausado cuando no hay reproducción o la ventana está minimizada.
 - **Accesibilidad:** contraste WCAG 2.2 AA `≥ 4.5:1` en texto, `≥ 3:1` en controles interactivos y glifos redundantes junto al color en estados de audio (`◆ DSD`, `▲ HR`, `● BP`, `● LIVE`).
 - **Identidad propia:** conservar siempre visibles y protagonistas el Signal Path LED interactivo, las Bandas Obi japonesas Showa, el Dial Analógico de Radio, los modos Vinilo/Casete y el Ecualizador Paramétrico de 64 bits.
+
+## 5. Sistema de Diseño Android (Jetpack Compose)
+Fuente única de verdad en `android/app/src/main/java/com/hifi/dacplayer/ui/theme/KairoTokens.kt` + `HiFiTheme.kt`:
+- **`KairoMotionTokens`:** resortes físicos nombrados (`Snappy` `dampingRatio = 1.0`, `Expressive` `dampingRatio = 0.88`, `FadeIn` `180 ms`, `FadeOut` `150 ms` solo para opacidad), respetando `animationsMode == "reduced"`.
+- **`KairoGlassTokens`:** 3 niveles cerrados (`Flat`, `Frosted`, `Liquid`) con borde especular fino (`0.5–1 dp`) y degradación automática a `Flat` en Android < 12 o cuando `PowerManager.isPowerSaveMode` está activo.
+- **`KairoHapticTokens`:** helpers centralizados (`tick`, `longPress`, `confirm`).
+- **`KairoIcons`:** catálogo semántico único (`Icons.Rounded.*` + `AutoMirrored.Rounded.*`) con `contentDescription` obligatorio vía `KairoIconView`.
+- **Personalización contextual (`CustomizableSection`):** pulsación larga de `380 ms` con escala `0.96f` + overlay flotante con mini-vistas previas visuales + *Restablecer sección*. Se persiste dentro del mismo `KairoDesignConfig` (`mini_player_section_json`, incluyendo chips técnicos modulares `FLAC / DSD`, `24-bit`, `kHz`, `DAC`).
+- **Prohibiciones (protegidas por `DesignSystemGuardTest.kt`):**
+  - Prohibidos colores `Color(0x...)` literales o radios sueltos fuera del tema en archivos nuevos/migrados.
+  - Prohibidos `tween(...)` para transiciones físicas fuera de `KairoMotionTokens`.
+  - Prohibidos contadores de tiempo sin `fontFeatureSettings = "tnum"`.
+  - Prohibidas cargas de carátulas sin redimensionar al tamaño real del contenedor.
+  - Prohibidos botones de ícono sin `contentDescription`.
+  - Prohibido tocar o bloquear el hilo de audio en NDK C/C++ desde la UI.

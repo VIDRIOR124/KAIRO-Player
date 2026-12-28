@@ -153,6 +153,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
+import com.hifi.dacplayer.ui.theme.KairoMonoFont
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -1518,9 +1519,10 @@ fun NowPlayingScreen(
                         ) {
                             Text(
                                 text = formatDurationSeconds(displayPos),
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = KairoMonoFont,
                                 fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.60f)
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                color = HiFiColors.TextSecondary
                             )
 
                             if (design.npShowQualityBadge) {
@@ -1567,9 +1569,10 @@ fun NowPlayingScreen(
 
                             Text(
                                 text = "-${formatDurationSeconds((duration - displayPos).coerceAtLeast(0.0))}",
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = KairoMonoFont,
                                 fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.60f)
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                color = HiFiColors.TextSecondary
                             )
                         }
                     }

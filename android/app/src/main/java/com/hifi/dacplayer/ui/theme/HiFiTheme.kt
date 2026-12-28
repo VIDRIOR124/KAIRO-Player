@@ -6,9 +6,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.json.JSONObject
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -165,6 +167,61 @@ val KairoTypography = buildKairoTypography("sans")
 val KairoMonoTypography = buildKairoTypography("mono")
 
 /**
+ * Configuración modular serializable en JSON para el Mini-Player (prueba piloto de CustomizableSection).
+ */
+@Immutable
+data class MiniPlayerSectionConfig(
+    val layoutStyle: String = "studio",         // compact | studio | telemetry
+    val showPrevNext: Boolean = true,
+    val showSeekbar: Boolean = true,
+    val showQueue: Boolean = true,
+    val showChipFormat: Boolean = true,
+    val showChipBitDepth: Boolean = true,
+    val showChipSampleRate: Boolean = true,
+    val showChipDac: Boolean = false
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("layoutStyle", layoutStyle)
+        put("showPrevNext", showPrevNext)
+        put("showSeekbar", showSeekbar)
+        put("showQueue", showQueue)
+        put("showChipFormat", showChipFormat)
+        put("showChipBitDepth", showChipBitDepth)
+        put("showChipSampleRate", showChipSampleRate)
+        put("showChipDac", showChipDac)
+    }
+
+    companion object {
+        fun fromJson(
+            obj: JSONObject?,
+            fallbackPrevNext: Boolean = true,
+            fallbackSeekbar: Boolean = true,
+            fallbackQueue: Boolean = true
+        ): MiniPlayerSectionConfig {
+            if (obj == null) {
+                return MiniPlayerSectionConfig(
+                    showPrevNext = fallbackPrevNext,
+                    showSeekbar = fallbackSeekbar,
+                    showQueue = fallbackQueue
+                )
+            }
+            val rawLayout = obj.optString("layoutStyle", "studio")
+            val safeLayout = if (rawLayout == "compact" || rawLayout == "studio" || rawLayout == "telemetry") rawLayout else "studio"
+            return MiniPlayerSectionConfig(
+                layoutStyle = safeLayout,
+                showPrevNext = obj.optBoolean("showPrevNext", fallbackPrevNext),
+                showSeekbar = obj.optBoolean("showSeekbar", fallbackSeekbar),
+                showQueue = obj.optBoolean("showQueue", fallbackQueue),
+                showChipFormat = obj.optBoolean("showChipFormat", true),
+                showChipBitDepth = obj.optBoolean("showChipBitDepth", true),
+                showChipSampleRate = obj.optBoolean("showChipSampleRate", true),
+                showChipDac = obj.optBoolean("showChipDac", false)
+            )
+        }
+    }
+}
+
+/**
  * Full persisted design configuration for the live Android Design Studio.
  */
 data class KairoDesignConfig(
@@ -184,6 +241,7 @@ data class KairoDesignConfig(
     val miniShowPrevNext: Boolean = true,
     val miniShowSeekbar: Boolean = true,
     val miniShowQueue: Boolean = true,
+    val miniPlayerSection: MiniPlayerSectionConfig = MiniPlayerSectionConfig(),
     val npLayoutStyle: String = "classic_card",     // immersive_bleed | tonal_poster | sheet_drawer | classic_card | vinyl_stage | cassette_deck | bento_studio | compact_deck | cyber_hud | pixel_retro
     val npSeekbarStyle: String = "smooth_pill",     // smooth_pill | pill_stem | dotted_rail | squiggly_wave | needle_bar | segmented_bars | pixel_blocks | neon_glow | dual_wave | vu_leds | gradient_ribbon | retro_track
     val npSeekbarThicknessDp: Float = 4f,           // 2f..10f
@@ -251,6 +309,24 @@ object KairoDesignStore {
         }
         val savedGlassLevel = sp.getString("glass_level", "frosted")
             ?.takeIf { it == "flat" || it == "frosted" || it == "liquid" } ?: "frosted"
+        val legacyPrevNext = sp.getBoolean("mini_show_prev_next", true)
+        val legacySeekbar = sp.getBoolean("mini_show_seekbar", true)
+        val legacyQueue = sp.getBoolean("mini_show_queue", true)
+        val miniJsonRaw = sp.getString("mini_player_section_json", null)
+        val miniSection = try {
+            MiniPlayerSectionConfig.fromJson(
+                if (miniJsonRaw.isNullOrBlank()) null else JSONObject(miniJsonRaw),
+                fallbackPrevNext = legacyPrevNext,
+                fallbackSeekbar = legacySeekbar,
+                fallbackQueue = legacyQueue
+            )
+        } catch (_: Exception) {
+            MiniPlayerSectionConfig(
+                showPrevNext = legacyPrevNext,
+                showSeekbar = legacySeekbar,
+                showQueue = legacyQueue
+            )
+        }
         config = KairoDesignConfig(
             presetId = savedPreset,
             styleArchitecture = migratedArch,
@@ -265,9 +341,10 @@ object KairoDesignStore {
             navLabelMode = sp.getString("nav_label_mode", "active_only") ?: "active_only",
             hideChromeOnScroll = sp.getBoolean("hide_chrome_on_scroll", true),
             hideBottomBarOnScroll = false,
-            miniShowPrevNext = sp.getBoolean("mini_show_prev_next", true),
-            miniShowSeekbar = sp.getBoolean("mini_show_seekbar", true),
-            miniShowQueue = sp.getBoolean("mini_show_queue", true),
+            miniShowPrevNext = miniSection.showPrevNext,
+            miniShowSeekbar = miniSection.showSeekbar,
+            miniShowQueue = miniSection.showQueue,
+            miniPlayerSection = miniSection,
             npLayoutStyle = sp.getString("np_layout_style", "classic_card") ?: "classic_card",
             npSeekbarStyle = sp.getString("np_seekbar_style", "smooth_pill") ?: "smooth_pill",
             npSeekbarThicknessDp = sp.getFloat("np_seekbar_thickness_dp", 4f).coerceIn(2f, 10f),
@@ -309,6 +386,25 @@ object KairoDesignStore {
         }
         config = next
         persist(context, next)
+    }
+
+    fun updateMiniPlayerSection(
+        context: Context,
+        transform: (MiniPlayerSectionConfig) -> MiniPlayerSectionConfig
+    ) {
+        update(context) { cur ->
+            val updated = transform(cur.miniPlayerSection)
+            cur.copy(
+                miniPlayerSection = updated,
+                miniShowPrevNext = updated.showPrevNext,
+                miniShowSeekbar = updated.showSeekbar,
+                miniShowQueue = updated.showQueue
+            )
+        }
+    }
+
+    fun resetMiniPlayerSection(context: Context) {
+        updateMiniPlayerSection(context) { MiniPlayerSectionConfig() }
     }
 
     fun applyStyleArchitecture(context: Context, archId: String) {
@@ -692,9 +788,10 @@ object KairoDesignStore {
             .putString("nav_label_mode", c.navLabelMode)
             .putBoolean("hide_chrome_on_scroll", c.hideChromeOnScroll)
             .putBoolean("hide_bottom_bar_on_scroll", false)
-            .putBoolean("mini_show_prev_next", c.miniShowPrevNext)
-            .putBoolean("mini_show_seekbar", c.miniShowSeekbar)
-            .putBoolean("mini_show_queue", c.miniShowQueue)
+            .putBoolean("mini_show_prev_next", c.miniPlayerSection.showPrevNext)
+            .putBoolean("mini_show_seekbar", c.miniPlayerSection.showSeekbar)
+            .putBoolean("mini_show_queue", c.miniPlayerSection.showQueue)
+            .putString("mini_player_section_json", c.miniPlayerSection.toJson().toString())
             .putString("np_layout_style", c.npLayoutStyle)
             .putString("np_seekbar_style", c.npSeekbarStyle)
             .putFloat("np_seekbar_thickness_dp", c.npSeekbarThicknessDp)
