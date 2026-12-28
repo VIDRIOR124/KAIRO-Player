@@ -40,3 +40,7 @@ ui_backup_liquid_glass/
 
 # Local-only Xbox port (excluded from GitHub)
 xbox/
+
+# Parallel Qt 6 Quick prototype build outputs
+desktop-qt/build/
+desktop-qt/dist/

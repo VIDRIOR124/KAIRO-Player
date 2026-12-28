@@ -1,0 +1,32 @@
+<RCC>
+    <qresource prefix="/">
+        <file>qml/qmldir</file>
+        <file>qml/KairoTheme.qml</file>
+        <file>qml/KairoSurface.qml</file>
+        <file>qml/KairoIconGlyphs.js</file>
+        <file>qml/KairoIcon.qml</file>
+        <file>qml/KairoButton.qml</file>
+        <file>qml/KairoNavItem.qml</file>
+        <file>qml/KairoEmptyState.qml</file>
+        <file>qml/KairoSeekbar.qml</file>
+        <file>qml/KairoQrCode.qml</file>
+        <file>qml/ComponentShowcaseView.qml</file>
+        <file>qml/SmoothWheel.qml</file>
+        <file>qml/TitleBar.qml</file>
+        <file>qml/SignalPathBar.qml</file>
+        <file>qml/FloatingPill.qml</file>
+        <file>qml/MiniPlayerView.qml</file>
+        <file>qml/HomeView.qml</file>
+        <file>qml/LibraryView.qml</file>
+        <file>qml/RadioView.qml</file>
+        <file>qml/NetworkView.qml</file>
+        <file>qml/DesignStudioView.qml</file>
+        <file>qml/DacEqView.qml</file>
+        <file>qml/ConnectView.qml</file>
+        <file>qml/ReposView.qml</file>
+        <file>qml/NowPlayingView.qml</file>
+        <file>qml/Modals.qml</file>
+        <file>qml/SettingsModal.qml</file>
+        <file>qml/Main.qml</file>
+    </qresource>
+</RCC>

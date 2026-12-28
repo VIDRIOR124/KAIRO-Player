@@ -1,0 +1,21 @@
+<RCC>
+    <qresource prefix="/fonts">
+        <file>fonts/ibm_plex_sans_regular.ttf</file>
+        <file>fonts/ibm_plex_sans_semibold.ttf</file>
+        <file>fonts/ibm_plex_sans_bold.ttf</file>
+        <file>fonts/poppins_regular.ttf</file>
+        <file>fonts/poppins_semibold.ttf</file>
+        <file>fonts/poppins_bold.ttf</file>
+        <file>fonts/pt_serif_regular.ttf</file>
+        <file>fonts/pt_serif_bold.ttf</file>
+        <file>fonts/jetbrains_mono_medium.ttf</file>
+        <file>fonts/chakra_petch_regular.ttf</file>
+        <file>fonts/chakra_petch_bold.ttf</file>
+        <file>fonts/russo_one_regular.ttf</file>
+        <file>fonts/silkscreen_regular.ttf</file>
+        <file>fonts/silkscreen_bold.ttf</file>
+        <file>fonts/press_start_2p_regular.ttf</file>
+        <file>fonts/vt323_regular.ttf</file>
+        <file>fonts/kairo_symbols_rounded.ttf</file>
+    </qresource>
+</RCC>

@@ -22,6 +22,9 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 
+namespace kairo::qt { class KairoQtBridge; }
+namespace kairo::slint_ui { class KairoSlintBridge; }
+
 namespace hifi::native {
 
 struct WindowHooks {
@@ -115,18 +118,20 @@ struct GearProfile {
 };
 
 class AppBackend {
+    friend class ::kairo::qt::KairoQtBridge;
+    friend class ::kairo::slint_ui::KairoSlintBridge;
 public:
     static constexpr int kDiscoveryPort = 47820;
     static constexpr int kHttpPort      = 47821;
     static constexpr size_t kHttpWorkerCount = 12;
     static constexpr int kMaxSseClients = 4;
-    static constexpr const char* kAppVersion = "0.6.0-alpha";
+    static constexpr const char* kAppVersion = "0.7.0-alpha";
     static constexpr const char* kGithubRepo = "VIDRIOR124/KAIRO-Player";
 
     AppBackend(std::string ui_dir, WindowHooks hooks);
     ~AppBackend();
 
-    bool start();
+    bool start(bool allow_no_network_fallback = false);
     void stop();
 
     void handle_media_key(const std::string& action); // "toggle", "next", "prev", "stop", "vol_up", "vol_down"

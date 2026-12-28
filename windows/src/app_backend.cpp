@@ -332,7 +332,7 @@ AppBackend::~AppBackend() {
     stop();
 }
 
-bool AppBackend::start() {
+bool AppBackend::start(bool allow_no_network_fallback) {
 #ifdef _WIN32
     WSADATA wsa{};
     WSAStartup(MAKEWORD(2, 2), &wsa);
@@ -364,31 +364,39 @@ bool AppBackend::start() {
     engine_.set_eq_config(eq_enabled_, eq_preamp_db_, eq_bands_);
 
     // Crear socket HTTP (puerto 47821)
+    bool net_ok = false;
     SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (ls == INVALID_SOCKET) return false;
-    int yes = 1;
-    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&yes), sizeof(yes));
+    if (ls != INVALID_SOCKET) {
+        int yes = 1;
+        setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&yes), sizeof(yes));
 
-    sockaddr_in addr{};
-    addr.sin_family      = AF_INET;
-    addr.sin_addr.s_addr = INADDR_ANY;
-    addr.sin_port        = htons(static_cast<u_short>(kHttpPort));
-    if (bind(ls, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR ||
-        listen(ls, SOMAXCONN) == SOCKET_ERROR)
-    {
-        closesocket(ls);
+        sockaddr_in addr{};
+        addr.sin_family      = AF_INET;
+        addr.sin_addr.s_addr = INADDR_ANY;
+        addr.sin_port        = htons(static_cast<u_short>(kHttpPort));
+        if (bind(ls, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != SOCKET_ERROR &&
+            listen(ls, SOMAXCONN) != SOCKET_ERROR)
+        {
+            listen_sock_ = static_cast<uintptr_t>(ls);
+            net_ok = true;
+        } else {
+            closesocket(ls);
+        }
+    }
+    if (!net_ok && !allow_no_network_fallback) {
         return false;
     }
-    listen_sock_ = static_cast<uintptr_t>(ls);
 
     running_.store(true, std::memory_order_release);
-    http_workers_.reserve(kHttpWorkerCount);
-    for (size_t i = 0; i < kHttpWorkerCount; ++i) {
-        http_workers_.emplace_back(&AppBackend::http_worker_loop, this);
+    if (net_ok) {
+        http_workers_.reserve(kHttpWorkerCount);
+        for (size_t i = 0; i < kHttpWorkerCount; ++i) {
+            http_workers_.emplace_back(&AppBackend::http_worker_loop, this);
+        }
+        http_thread_    = std::thread(&AppBackend::http_server_loop, this);
+        udp_rx_thread_  = std::thread(&AppBackend::udp_listener_loop, this);
+        udp_tx_thread_  = std::thread(&AppBackend::udp_broadcaster_loop, this);
     }
-    http_thread_    = std::thread(&AppBackend::http_server_loop, this);
-    udp_rx_thread_  = std::thread(&AppBackend::udp_listener_loop, this);
-    udp_tx_thread_  = std::thread(&AppBackend::udp_broadcaster_loop, this);
     monitor_thread_ = std::thread(&AppBackend::monitor_loop, this);
 
     // Escaneo incremental en segundo plano si la biblioteca está vacía o para detectar archivos nuevos
@@ -521,7 +529,17 @@ void AppBackend::load_integrations_config() {
                             td.deviceId = o.value("deviceId", it.key());
                             td.deviceName = o.value("deviceName", td.deviceId);
                             td.token = o.value("token", "");
-                            if (!td.token.empty()) trusted_incoming_[td.deviceId] = std::move(td);
+                            if (!td.token.empty()) {
+                                // Deduplicate trusted devices by deviceName when deviceId changed across reinstalls
+                                for (auto dup = trusted_incoming_.begin(); dup != trusted_incoming_.end(); ) {
+                                    if (dup->second.deviceName == td.deviceName && dup->first != td.deviceId) {
+                                        dup = trusted_incoming_.erase(dup);
+                                    } else {
+                                        ++dup;
+                                    }
+                                }
+                                trusted_incoming_[td.deviceId] = std::move(td);
+                            }
                         }
                     }
                 }
