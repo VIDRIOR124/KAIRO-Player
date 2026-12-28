@@ -405,13 +405,14 @@ fun NowPlayingScreen(
     val outputName = when {
         isRemote -> uiState.activeRemotePeer?.deviceName ?: "PC"
         uiState.connectionState is DacConnectionState.Connected -> uiState.connectionState.info.productName
+        uiState.systemOutput.deviceName == "Phone Speaker" -> AppI18n.tr("output_phone_speaker")
         else -> uiState.systemOutput.deviceName
     }
 
     val displayTitle = when {
         isRemote -> snap?.title?.ifBlank { uiState.activeRemotePeer?.deviceName } ?: "HiFi Connect"
         isLiveRadio -> uiState.activeRadioStation?.name?.ifBlank { track?.title } ?: track?.title ?: "Radio en vivo"
-        else -> activeIsoTrack?.title ?: track?.title ?: "Not Playing"
+        else -> activeIsoTrack?.title ?: track?.title ?: AppI18n.tr("np_not_playing")
     }
     val displayArtist = when {
         isRemote -> snap?.artist?.ifBlank { uiState.activeRemotePeer?.deviceName } ?: "PC"

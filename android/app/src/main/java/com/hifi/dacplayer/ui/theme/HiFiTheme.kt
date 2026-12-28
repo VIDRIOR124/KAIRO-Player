@@ -839,22 +839,53 @@ object HiFiColors {
             _dynamicAccent.value = null
             return
         }
-        val scaled = try {
-            Bitmap.createScaledBitmap(bmp, 20, 20, true)
+        val swSrc = try {
+            if (bmp.config == Bitmap.Config.HARDWARE) {
+                bmp.copy(Bitmap.Config.ARGB_8888, false)
+            } else {
+                bmp
+            }
         } catch (_: Throwable) {
             _activeArtworkLuminance.value = 0.08f
             _dynamicAccent.value = null
             return
         }
+        val scaled = try {
+            Bitmap.createScaledBitmap(swSrc, 32, 32, true)
+        } catch (_: Throwable) {
+            if (swSrc !== bmp) swSrc.recycle()
+            _activeArtworkLuminance.value = 0.08f
+            _dynamicAccent.value = null
+            return
+        }
+
+        val wPx = scaled.width
+        val hPx = scaled.height
+        val pixels = IntArray(wPx * hPx)
+        try {
+            scaled.getPixels(pixels, 0, wPx, 0, 0, wPx, hPx)
+        } catch (_: Throwable) {
+            if (scaled !== swSrc) scaled.recycle()
+            if (swSrc !== bmp) swSrc.recycle()
+            _activeArtworkLuminance.value = 0.08f
+            _dynamicAccent.value = null
+            return
+        }
+        if (scaled !== swSrc) scaled.recycle()
+        if (swSrc !== bmp) swSrc.recycle()
+
         var sumLum = 0.0
-        var count = 0
-        var bestScore = -1f
-        var bestR = 242
-        var bestG = 107
-        var bestB = 58
-        for (y in 0 until scaled.height) {
-            for (x in 0 until scaled.width) {
-                val px = scaled.getPixel(x, y)
+        val count = pixels.size
+        val binW = FloatArray(24)
+        val binSin = DoubleArray(24)
+        val binCos = DoubleArray(24)
+        val binC = DoubleArray(24)
+        var chromaticPixels = 0
+
+        for (y in 0 until hPx) {
+            val rowOff = y * wPx
+            for (x in 0 until wPx) {
+                val px = pixels[rowOff + x]
                 val r = (px shr 16) and 0xFF
                 val g = (px shr 8) and 0xFF
                 val b = px and 0xFF
@@ -863,64 +894,114 @@ object HiFiColors {
                 val bl = srgbToLinear(b / 255f)
                 val yLin = 0.2126f * rl + 0.7152f * gl + 0.0722f * bl
                 sumLum += yLin.toDouble()
-                count++
 
-                val mx = max(r, max(g, b))
-                val mn = min(r, min(g, b))
-                val sat = if (mx > 0) (mx - mn).toFloat() / mx.toFloat() else 0f
-                val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
-                val score = sat * 1.65f + (1f - abs(lum - 0.50f)) * 0.9f
-                if (lum in 0.14f..0.86f && score > bestScore) {
-                    bestScore = score
-                    bestR = r; bestG = g; bestB = b
-                }
+                // Conversión sRGB lineal -> OKLab para histograma perceptual de 24 bins
+                val l = cbrt((0.4122214708f * rl + 0.5363325363f * gl + 0.0514459929f * bl).toDouble()).toFloat()
+                val m = cbrt((0.2119034982f * rl + 0.6806995451f * gl + 0.1073969566f * bl).toDouble()).toFloat()
+                val s = cbrt((0.0883024619f * rl + 0.2817188376f * gl + 0.6299787005f * bl).toDouble()).toFloat()
+                val okL = 0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s
+                val okA = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s
+                val okB = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s
+                val okC = kotlin.math.sqrt(okA * okA + okB * okB)
+
+                // Descartar neutros, negros profundos y blancos quemados
+                if (okL < 0.16f || okL > 0.94f || okC < 0.045f) continue
+
+                val hRad = atan2(okB.toDouble(), okA.toDouble())
+                val hDeg = ((Math.toDegrees(hRad).toFloat()) + 360f) % 360f
+                val bin = ((hDeg / 15f).toInt()).coerceIn(0, 23)
+
+                val chromaW = (okC / 0.18f).coerceIn(0.15f, 1.80f)
+                val lightW = (1f - abs(okL - 0.56f) * 1.15f).coerceIn(0.25f, 1.0f)
+                val centerW = if (x in 5..26 && y in 5..26) 1.25f else 0.75f
+                val w = chromaW * lightW * centerW
+
+                binW[bin] += w
+                binSin[bin] += w * sin(hRad)
+                binCos[bin] += w * cos(hRad)
+                binC[bin] += w * okC
+                chromaticPixels++
             }
         }
-        if (scaled !== bmp) scaled.recycle()
 
         // Actualizar luminancia siempre (incluso con Dynamic Accent apagado) para blindar liquid_glass / glossy_2000s
         if (count > 0) {
             _activeArtworkLuminance.value = (sumLum / count.toDouble()).toFloat().coerceIn(0f, 1f)
         }
 
-        if (!dynamicAccentEnabled || bestScore < 0.38f) {
+        // Portadas en blanco y negro / grises regresan limpiamente a DefaultAccent
+        if (!dynamicAccentEnabled || chromaticPixels < 28) {
             _dynamicAccent.value = null
             return
         }
 
-        // Conversión sRGB lineal -> OKLab -> OKLCH (banda perceptual uniforme L = 0.76, C <= 0.14)
-        val rl = srgbToLinear(bestR / 255f)
-        val gl = srgbToLinear(bestG / 255f)
-        val bl = srgbToLinear(bestB / 255f)
-        val l = cbrt((0.4122214708f * rl + 0.5363325363f * gl + 0.0514459929f * bl).toDouble()).toFloat()
-        val m = cbrt((0.2119034982f * rl + 0.6806995451f * gl + 0.1073969566f * bl).toDouble()).toFloat()
-        val s = cbrt((0.0883024619f * rl + 0.2817188376f * gl + 0.6299787005f * bl).toDouble()).toFloat()
-        val okA = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s
-        val okB = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s
-        var hDeg = ((Math.toDegrees(atan2(okB.toDouble(), okA.toDouble())).toFloat()) + 360f) % 360f
-
-        // Zonas de exclusión semántica + seguridad frente a deuteranopía (LIVE, DSD dorado/lima, Bit-Perfect verde)
-        hDeg = when {
-            hDeg in 15f..38f -> if (hDeg < 27f) 355f else 42f
-            hDeg in 72f..122f -> if (hDeg < 97f) 64f else 182f
-            hDeg in 122f..168f -> 182f
-            else -> hDeg
+        // Suavizado circular de 3 bins vecinos (15° c/u) para evitar saltos por ruido
+        var bestBin = -1
+        var bestSmooth = -1f
+        for (i in 0 until 24) {
+            val prev = (i + 23) % 24
+            val next = (i + 1) % 24
+            val smooth = binW[i] + 0.5f * (binW[prev] + binW[next])
+            if (smooth > bestSmooth) {
+                bestSmooth = smooth
+                bestBin = i
+            }
         }
 
-        val targetL = 0.76f
-        val hRad = Math.toRadians(hDeg.toDouble())
-        var lo = 0f
-        var hi = 0.14f
-        repeat(10) {
-            val mid = (lo + hi) * 0.5f
-            val rgb = oklchToLinearSrgb(targetL, mid, hRad)
-            if (rgb[0] in 0f..1f && rgb[1] in 0f..1f && rgb[2] in 0f..1f) lo = mid else hi = mid
+        if (bestBin < 0 || bestSmooth < 3.5f) {
+            _dynamicAccent.value = null
+            return
         }
-        val lin = oklchToLinearSrgb(targetL, lo, hRad)
-        val rOut = (linearToSrgb(lin[0]) * 255f).roundToInt().coerceIn(0, 255)
-        val gOut = (linearToSrgb(lin[1]) * 255f).roundToInt().coerceIn(0, 255)
-        val bOut = (linearToSrgb(lin[2]) * 255f).roundToInt().coerceIn(0, 255)
-        _dynamicAccent.value = Color(rOut, gOut, bOut)
+
+        val prevB = (bestBin + 23) % 24
+        val nextB = (bestBin + 1) % 24
+        val totalSin = binSin[bestBin] + 0.5 * (binSin[prevB] + binSin[nextB])
+        val totalCos = binCos[bestBin] + 0.5 * (binCos[prevB] + binCos[nextB])
+        val totalC = binC[bestBin] + 0.5 * (binC[prevB] + binC[nextB])
+        val totalW = binW[bestBin].toDouble() + 0.5 * (binW[prevB].toDouble() + binW[nextB].toDouble())
+        if (totalW <= 1e-6) {
+            _dynamicAccent.value = null
+            return
+        }
+
+        val domRad = atan2(totalSin, totalCos)
+        val hDeg = ((Math.toDegrees(domRad).toFloat()) + 360f) % 360f
+        val coverChroma = (totalC / totalW).toFloat()
+
+        // Banda (baseL, maxC) adaptada al ridge sRGB por región de tono: conserva el tono real sin lavado pastel
+        val (baseL, maxC) = when {
+            hDeg < 42f || hDeg >= 315f -> 0.65f to 0.21f // Rojo / Coral / Magenta
+            hDeg < 75f -> 0.70f to 0.19f                 // Naranja / Ámbar
+            hDeg < 115f -> 0.76f to 0.16f                // Amarillo / Dorado
+            hDeg < 170f -> 0.71f to 0.17f                // Verde / Esmeralda
+            hDeg < 215f -> 0.73f to 0.15f                // Turquesa / Cian
+            hDeg < 275f -> 0.67f to 0.19f                // Azul / Índigo
+            else -> 0.67f to 0.19f                       // Violeta / Púrpura
+        }
+        val targetC = (coverChroma * 1.18f).coerceIn(0.11f, maxC)
+
+        // Verificación de contraste WCAG AA >= 4.6:1 sobre #0D0E11
+        val bgObsidian = Color(0xFF0D0E11)
+        var curL = baseL
+        var chosen = DefaultAccent
+        for (step in 0 until 8) {
+            var lo = 0f
+            var hi = targetC
+            repeat(10) {
+                val mid = (lo + hi) * 0.5f
+                val rgb = oklchToLinearSrgb(curL, mid, domRad)
+                if (rgb[0] in 0f..1f && rgb[1] in 0f..1f && rgb[2] in 0f..1f) lo = mid else hi = mid
+            }
+            val lin = oklchToLinearSrgb(curL, lo, domRad)
+            val rOut = (linearToSrgb(lin[0]) * 255f).roundToInt().coerceIn(0, 255)
+            val gOut = (linearToSrgb(lin[1]) * 255f).roundToInt().coerceIn(0, 255)
+            val bOut = (linearToSrgb(lin[2]) * 255f).roundToInt().coerceIn(0, 255)
+            val candidate = Color(rOut, gOut, bOut)
+            chosen = candidate
+            if (contrastRatio(candidate, bgObsidian) >= 4.6f) break
+            curL = (curL + 0.02f).coerceAtMost(0.80f)
+        }
+        _dynamicAccent.value = chosen
     }
 
     @Suppress("unused")

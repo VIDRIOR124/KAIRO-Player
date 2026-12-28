@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -98,8 +99,10 @@ import com.hifi.dacplayer.repo.MusicRepoManager
 import com.hifi.dacplayer.repo.RemoteTrack
 import com.hifi.dacplayer.ui.theme.HiFiColors
 import com.hifi.dacplayer.ui.theme.KairoActiveFont
+import com.hifi.dacplayer.ui.theme.KairoDesignStore
 import com.hifi.dacplayer.ui.theme.KairoMonoFont
 import com.hifi.dacplayer.ui.theme.KairoRadii
+import com.hifi.dacplayer.ui.theme.KairoUiFont
 import com.hifi.dacplayer.ui.theme.rememberKairoWindowMetrics
 
 private enum class RepoSourceMode(val label: String) {
@@ -301,59 +304,64 @@ fun RepositoriesScreen(
                 .fillMaxHeight()
                 .padding(top = topInset)
         ) {
-            // Selector superior con contraste sólido legible (no pierde brillo en Liquid Glass)
-            Row(
+            // Selector editorial ligero con indicador inferior (sin doble cápsula compitiendo con KairoSubTabBar)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = if (repoMetrics.isNarrowPhone) 12.dp else 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(
+                        start = if (repoMetrics.isNarrowPhone) 12.dp else 16.dp,
+                        end = if (repoMetrics.isNarrowPhone) 12.dp else 16.dp,
+                        top = 6.dp
+                    )
             ) {
-                RepoSourceMode.entries.forEach { m ->
-                    val sel = mode == m
-                    val bg by animateColorAsState(
-                        if (sel) HiFiColors.AccentNowPlaying else HiFiColors.SurfaceElevated,
-                        tween(170),
-                        label = "repoModeBg"
-                    )
-                    val fg by animateColorAsState(
-                        if (sel) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
-                        tween(170),
-                        label = "repoModeFg"
-                    )
-                    val count = when (m) {
-                        RepoSourceMode.FREE -> uiState.discoveryTracks.size + uiState.archiveTracks.size
-                        RepoSourceMode.NAS -> uiState.nasTracks.size
-                        RepoSourceMode.REPOS -> uiState.remoteTracks.size
-                    }
-                    val tabShape = RoundedCornerShape(KairoRadii.Control.coerceAtLeast(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(tabShape)
-                            .background(bg)
-                            .border(
-                                width = 1.dp,
-                                color = if (sel) HiFiColors.AccentNowPlaying else HiFiColors.BorderSubtle,
-                                shape = tabShape
-                            )
-                            .clickable {
-                                mode = m
-                                selectedAlbum = null
-                            }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (count > 0) "${m.label} ($count)" else m.label,
-                            color = fg,
-                            fontFamily = KairoActiveFont,
-                            fontSize = 11.5.sp,
-                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    RepoSourceMode.entries.forEach { m ->
+                        val sel = mode == m
+                        val fg by animateColorAsState(
+                            if (sel) HiFiColors.AccentNowPlaying else HiFiColors.TextMuted,
+                            tween(170),
+                            label = "repoModeFg"
                         )
+                        val barColor by animateColorAsState(
+                            if (sel) HiFiColors.AccentNowPlaying else Color.Transparent,
+                            tween(170),
+                            label = "repoModeBar"
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                .clickable {
+                                    mode = m
+                                    selectedAlbum = null
+                                }
+                                .padding(top = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = m.label,
+                                color = fg,
+                                fontFamily = KairoUiFont,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.72f)
+                                    .height(2.dp)
+                                    .clip(CircleShape)
+                                    .background(barColor)
+                            )
+                        }
                     }
                 }
+                HorizontalDivider(color = HiFiColors.BorderSubtle, thickness = 0.5.dp)
             }
 
             val activeAlbum = selectedAlbum
@@ -384,70 +392,84 @@ fun RepositoriesScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             item(key = "free_header", span = { GridItemSpan(maxLineSpan) }) {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    // Sub-toggle Tendencias | FLAC Lossless
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf("trending" to "Tendencias", "flac" to "FLAC Lossless").forEach { (sk, sl) ->
-                                            val active = freeSubTab == sk
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .background(if (active) HiFiColors.AccentBitPerfect else HiFiColors.SurfaceElevated)
-                                                    .border(1.dp, if (active) HiFiColors.AccentBitPerfect else HiFiColors.BorderSubtle, CircleShape)
-                                                    .clickable { freeSubTab = sk }
-                                                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                                            ) {
-                                                Text(
-                                                    text = sl,
-                                                    color = if (active) HiFiColors.AccentOnFill else HiFiColors.TextSecondary,
-                                                    fontFamily = KairoActiveFont,
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
-                                                )
-                                            }
+                                val searchShape = RoundedCornerShape(KairoRadii.Control.coerceAtLeast(10.dp))
+                                val chipShape = if (KairoDesignStore.config.cornerRadiusDp <= 6f) RoundedCornerShape(6.dp) else CircleShape
+                                val accent = HiFiColors.AccentNowPlaying
+                                val accentInk = HiFiColors.AccentOnFill
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    // Buscador compacto de una sola pieza (sin botón externo verde)
+                                    val isTrending = freeSubTab == "trending"
+                                    val activeQuery = if (isTrending) discoveryQuery else archiveQuery
+                                    val doSearch = {
+                                        if (isTrending) {
+                                            controller.loadDiscoveryCatalog(genre = "", query = discoveryQuery)
+                                        } else if (archiveQuery.isNotBlank()) {
+                                            controller.searchOpenLosslessArchive(archiveQuery)
                                         }
                                     }
-
-                                    if (freeSubTab == "trending") {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            OutlinedTextField(
-                                                value = discoveryQuery,
-                                                onValueChange = { discoveryQuery = it },
-                                                placeholder = { Text("Buscar canción o artista...", color = HiFiColors.TextMuted, fontSize = 12.sp) },
-                                                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = HiFiColors.TextSecondary, modifier = Modifier.size(18.dp)) },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(KairoRadii.Card.coerceAtLeast(8.dp)),
-                                                colors = repoFieldColors(),
-                                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                                keyboardActions = KeyboardActions(onSearch = {
-                                                    controller.loadDiscoveryCatalog(genre = "", query = discoveryQuery)
-                                                }),
-                                                modifier = Modifier.weight(1f)
+                                    OutlinedTextField(
+                                        value = activeQuery,
+                                        onValueChange = { if (isTrending) discoveryQuery = it else archiveQuery = it },
+                                        placeholder = {
+                                            Text(
+                                                text = if (isTrending) "Buscar canción o artista..." else "Buscar álbum FLAC público...",
+                                                color = HiFiColors.TextMuted,
+                                                fontFamily = KairoUiFont,
+                                                fontSize = 12.5.sp
                                             )
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(50.dp)
-                                                    .clip(RoundedCornerShape(KairoRadii.Control.coerceAtLeast(8.dp)))
-                                                    .background(HiFiColors.AccentBitPerfect)
-                                                    .clickable {
-                                                        controller.loadDiscoveryCatalog(genre = "", query = discoveryQuery)
-                                                    },
-                                                contentAlignment = Alignment.Center
+                                        },
+                                        leadingIcon = { Icon(Icons.Rounded.Search, null, tint = HiFiColors.TextMuted, modifier = Modifier.size(18.dp)) },
+                                        trailingIcon = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier.padding(end = 6.dp)
                                             ) {
-                                                Icon(Icons.Rounded.Search, "Buscar", tint = HiFiColors.AccentOnFill, modifier = Modifier.size(20.dp))
+                                                if (activeQuery.isNotEmpty()) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = "Limpiar",
+                                                        tint = HiFiColors.TextMuted,
+                                                        modifier = Modifier
+                                                            .size(18.dp)
+                                                            .clickable {
+                                                                if (isTrending) {
+                                                                    discoveryQuery = ""
+                                                                    controller.loadDiscoveryCatalog(genre = uiState.discoveryGenre, query = "")
+                                                                } else {
+                                                                    archiveQuery = ""
+                                                                }
+                                                            }
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(32.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(accent)
+                                                        .clickable { doSearch() },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(Icons.Rounded.Search, "Buscar", tint = accentInk, modifier = Modifier.size(16.dp))
+                                                }
                                             }
-                                        }
+                                        },
+                                        singleLine = true,
+                                        shape = searchShape,
+                                        colors = repoFieldColors(),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        keyboardActions = KeyboardActions(onSearch = { doSearch() }),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
 
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
+                                    // Única fila de chips de género unificada con AccentNowPlaying
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (isTrending) {
                                             DISCOVERY_GENRES.forEach { (gKey, gLabel) ->
                                                 val sel = uiState.discoveryGenre == gKey && discoveryQuery.isBlank()
                                                 FilterChip(
@@ -456,11 +478,18 @@ fun RepositoriesScreen(
                                                         discoveryQuery = ""
                                                         controller.loadDiscoveryCatalog(genre = gKey, query = "")
                                                     },
-                                                    label = { Text(gLabel, fontFamily = KairoActiveFont, fontSize = 11.5.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium) },
-                                                    shape = CircleShape,
+                                                    label = {
+                                                        Text(
+                                                            text = gLabel,
+                                                            fontFamily = KairoUiFont,
+                                                            fontSize = 11.5.sp,
+                                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
+                                                        )
+                                                    },
+                                                    shape = chipShape,
                                                     colors = FilterChipDefaults.filterChipColors(
-                                                        selectedContainerColor = HiFiColors.AccentBitPerfect,
-                                                        selectedLabelColor = HiFiColors.AccentOnFill,
+                                                        selectedContainerColor = accent,
+                                                        selectedLabelColor = accentInk,
                                                         containerColor = HiFiColors.SurfaceElevated,
                                                         labelColor = HiFiColors.TextSecondary
                                                     ),
@@ -471,63 +500,7 @@ fun RepositoriesScreen(
                                                     )
                                                 )
                                             }
-                                        }
-
-                                        if (uiState.discoveryLoading) {
-                                            Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-                                                CircularProgressIndicator(color = HiFiColors.AccentBitPerfect, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
-                                            }
-                                        } else if (uiState.discoveryError != null) {
-                                            Text(uiState.discoveryError, color = HiFiColors.AccentWarning, fontSize = 12.sp)
-                                        } else if (uiState.discoveryTracks.isNotEmpty()) {
-                                            Text(
-                                                text = "CATÁLOGO ABIERTO (${uiState.discoveryTracks.size})",
-                                                color = HiFiColors.TextMuted,
-                                                fontFamily = KairoMonoFont,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    } else {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            OutlinedTextField(
-                                                value = archiveQuery,
-                                                onValueChange = { archiveQuery = it },
-                                                placeholder = { Text("Buscar álbum FLAC público...", color = HiFiColors.TextMuted, fontSize = 12.sp) },
-                                                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = HiFiColors.TextSecondary, modifier = Modifier.size(18.dp)) },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(KairoRadii.Card.coerceAtLeast(8.dp)),
-                                                colors = repoFieldColors(),
-                                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                                keyboardActions = KeyboardActions(onSearch = {
-                                                    if (archiveQuery.isNotBlank()) controller.searchOpenLosslessArchive(archiveQuery)
-                                                }),
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(50.dp)
-                                                    .clip(RoundedCornerShape(KairoRadii.Control.coerceAtLeast(8.dp)))
-                                                    .background(HiFiColors.AccentBitPerfect)
-                                                    .clickable {
-                                                        if (archiveQuery.isNotBlank()) controller.searchOpenLosslessArchive(archiveQuery)
-                                                    },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(Icons.Rounded.Search, "Buscar", tint = HiFiColors.AccentOnFill, modifier = Modifier.size(20.dp))
-                                            }
-                                        }
-
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
+                                        } else {
                                             FREE_MUSIC_GENRES.forEach { (label, query) ->
                                                 val sel = archiveQuery.equals(query, ignoreCase = true)
                                                 FilterChip(
@@ -536,11 +509,18 @@ fun RepositoriesScreen(
                                                         archiveQuery = query
                                                         controller.searchOpenLosslessArchive(query)
                                                     },
-                                                    label = { Text(label, fontFamily = KairoActiveFont, fontSize = 11.5.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium) },
-                                                    shape = CircleShape,
+                                                    label = {
+                                                        Text(
+                                                            text = label,
+                                                            fontFamily = KairoUiFont,
+                                                            fontSize = 11.5.sp,
+                                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
+                                                        )
+                                                    },
+                                                    shape = chipShape,
                                                     colors = FilterChipDefaults.filterChipColors(
-                                                        selectedContainerColor = HiFiColors.AccentBitPerfect,
-                                                        selectedLabelColor = HiFiColors.AccentOnFill,
+                                                        selectedContainerColor = accent,
+                                                        selectedLabelColor = accentInk,
                                                         containerColor = HiFiColors.SurfaceElevated,
                                                         labelColor = HiFiColors.TextSecondary
                                                     ),
@@ -552,21 +532,70 @@ fun RepositoriesScreen(
                                                 )
                                             }
                                         }
+                                    }
 
+                                    // Cabecera de sección + selector compacto inline Abierto | FLAC
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        val countLabel = if (isTrending) {
+                                            if (uiState.discoveryTracks.isNotEmpty()) "CATÁLOGO ABIERTO (${uiState.discoveryTracks.size})" else "CATÁLOGO ABIERTO"
+                                        } else {
+                                            if (archiveAlbums.isNotEmpty()) "ÁLBUMES LOSSLESS (${archiveAlbums.size})" else "ÁLBUMES LOSSLESS"
+                                        }
+                                        Text(
+                                            text = countLabel,
+                                            color = HiFiColors.TextMuted,
+                                            fontFamily = KairoMonoFont,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(chipShape)
+                                                .background(HiFiColors.SurfaceElevated)
+                                                .border(1.dp, HiFiColors.BorderSubtle, chipShape)
+                                                .padding(2.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            listOf("trending" to "Abierto", "flac" to "FLAC").forEach { (sk, sl) ->
+                                                val active = freeSubTab == sk
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(chipShape)
+                                                        .background(if (active) accent else Color.Transparent)
+                                                        .clickable { freeSubTab = sk }
+                                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = sl,
+                                                        color = if (active) accentInk else HiFiColors.TextSecondary,
+                                                        fontFamily = KairoUiFont,
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (isTrending) {
+                                        if (uiState.discoveryLoading) {
+                                            Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                                                CircularProgressIndicator(color = accent, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+                                            }
+                                        } else if (uiState.discoveryError != null) {
+                                            Text(uiState.discoveryError, color = HiFiColors.AccentWarning, fontSize = 12.sp)
+                                        }
+                                    } else {
                                         if (uiState.isSearchingArchive) {
                                             Box(Modifier.fillMaxWidth().padding(vertical = 22.dp), contentAlignment = Alignment.Center) {
-                                                CircularProgressIndicator(color = HiFiColors.AccentBitPerfect, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                                                CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
                                             }
                                         } else if (uiState.archiveError != null) {
                                             Text(uiState.archiveError, color = HiFiColors.AccentWarning, fontSize = 12.sp)
-                                        } else if (archiveAlbums.isNotEmpty()) {
-                                            Text(
-                                                text = "ÁLBUMES LOSSLESS (${archiveAlbums.size})",
-                                                color = HiFiColors.TextMuted,
-                                                fontFamily = KairoMonoFont,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
                                         }
                                     }
                                 }
@@ -908,7 +937,7 @@ private fun DiscoveryTrackCard(
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(KairoRadii.Artwork))
-                .background(Brush.linearGradient(listOf(HiFiColors.AccentBitPerfect.copy(alpha = 0.24f), HiFiColors.SurfaceElevated))),
+                .background(Brush.linearGradient(listOf(HiFiColors.AccentNowPlaying.copy(alpha = 0.18f), HiFiColors.SurfaceElevated))),
             contentAlignment = Alignment.Center
         ) {
             if (cover != null) {
@@ -920,7 +949,7 @@ private fun DiscoveryTrackCard(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                Icon(Icons.Rounded.LibraryMusic, null, tint = HiFiColors.AccentBitPerfect.copy(alpha = 0.7f), modifier = Modifier.size(40.dp))
+                Icon(Icons.Rounded.LibraryMusic, null, tint = HiFiColors.AccentNowPlaying.copy(alpha = 0.7f), modifier = Modifier.size(40.dp))
             }
             if (isInLibrary) {
                 Text(
@@ -943,17 +972,18 @@ private fun DiscoveryTrackCard(
                     .padding(6.dp)
                     .size(30.dp)
                     .clip(CircleShape)
-                    .background(HiFiColors.AccentBitPerfect)
+                    .background(Color(0xCC0D0E11))
+                    .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
                     .clickable { onPlay() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.PlayArrow, "Reproducir", tint = HiFiColors.AccentOnFill, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.PlayArrow, "Reproducir", tint = HiFiColors.TextPrimary, modifier = Modifier.size(18.dp))
             }
         }
         Text(
             text = track.title,
             color = HiFiColors.TextPrimary,
-            fontFamily = KairoActiveFont,
+            fontFamily = KairoUiFont,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -1111,7 +1141,7 @@ private fun CatalogAlbumDetailView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .kairoMaterialSurface(RoundedCornerShape(KairoRadii.Card), HiFiColors.Surface, HiFiColors.AccentBitPerfect)
+                    .kairoMaterialSurface(RoundedCornerShape(KairoRadii.Card), HiFiColors.Surface, HiFiColors.AccentNowPlaying)
                     .padding(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1126,7 +1156,7 @@ private fun CatalogAlbumDetailView(
                     if (cover != null) {
                         Image(bitmap = cover!!.asImageBitmap(), contentDescription = album.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     } else {
-                        Icon(Icons.Rounded.Album, null, tint = HiFiColors.AccentBitPerfect, modifier = Modifier.size(40.dp))
+                        Icon(Icons.Rounded.Album, null, tint = HiFiColors.AccentNowPlaying, modifier = Modifier.size(40.dp))
                     }
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1134,14 +1164,14 @@ private fun CatalogAlbumDetailView(
                     Text(album.artist, color = HiFiColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Button(
                         onClick = { album.tracks.firstOrNull()?.let(onPlayTrack) },
-                        colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentBitPerfect, contentColor = HiFiColors.AccentOnFill),
+                        colors = ButtonDefaults.buttonColors(containerColor = HiFiColors.AccentNowPlaying, contentColor = HiFiColors.AccentOnFill),
                         shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
                         Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Reproducir álbum", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        Text("Reproducir álbum", fontFamily = KairoUiFont, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

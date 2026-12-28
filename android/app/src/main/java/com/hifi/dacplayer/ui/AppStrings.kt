@@ -176,6 +176,7 @@ object AppI18n {
             "queue_remote_header" to "UP NEXT ON %s (%d/%d)",
             "queue_remote_search" to "Search PC queue...",
             "np_not_playing" to "Not Playing",
+            "output_phone_speaker" to "Phone Speaker",
             "np_search_queue" to "Search queue...",
 
             // Lyrics
@@ -441,6 +442,7 @@ object AppI18n {
             "queue_remote_header" to "A CONTINUACIÓN EN %s (%d/%d)",
             "queue_remote_search" to "Buscar en la cola de PC...",
             "np_not_playing" to "Sin reproducción",
+            "output_phone_speaker" to "Altavoz del teléfono",
             "np_search_queue" to "Buscar en la cola...",
 
             // Lyrics
@@ -706,6 +708,7 @@ object AppI18n {
             "queue_remote_header" to "A SEGUIR EM %s (%d/%d)",
             "queue_remote_search" to "Buscar na fila do PC...",
             "np_not_playing" to "Nada tocando",
+            "output_phone_speaker" to "Alto-falante",
             "np_search_queue" to "Buscar na fila...",
 
             // Lyrics
@@ -971,6 +974,7 @@ object AppI18n {
             "queue_remote_header" to "À SUIVRE SUR %s (%d/%d)",
             "queue_remote_search" to "Rechercher dans la file PC...",
             "np_not_playing" to "Aucune lecture",
+            "output_phone_speaker" to "Haut-parleur",
             "np_search_queue" to "Rechercher dans la file...",
 
             // Lyrics

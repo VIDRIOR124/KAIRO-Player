@@ -4071,7 +4071,7 @@ private fun KairoFloatingMiniPlayer(
     val title = when {
         isRemote -> snap?.title?.ifBlank { uiState.activeRemotePeer?.deviceName } ?: "HiFi Connect"
         isLiveRadio -> activeRadio?.name?.ifBlank { track?.title } ?: track?.title ?: "Radio en vivo"
-        else -> activeIsoTrack?.title ?: track?.title ?: "Not Playing"
+        else -> activeIsoTrack?.title ?: track?.title ?: AppI18n.tr("np_not_playing")
     }
     val subtitle = when {
         isRemote -> "CONNECT · ${uiState.activeRemotePeer?.deviceName ?: "PC"} · ${snap?.artist.orEmpty()}"
@@ -4086,6 +4086,7 @@ private fun KairoFloatingMiniPlayer(
         activeIsoTrack != null -> uiState.sacdAlbum?.albumArtist?.ifBlank { "SACD ISO" } ?: "SACD ISO"
         track != null -> track.artist
         uiState.isDacConnected -> "USB DAC Ready"
+        uiState.systemOutput.deviceName == "Phone Speaker" -> AppI18n.tr("output_phone_speaker")
         else -> uiState.systemOutput.deviceName
     }
     val localPosSec by controller.playbackPositionSec.collectAsStateWithLifecycle()
